@@ -176,6 +176,11 @@ requests. `--no-save` skips database report writes, not source acquisition.
 
 The command reads `bible_api_cache.json`; acquired source responses are stored there
 with the configured 25-day TTL. `--cache-path` selects another existing file.
+If the file is empty or contains invalid JSON, the check stops without modifying it.
+Inspect the reported path and its size, stop any old cache-writing processes before
+rechecking, and restore a valid backup if the file is damaged. Do not clear the cache
+unless losing its contents is acceptable. All cache-writing processes must run the
+current version so they use the same locking and atomic-write mechanism.
 Only fresh, expiry-bearing text-passage entries are examined; expired
 entries, legacy entries without a usable expiry, unsupported content formats and
 entries whose remaining TTL exceeds the configured 25-day lifetime are excluded.

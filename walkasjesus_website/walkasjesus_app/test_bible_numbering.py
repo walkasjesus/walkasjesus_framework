@@ -41,6 +41,16 @@ class NumberingCacheTest(SimpleTestCase):
     def write_cache(self, entries):
         self.path.write_text(json.dumps(entries), encoding='utf-8')
 
+    def test_invalid_cache_reports_path_without_modifying_it(self):
+        for content, state in (('', 'empty'), ('{"truncated":', 'invalid JSON')):
+            with self.subTest(state=state):
+                self.path.write_text(content, encoding='utf-8')
+                with self.assertRaises(ValueError) as error:
+                    scan_numbering_cache(self.path)
+                self.assertIn(str(self.path.resolve()), str(error.exception))
+                self.assertIn(state, str(error.exception))
+                self.assertEqual(self.path.read_text(encoding='utf-8'), content)
+
     def test_combined_markers_are_not_duplicates_and_report_has_no_text(self):
         self.write_cache(dict([passage_entry('TIT.1.1-TIT.1.5', '[1–4] Private text. [5] More.')]))
         original = self.path.read_bytes()
@@ -260,6 +270,27 @@ class NumberingReportTest(TestCase):
         self.path.write_text(json.dumps(dict([
             passage_entry('TIT.1.1-TIT.1.1', '[1] Text.'),
         ])), encoding='utf-8')
+
+    def test_empty_cache_fails_with_actionable_error(self):
+        self.path.write_text('', encoding='utf-8')
+        with self.assertRaises(CommandError) as error:
+            call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        self.assertIn(str(self.path.resolve()), str(error.exception))
+        self.assertIn('empty', str(error.exception))
+        self.assertEqual(self.path.read_bytes(), b'')
+        self.assertFalse(BibleNumberingReview.objects.exists())
+
+    @patch('walkasjesus_app.management.commands.check_bible_numbering.NumberingSourceFetcher')
+    @patch('walkasjesus_app.management.commands.check_bible_numbering.scan_numbering_cache')
+    def test_cache_error_after_acquisition_is_reported(self, scan, fetcher):
+        scan.side_effect = [
+            {'bibles': [{'bible_id': 'test'}]},
+            ValueError('invalid cache'),
+        ]
+        fetcher.return_value.acquire.return_value = {'requests': 0, 'errors': [], 'skipped': []}
+        with self.assertRaisesRegex(CommandError, 'after acquisition: invalid cache'):
+            call_command('check_bible_numbering', cache_path=self.path, stdout=io.StringIO())
+        fetcher.return_value.close.assert_called_once()
 
     def test_cache_only_saves_report_without_manual_checklist(self):
         with patch('requests.sessions.Session.request', side_effect=AssertionError('No network')):

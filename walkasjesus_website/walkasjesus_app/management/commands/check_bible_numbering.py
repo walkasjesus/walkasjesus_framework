@@ -85,9 +85,12 @@ class Command(BaseCommand):
                 raise CommandError(f'Cannot acquire source data: {error}') from error
             finally:
                 fetcher.close()
-            report = scan_numbering_cache(
-                options['cache_path'], scan_ids,
-                max_ttl_seconds=int(settings.BIBLE_API_CACHE_TIMEOUT_SECONDS), books=books)
+            try:
+                report = scan_numbering_cache(
+                    options['cache_path'], scan_ids,
+                    max_ttl_seconds=int(settings.BIBLE_API_CACHE_TIMEOUT_SECONDS), books=books)
+            except (OSError, ValueError) as error:
+                raise CommandError(f'Cannot check the API.Bible cache after acquisition: {error}') from error
         report['api_requests'] = acquisition['requests']
         report['acquisition'] = acquisition
         report['generated_at'] = timezone.now().isoformat()

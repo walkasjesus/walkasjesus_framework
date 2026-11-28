@@ -92,7 +92,15 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
                          include_source_references=False, books=None):
     now = time.time() if now is None else now
     with cache_path.open(encoding='utf-8') as handle:
-        entries = json.load(handle)
+        try:
+            entries = json.load(handle)
+        except json.JSONDecodeError as error:
+            state = 'empty' if not error.doc else 'invalid JSON'
+            raise ValueError(
+                f'Cache file {cache_path.resolve()} is {state} '
+                f'(line {error.lineno}, column {error.colno}). '
+                'The file was not modified; inspect it and restore a valid backup if needed.'
+            ) from error
     if not isinstance(entries, dict):
         raise ValueError('The API.Bible cache must be a JSON object.')
 

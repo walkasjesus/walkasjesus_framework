@@ -759,7 +759,8 @@ In `_bible_study_script.html`:
   cached per translation, verse and displayed text; navigating cancels obsolete requests.
   It only runs when `combine_verses` is off and
   the translation label starts with `EN -` or `NL -` (`bibleStudySupportsAlignment`).
-  One indeterminate bar above the translation badges stays visible while word links are loading.
+  One progress bar above the translation badges shows the proportion of verse translations
+  processed, including cached, unavailable and failed verses, while word links are loading.
   Failures show a shared warning for ten seconds, advising a page reload without hiding the text.
 - Aligned words get `<span class="bs-aligned-word" data-verse data-word-index>`.
 - `syncOriginalSentenceHover` / `syncOriginalSentenceSelection` now cover three surfaces at once:

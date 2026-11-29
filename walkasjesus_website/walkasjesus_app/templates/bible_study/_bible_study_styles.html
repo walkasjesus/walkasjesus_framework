@@ -157,21 +157,15 @@
     .bible-study-shell .bs-alignment-loading::after {
       content: '';
       display: block;
-      width: 35%;
+      width: var(--bs-alignment-progress, 0%);
       height: 100%;
       background: #b89a4c;
-      animation: bs-alignment-progress 1.4s ease-in-out infinite;
-    }
-
-    @keyframes bs-alignment-progress {
-      from { transform: translateX(-100%); }
-      to { transform: translateX(285%); }
+      transition: width 0.2s ease-out;
     }
 
     @media (prefers-reduced-motion: reduce) {
       .bible-study-shell .bs-alignment-loading::after {
-        width: 100%;
-        animation: none;
+        transition: none;
       }
     }
 

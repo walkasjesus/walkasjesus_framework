@@ -735,6 +735,10 @@ class BibleStudyChapterDisplayTest(TestCase):
         self.bible = ApiBible(api_key='test', bible_id='free')
         self.bible.name = 'Naardense Bijbel'
         self.bible.language = 'nl'
+        cross_references = patch(
+            'walkasjesus_app.views.bible_study_view._study_api_cross_references', return_value={})
+        cross_references.start()
+        self.addCleanup(cross_references.stop)
 
     def test_effective_max_verses_uses_strictest_license_limit(self):
         from walkasjesus_app.lib.bible_display_limits import effective_max_verses, max_verses_for_bible_id

@@ -281,7 +281,7 @@
       <div class="our-services-wrapper mb-3 bible-study-verse-card">
         <div class="services-inner" style="padding:1rem 1.2rem; align-items:flex-start;">
           <div class="our-services-text w-100">
-            <div class="d-flex align-items-center flex-wrap mb-3">
+            <div class="d-flex align-items-center flex-wrap bible-study-verse-actions">
               <span class="badge badge-light border mr-2 bible-study-reference-chip" style="font-size:0.9rem; min-width:2.8rem;">{{ selected_book_label }} {{ selected_chapter }}:{{ verse.verse_num }}</span>
               <button type="button" class="btn btn-sm commentary-action-btn scriptura-commentary-btn mr-2 mb-1" data-scriptura-book="{{ verse.scriptura_book }}" data-scriptura-chapter="{{ verse.scriptura_chapter }}" data-scriptura-verse="{{ verse.scriptura_verse }}">
                 <span class="commentary-inline-icon" aria-hidden="true">
@@ -297,9 +297,9 @@
                 <i class="fa fa-language mr-1"></i> {% trans 'Original text' %}
               </button>
               <div class="w-100"></div>
-              <div class="row w-100">
+              <div class="row w-100 bible-study-translation-row">
             {% for bible in selected_bibles %}
-              <div class="{% if selected_bibles|length == 1 %}col-12{% elif selected_bibles|length == 2 %}col-md-6{% elif selected_bibles|length == 3 %}col-md-4{% else %}col-md-3{% endif %} mb-2">
+              <div class="{% if selected_bibles|length == 1 %}col-12{% elif selected_bibles|length == 2 %}col-md-6{% elif selected_bibles|length == 3 %}col-md-4{% else %}col-md-3{% endif %}">
                 <div class="bible-study-translation-card" data-verse="{{ verse.verse_num }}" data-bible-id="{{ bible.id }}">
                   <div class="bible-study-translation-head">
                     <span class="bible-study-translation-title">{{ bible.display_name }}</span>

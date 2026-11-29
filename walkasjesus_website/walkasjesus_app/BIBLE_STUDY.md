@@ -93,9 +93,13 @@ columns use their natural heights.
 
 Translations show one book icon after the verse text when cross-references are
 available, in both display modes. It wraps only when the line has no room.
-Hover, click or
-use the keyboard to open its linked list; Escape closes it. Both combined and
-word-study modes use the same navigation.
+Hover, click or use the keyboard to open the list. Selecting a reference opens
+the same passage preview used by Strong's occurrences, showing the selected
+reference in the first selected translation. Other references can be selected
+without navigating away.
+The optional study button navigates to the selected passage. Escape closes the
+preview and returns focus to the icon. Unavailable references remain visible but
+disabled. Both combined and word-study modes use the same preview.
 
 OpenVertaling supplies these references from its local JSON. The local Statenvertaling
 also uses this metadata because that export explicitly pairs each verse with its
@@ -126,7 +130,9 @@ a license-limited translation. An uncached passage adds one metadata API request
 per source chapter, counted against the device quota. Raw responses use the
 existing persistent API cache; parsed references, including empty results, use
 Django cache with the configured API TTL without extending the source expiry.
-Localized labels have separate cache keys. Parsed metadata uses a new cache version
+Localized labels have separate cache keys. Split Dutch `2/3 Joh. vs.` references
+with malformed short IDs are resolved from their explicit text and matching verse
+number; other unverified targets remain unlinked. Parsed metadata uses a new cache version
 so previously empty cross-reference-only results cannot hide citation references.
 Existing plain-text prefetch does not
 fetch this extra JSON metadata.

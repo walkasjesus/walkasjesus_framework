@@ -203,6 +203,14 @@
       margin-top: 12px;
     }
 
+    .bible-study-shell .bible-study-verse-actions .bible-study-commentary-slot {
+      margin-top: 0;
+    }
+
+    .bible-study-shell .bible-study-translation-row {
+      row-gap: 0.5rem;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bible-study-reference-chip {
       background: #fffdf7;
       border: 1px solid #dfd2aa !important;
@@ -1636,6 +1644,11 @@
       overflow: visible;
       position: relative;
       z-index: 10;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-occurrence-verse-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
     }
 
     .bible-study-shell .bs-combined-verse-row:not(:first-child) .bs-section-slot:not(:empty) {

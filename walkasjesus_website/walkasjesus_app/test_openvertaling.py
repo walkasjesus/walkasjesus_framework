@@ -419,6 +419,32 @@ class ApiCrossReferenceTest(SimpleTestCase):
         self.assertEqual(notes[0]['label'], 'Unstructured reference')
         self.assertIsNone(notes[0]['reference'])
 
+    def test_split_single_chapter_reference_uses_the_visible_book_not_the_invalid_id(self):
+        def note(prefix, target, text):
+            return {'name': 'note', 'attrs': {'style': 'x', 'verseId': '1JN.2.7'}, 'items': [
+                {'name': 'char', 'attrs': {'style': 'xt'}, 'items': [
+                    {'type': 'text', 'text': prefix},
+                    {'name': 'ref', 'attrs': {'id': target}, 'items': [{'text': text}]},
+                ]},
+            ]}
+        with translation.override('nl'):
+            notes = _api_cross_reference_notes(self.bible, [
+                note('2 Joh. vs. ', '1JN.5', '5'),
+                note('2 Joh. vs. ', '1JN.6', '5'),
+                note('Onbekend ', 'BAD.5', '5'),
+                note('3 Joh. vs. ', '1JN.8', '8'),
+                note('2 Joh. vs. ', '1JN.14', '14'),
+            ])[('1JN', 2, 7)]
+        self.assertEqual(notes[0], {'label': '2 Johannes 1:5', 'reference': '2Jn.1:5',
+                                    'reference_system': 'hebrew'})
+        self.assertEqual(notes[1]['label'], '2 Joh. vs. 5')
+        self.assertIsNone(notes[1]['reference'])
+        self.assertEqual(notes[2]['label'], 'Onbekend 5')
+        self.assertIsNone(notes[2]['reference'])
+        self.assertEqual(notes[3]['reference'], '3Jn.1:8')
+        self.assertEqual(notes[4]['label'], '2 Joh. vs. 14')
+        self.assertIsNone(notes[4]['reference'])
+
     def test_metadata_errors_are_visible_not_cached_and_retryable(self):
         self.response('Invalid JSON content format')
         with patch.dict('os.environ', {'BIBLE_API_OFFLINE': '0'}):

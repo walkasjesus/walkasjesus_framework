@@ -311,7 +311,8 @@ def _api_cross_reference_notes(bible, content):
             if recursive:
                 yield from walk(item.get('items', []))
 
-    def walk_with_origins(items, origin=None):
+    def walk_with_origins(items, origin=None, reference_text=False):
+        prefix = ''
         for node in walk(items, recursive=False):
             attrs = node.get('attrs') or {}
             source = attrs.get('verseId') or attrs.get('vid')
@@ -322,8 +323,15 @@ def _api_cross_reference_notes(bible, content):
                 node_origin = verse_id.fullmatch(source)
                 if node_origin is None:
                     raise ValueError('Invalid cross-reference origin.')
-            yield node, node_origin
-            latest_origin = yield from walk_with_origins(node.get('items', []), node_origin)
+            yield node, node_origin, prefix if reference_text and node.get('name') == 'ref' else ''
+            latest_origin = yield from walk_with_origins(
+                node.get('items', []), node_origin,
+                node.get('name') == 'char' and attrs.get('style') in {'xt', 'rq'})
+            if reference_text:
+                if node.get('name') == 'ref':
+                    prefix = ''
+                elif node.get('type') == 'text':
+                    prefix = (prefix + node.get('text', '')).split(';')[-1]
             if node.get('name') != 'note':
                 origin = latest_origin
         return origin
@@ -335,7 +343,7 @@ def _api_cross_reference_notes(bible, content):
         return matches[0] if len(matches) == 1 else None
 
     notes = {}
-    for node, origin in walk_with_origins(content):
+    for node, origin, prefix in walk_with_origins(content):
         attrs = node.get('attrs') or {}
         unstructured_style = (
             node.get('name') == 'note' and attrs.get('style') in {'x', 'ex'}
@@ -360,6 +368,16 @@ def _api_cross_reference_notes(bible, content):
         label = ''.join(item.get('text', '') for item in walk(node.get('items', []))).strip()
         match = reference_id.fullmatch(attrs.get('id', ''))
         target = None
+        if not match and prefix:
+            label = (prefix + label).strip()
+            single_chapter = re.fullmatch(r'([23])\s+Joh\.?\s+vs\.?\s+(\d+)', label, re.IGNORECASE)
+            short_id = re.fullmatch(r'[A-Z0-9]{3}\.(\d+)', attrs.get('id', ''))
+            if single_chapter and short_id and single_chapter[2] == short_id[1]:
+                book = 'JohnSecondBook' if single_chapter[1] == '2' else 'JohnThirdBook'
+                verse = int(single_chapter[2])
+                if 1 <= verse <= (13 if single_chapter[1] == '2' else 15):
+                    target = f'{_stepbible_book_code(book)}.1:{verse}'
+                    label = f'{BibleBooks[book].value} 1:{verse}'
         if match and match[1] in books:
             book = books[match[1]]
             first = (int(match[2]), int(match[3]))
@@ -394,7 +412,7 @@ def _study_api_cross_references(bible, book, plan, request, endpoint):
         url = bible.query_builder.build_url(
             f'bibles/{bible.id}/passages/{code}.{chapter}.{first}-{code}.{chapter}.{last}?'
             'content-type=json&include-notes=true&include-titles=true')
-        key = ('bible_study:cross_references:v2:' + str(translation.get_language()) + ':' +
+        key = ('bible_study:cross_references:v3:' + str(translation.get_language()) + ':' +
                hashlib.sha256(url.encode()).hexdigest())
         entries = None if disable_cache else cache.get(key)
         if entries is None:

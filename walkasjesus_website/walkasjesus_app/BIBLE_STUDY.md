@@ -93,10 +93,10 @@ columns use their natural heights.
 
 Translations show one book icon after the verse text when cross-references are
 available, in both display modes. It wraps only when the line has no room.
-Hover, click or use the keyboard to open the list. Selecting a reference opens
-the same passage preview used by Strong's occurrences, showing the selected
-reference in the first selected translation. Other references can be selected
-without navigating away.
+Hover to open the list; clicking or activating the icon opens the first available
+reference. Selecting a reference opens the same passage preview used by Strong's
+occurrences, showing the selected reference in the first selected translation.
+Other references can be selected without navigating away.
 The optional study button navigates to the selected passage. Escape closes the
 preview and returns focus to the icon. Unavailable references remain visible but
 disabled. Both combined and word-study modes use the same preview.
@@ -754,9 +754,13 @@ In `_bible_study_script.html`:
   per verse and reference system; already-open panels keep their selected word when another
   verse is opened. Concurrent requests for the same range share one request.
 - After verse text is rendered (`applyBibleStudyPayloadToDom`, or on first page load),
-  `loadBibleStudyWordAlignment()` posts the displayed verse text to `bible_study_word_alignment`
-  and replaces the paragraph with tokenised HTML. It only runs when `combine_verses` is off and
+  `loadBibleStudyWordAlignment()` requests each verse separately, with at most three concurrent
+  requests across translations, and renders each result as soon as it arrives. Results are
+  cached per translation, verse and displayed text; navigating cancels obsolete requests.
+  It only runs when `combine_verses` is off and
   the translation label starts with `EN -` or `NL -` (`bibleStudySupportsAlignment`).
+  One indeterminate bar above the translation badges stays visible while word links are loading.
+  Failures show a shared warning for ten seconds, advising a page reload without hiding the text.
 - Aligned words get `<span class="bs-aligned-word" data-verse data-word-index>`.
 - `syncOriginalSentenceHover` / `syncOriginalSentenceSelection` now cover three surfaces at once:
   the original sentence tokens, the word-cloud buttons *and* the aligned translated words, so

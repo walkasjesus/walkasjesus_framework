@@ -146,6 +146,35 @@
       padding: 10px 12px;
     }
 
+    .bible-study-shell .bs-alignment-loading {
+      height: 3px;
+      margin-bottom: 6px;
+      overflow: hidden;
+      background: #e8dfc7;
+      border-radius: 2px;
+    }
+
+    .bible-study-shell .bs-alignment-loading::after {
+      content: '';
+      display: block;
+      width: 35%;
+      height: 100%;
+      background: #b89a4c;
+      animation: bs-alignment-progress 1.4s ease-in-out infinite;
+    }
+
+    @keyframes bs-alignment-progress {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(285%); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bible-study-shell .bs-alignment-loading::after {
+        width: 100%;
+        animation: none;
+      }
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bible-study-translation-title {
       color: #5c4a1e;
       display: block;
@@ -1195,6 +1224,10 @@
       top: 0.7rem;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-close:focus:not(:focus-visible) {
+      outline: none;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-body {
       padding: 1.15rem 1.2rem 1rem;
     }
@@ -1557,7 +1590,8 @@
       padding: 0.55rem 0.7rem;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-results-head-badges {
+    :is(.bible-study-shell, .waj-study-panels) .bs-results-head-badges,
+    .bible-study-shell .bs-alignment-loading {
       margin-left: 22px;
     }
 
@@ -1710,7 +1744,8 @@
         width: 100%;
       }
 
-      :is(.bible-study-shell, .waj-study-panels) .bs-results-head-badges {
+      :is(.bible-study-shell, .waj-study-panels) .bs-results-head-badges,
+      .bible-study-shell .bs-alignment-loading {
         margin-left: 0;
       }
     }

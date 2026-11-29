@@ -16,6 +16,12 @@
   var bsPendingStrongsSelection = null;
   var bsPendingAlignedSelection = null;
   var bibleStudyAlignmentCache = {};
+  var bibleStudyAlignmentUnsupported = {};
+  var bibleStudyAlignmentQueue = [];
+  var bibleStudyAlignmentRequests = [];
+  var bibleStudyAlignmentBatch = null;
+  var bibleStudyAlignmentWarningTimer = null;
+  var BS_ALIGNMENT_CONCURRENCY = 3;
   var bsCopySelection = null;
   var bsLastWordSearch = null;
   var bsCombineVerses = false;
@@ -1778,15 +1784,17 @@
     return parts.join('');
   }
 
-  function applyBibleStudyAlignmentToDom(bibleId, alignmentPayload) {
+  function applyBibleStudyAlignmentToDom(bibleId, alignmentPayload, $cards) {
     var verses = (alignmentPayload && alignmentPayload.verses) || {};
     $.each(verses, function(verseNumber, alignment) {
       var html = bibleStudyAlignedVerseHtml(alignment, verseNumber);
       if (!html) {
         return;
       }
-      var $text = bibleStudyVerseTextNode(bibleId, verseNumber);
-      if (!$text.length || $text.find('.bs-verse-spinner').length) {
+      var $text = $cards
+        ? $cards.filter('[data-verse="' + verseNumber + '"]').find('.bs-verse-text').first()
+        : bibleStudyVerseTextNode(bibleId, verseNumber);
+      if (!$text.length || $text.find('.verse-loading-spinner').length) {
         return;
       }
       $text.html(html);
@@ -1797,7 +1805,7 @@
     var verses = {};
     bibleStudyVerseNumbers(state).forEach(function(verseNumber) {
       var $text = bibleStudyVerseTextNode(bibleId, verseNumber);
-      if (!$text.length || $text.find('.bs-verse-spinner').length) {
+      if (!$text.length || $text.find('.verse-loading-spinner').length) {
         return;
       }
       var text = $.trim($text.text());
@@ -1808,44 +1816,144 @@
     return verses;
   }
 
-  function loadBibleStudyWordAlignment(state, bible) {
-    var url = bibleStudyWordAlignmentUrl();
-    if (!url || !state || state.combineVerses || !bible || !bibleStudySupportsAlignment(bible.displayName)) {
-      return;
+  function finishBibleStudyAlignment(job) {
+    if (job.card.isConnected && $(job.card).data('alignmentRequest') === job) {
+      $(job.card).removeData('alignmentRequest');
     }
+  }
 
-    var rangeKey = bibleStudyRangeKey(bible.id, state.book, state.chapter, state.startVerse, state.endVerse);
-    if (bibleStudyAlignmentCache[rangeKey]) {
-      applyBibleStudyAlignmentToDom(bible.id, bibleStudyAlignmentCache[rangeKey]);
-      return;
+  function updateBibleStudyAlignmentLoading() {
+    var $loading = $('#bs-results-region .bs-alignment-loading');
+    var pending = bibleStudyAlignmentQueue.length || bibleStudyAlignmentRequests.length ||
+      (bibleStudyAlignmentBatch && bibleStudyAlignmentBatch.pending);
+    if (pending && !$loading.length) {
+      $('<div class="bs-alignment-loading" role="status"></div>').append(
+        $('<span class="sr-only"></span>').text('{% trans "Loading word links…" as bs_alignment_loading %}{{ bs_alignment_loading|escapejs }}')
+      ).insertBefore('#bs-results-region .bs-results-head-badges');
+    } else if (!pending) {
+      $loading.remove();
     }
+  }
 
-    var verses = collectBibleStudyVerseTexts(state, bible.id);
-    if (!Object.keys(verses).length) {
-      return;
+  function warnBibleStudyAlignment(job, message) {
+    console.error('Failed to load word links:', message);
+    if (job.card.isConnected && $(job.card).data('alignmentRequest') === job) {
+      var $warning = $('#bs-results-region .bs-alignment-warning');
+      if (!$warning.length) {
+        $warning = $('<div class="bs-alignment-warning alert alert-danger py-2 small mb-2" role="alert"></div>')
+          .text('{% trans "Word links could not be loaded. The verse text is still available. Please reload the page." as bs_alignment_error %}{{ bs_alignment_error|escapejs }}')
+          .insertBefore('#bs-results-region .bs-results-head-badges');
+      }
+      window.clearTimeout(bibleStudyAlignmentWarningTimer);
+      bibleStudyAlignmentWarningTimer = window.setTimeout(function() {
+        $warning.remove();
+        bibleStudyAlignmentWarningTimer = null;
+      }, 10000);
     }
+  }
 
-    $.ajax({
+  function pumpBibleStudyAlignments() {
+    while (bibleStudyAlignmentRequests.length < BS_ALIGNMENT_CONCURRENCY && bibleStudyAlignmentQueue.length) {
+      var job = bibleStudyAlignmentQueue.shift();
+      if (!job.card.isConnected || $(job.card).data('alignmentRequest') !== job) {
+        continue;
+      }
+      if (bibleStudyAlignmentUnsupported[job.bibleId]) {
+        finishBibleStudyAlignment(job);
+        continue;
+      }
+      startBibleStudyAlignment(job);
+    }
+    updateBibleStudyAlignmentLoading();
+  }
+
+  function startBibleStudyAlignment(job) {
+    var verses = {};
+    verses[job.verse] = job.text;
+    bibleStudyAlignmentRequests.push(job);
+    job.request = $.ajax({
       type: 'POST',
-      url: url,
+      url: job.url,
       timeout: 20000,
       dataType: 'json',
       data: {
         csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
-        bible_id: bible.id,
-        book: state.book,
-        chapter: state.chapter,
+        bible_id: job.bibleId,
+        book: job.book,
+        chapter: job.chapter,
         reference_system: 'hebrew',
         verses: JSON.stringify(verses)
       },
       success: function(payload) {
-        if (!payload || payload.supported === false) {
+        if (payload && payload.supported === false) {
+          bibleStudyAlignmentUnsupported[job.bibleId] = true;
           return;
         }
-        bibleStudyAlignmentCache[rangeKey] = payload;
-        applyBibleStudyAlignmentToDom(bible.id, payload);
+        if (!payload || !payload.verses || !Object.prototype.hasOwnProperty.call(payload.verses, job.verse)) {
+          warnBibleStudyAlignment(job, 'Missing verse alignment in response');
+          return;
+        }
+        bibleStudyAlignmentCache[job.cacheKey] = payload;
+        if (job.card.isConnected && $(job.card).data('alignmentRequest') === job) {
+          applyBibleStudyAlignmentToDom(job.bibleId, payload, $(job.card));
+        }
+      },
+      error: function(xhr, status, error) {
+        if (status !== 'abort') {
+          warnBibleStudyAlignment(job, status + ': ' + error);
+        }
+      },
+      complete: function() {
+        var index = bibleStudyAlignmentRequests.indexOf(job);
+        if (index >= 0) {
+          bibleStudyAlignmentRequests.splice(index, 1);
+        }
+        finishBibleStudyAlignment(job);
+        pumpBibleStudyAlignments();
       }
     });
+  }
+
+  function cancelBibleStudyAlignments() {
+    bibleStudyAlignmentBatch = null;
+    bibleStudyAlignmentQueue = [];
+    bibleStudyAlignmentRequests.slice().forEach(function(job) {
+      job.request.abort();
+    });
+    window.clearTimeout(bibleStudyAlignmentWarningTimer);
+    bibleStudyAlignmentWarningTimer = null;
+    $('#bs-results-region .bs-alignment-warning').remove();
+    updateBibleStudyAlignmentLoading();
+  }
+
+  function loadBibleStudyWordAlignment(state, bible) {
+    var url = bibleStudyWordAlignmentUrl();
+    if (!url || !state || state.combineVerses || !bible || !bibleStudySupportsAlignment(bible.displayName) ||
+        bibleStudyAlignmentUnsupported[bible.id]) {
+      return;
+    }
+
+    var verses = collectBibleStudyVerseTexts(state, bible.id);
+    $.each(verses, function(verse, text) {
+      var $card = bibleStudyVerseTextNode(bible.id, verse).closest('.bible-study-translation-card');
+      if (!$card.length) {
+        return;
+      }
+      var cacheKey = JSON.stringify([bible.id, state.book, state.chapter, verse, text]);
+      $card.removeData('alignmentRequest');
+      if (bibleStudyAlignmentCache[cacheKey]) {
+        applyBibleStudyAlignmentToDom(bible.id, bibleStudyAlignmentCache[cacheKey], $card);
+        return;
+      }
+      var job = {
+        url: url, bibleId: bible.id, book: state.book, chapter: state.chapter,
+        verse: verse, text: text, cacheKey: cacheKey, card: $card[0]
+      };
+      $card.data('alignmentRequest', job);
+      bibleStudyAlignmentQueue.push(job);
+    });
+    bibleStudyAlignmentQueue.sort(function(a, b) { return Number(a.verse) - Number(b.verse); });
+    pumpBibleStudyAlignments();
   }
 
   function loadBibleStudyWordAlignments(state) {
@@ -2645,6 +2753,7 @@
     var state = currentBibleStudyState();
     state.showOriginalText = normalizeOpenOriginalVersesForState(state);
     bsUpdateLicenseNotice();
+    cancelBibleStudyAlignments();
     renderBibleStudySkeleton(state);
     updateBibleStudyHistory(state);
 
@@ -2652,8 +2761,21 @@
       return;
     }
 
+    var alignmentBatch = { pending: 0 };
+    bibleStudyAlignmentBatch = alignmentBatch;
+    if (!state.combineVerses && bibleStudyWordAlignmentUrl()) {
+      alignmentBatch.pending = state.bibles.filter(function(bible) {
+        return bibleStudySupportsAlignment(bible.displayName) && !bibleStudyAlignmentUnsupported[bible.id];
+      }).length;
+    }
+    updateBibleStudyAlignmentLoading();
     $.each(state.bibles, function(_, bible) {
+      var alignmentPending = !state.combineVerses && bibleStudyWordAlignmentUrl() &&
+        bibleStudySupportsAlignment(bible.displayName) && !bibleStudyAlignmentUnsupported[bible.id];
       fetchBibleStudyRange(state, bible, function(payload) {
+        if (bibleStudyAlignmentBatch !== alignmentBatch) {
+          return;
+        }
         var currentState = currentBibleStudyState();
         if (bibleStudyRangeKey('', state.book, state.chapter, state.startVerse, state.endVerse, state.combineVerses, state.showSections) !==
             bibleStudyRangeKey('', currentState.book, currentState.chapter, currentState.startVerse, currentState.endVerse, currentState.combineVerses, currentState.showSections)) {
@@ -2661,6 +2783,10 @@
         }
         applyBibleStudyPayloadToDom(state, bible.id, payload || {});
         loadBibleStudyWordAlignment(state, bible);
+        if (alignmentPending) {
+          alignmentBatch.pending--;
+          updateBibleStudyAlignmentLoading();
+        }
       });
     });
 
@@ -2924,8 +3050,10 @@
   });
   $(document).on('click', '.bible-study-shell .bs-cross-references summary', function(event) {
     var $details = $(this).parent();
-    if ($details.data('openedOnHover') && event.originalEvent && event.originalEvent.detail > 0) {
+    var $firstReference = $details.find('.bs-cross-reference-link').first();
+    if ($firstReference.length) {
       event.preventDefault();
+      $firstReference.trigger('click');
     }
     $details.removeData('openedOnHover');
   });

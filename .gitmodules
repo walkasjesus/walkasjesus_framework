@@ -22,3 +22,6 @@
 [submodule "walkasjesus_website/data/local_bibles"]
 	path = walkasjesus_website/data/local_bibles
 	url = https://github.com/walkasjesus/walkasjesus_local_bibles.git
+[submodule "walkasjesus_mobile"]
+	path = walkasjesus_mobile
+	url = https://github.com/walkasjesus/walkasjesus_mobile.git

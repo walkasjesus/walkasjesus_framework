@@ -77,6 +77,12 @@ The following extra information might be helpfull when helping to improve this a
 
 ### Scripts
 
+Run `./EXPORT.sh` from `walkasjesus_website` to export the database to local
+`commandments.csv`, `commandments.yaml`, `media.csv`, and `media.yaml` in their
+respective data submodules. The YAML files are refreshed alongside the CSVs;
+database imports continue to use CSV until the YAML import is implemented.
+The export does not commit or push the files.
+
 The following scripts can be used:
 
 This script can be used to generate all translation files with all the content together from the CSV's and the framework.

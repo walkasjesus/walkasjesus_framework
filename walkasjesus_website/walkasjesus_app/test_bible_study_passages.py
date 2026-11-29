@@ -321,6 +321,30 @@ class BibleStudyPassagesTest(TestCase):
             'walkasjesus_app.views.bible_study_view.requests.get', return_value=Mock(status_code=404))
         self.section_network = sections.start()
         self.addCleanup(sections.stop)
+        cross_references = patch(
+            'walkasjesus_app.views.bible_study_view._study_api_cross_references', return_value={})
+        self.cross_reference_metadata = cross_references.start()
+        self.addCleanup(cross_references.stop)
+
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_cross_references_are_in_page_and_ajax_and_failures_preserve_text(self, translations):
+        translations.return_value.get.return_value = self.bible
+        translations.return_value.all_in_supported_languages.return_value = [self.bible]
+        references = {'1': [{'label': 'Job 38:4', 'reference': 'Job.38:4', 'reference_system': 'hebrew'}]}
+        self.cross_reference_metadata.return_value = references
+        parameters = {'bible_id': 'bgt', 'book': 'Titus', 'chapter': 1,
+                      'start_verse': 1, 'end_verse': 1, 'combine_verses': '0'}
+        with patch.object(self.bible, 'verses', return_value='Verse text.'):
+            response = self.client.get(reverse('commandments:bible_study'), parameters)
+            self.assertEqual(json.loads(response.context['selected_bibles'][0]['cross_references_json']), references)
+            response = self.client.post(reverse('commandments:bible_study_verses'), parameters)
+            self.assertEqual(response.json()['cross_references'], references)
+            self.cross_reference_metadata.side_effect = requests.Timeout('Metadata timeout')
+            with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+                response = self.client.post(reverse('commandments:bible_study_verses'), parameters)
+            self.assertEqual(response.json()['verses'], {'1': 'Verse text.'})
+            self.assertEqual(response.json()['cross_references'], {})
+            self.assertTrue(response.json()['cross_reference_warning'])
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
@@ -631,7 +655,7 @@ class BibleStudyPassagesTest(TestCase):
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
-    def test_heading_checkbox_gates_page_and_ajax_and_keeps_disabled_selection(self, translations, quota):
+    def test_heading_checkbox_is_unchecked_when_disabled_and_gates_page_and_ajax(self, translations, quota):
         translations.return_value.get.return_value = self.bible
         translations.return_value.all_in_supported_languages.return_value = [self.bible]
         parameters = {
@@ -651,7 +675,7 @@ class BibleStudyPassagesTest(TestCase):
                 reverse('commandments:bible_study'), {**parameters, 'combine_verses': '0', 'show_sections': '1'})
             self.assertTrue(response.context['show_sections'])
             self.assertFalse(response.context['combine_verses'])
-            self.assertContains(response, 'id="bs-show-sections" name="show_sections" value="1" checked disabled>')
+            self.assertContains(response, 'id="bs-show-sections" name="show_sections" value="1" disabled>')
             response = self.client.post(
                 reverse('commandments:bible_study_verses'), {**parameters, 'combine_verses': '0', 'show_sections': '1'})
             self.assertEqual(response.json()['sections'], [])

@@ -231,6 +231,115 @@ class LocalCompleteJewishBible(Bible):
                     yield book.name, chapter, verse, text
 
 
+class LocalOpenVertalingBible(Bible):
+    """OpenVertaling text or paraphrase from the publisher's Dutch JSON export."""
+
+    is_local_source = True
+    EDITIONS = {
+        'openvertaling': ('OpenVertaling', 'OV', 'open-vertaling-bijbel.json'),
+        'openvertaling-parafrase': (
+            'OpenVertaling Paraphrase', 'OVP', 'openvertaling-parafrase-bijbel.json',
+        ),
+    }
+    BOOK_SLUGS = dict(zip(
+        (
+            'genesis exodus leviticus numeri deuteronomium jozua richteren ruth '
+            '1samuel 2samuel 1koningen 2koningen 1kronieken 2kronieken ezra nehemia '
+            'esther job psalmen spreuken prediker hooglied jesaja jeremia klaagliederen '
+            'ezechiel daniel hosea joel amos obadja jona micha nahum habakuk zefanja '
+            'haggai zacharia maleachi mattheus markus lukas johannes handelingen '
+            'romeinen 1korinthiers 2korinthiers galaten efeziers filippenzen kolossenzen '
+            '1tessalonicensen 2tessalonicensen 1timotheus 2timotheus titus filemon '
+            'hebreeen jakobus 1petrus 2petrus 1johannes 2johannes 3johannes judas openbaring'
+        ).split(),
+        (book.name for book in BibleBooks),
+        strict=True,
+    ))
+
+    def __init__(self, bible_id):
+        super().__init__(bible_id=bible_id)
+        self.name, self.abbreviation, self.filename = self.EDITIONS[bible_id]
+        self.language = 'nl'
+        self.copyright = 'CC0 1.0 (publiek domein) — https://openvertaling.nl'
+
+    @staticmethod
+    @lru_cache(maxsize=2)
+    def _load_payload(filename):
+        path = local_bible_root() / 'openvertaling' / filename
+        try:
+            with path.open(encoding='utf-8') as handle:
+                return json.load(handle)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).exception('Could not load OpenVertaling data from %s.', path)
+            raise
+
+    @staticmethod
+    @lru_cache(maxsize=2)
+    def _load_index(filename):
+        path = local_bible_root() / 'openvertaling' / filename
+        try:
+            payload = LocalOpenVertalingBible._load_payload(filename)
+            index = {}
+            for book in payload['boeken']:
+                name = LocalOpenVertalingBible.BOOK_SLUGS[book['slug']]
+                if name in index:
+                    raise ValueError(f'Duplicate OpenVertaling book: {name}')
+                chapters = {}
+                for chapter in book['hoofdstukken']:
+                    chapter_number = int(chapter['hoofdstuk'])
+                    if chapter_number < 1 or chapter_number in chapters:
+                        raise ValueError(f'Invalid OpenVertaling chapter: {name} {chapter_number}')
+                    verses = {}
+                    for verse in chapter['verzen']:
+                        number = int(verse['vers'])
+                        text = verse['tekst']
+                        if number < 1 or number in verses or not isinstance(text, str) or not text.strip():
+                            raise ValueError(f'Invalid OpenVertaling verse: {name} {chapter_number}:{number}')
+                        # Note and cross-reference markers have no destination in the plain-text view.
+                        verses[number] = re.sub(r'\{[0-9A-Za-z]+\}', '', text).strip()
+                    chapters[chapter_number] = verses
+                index[name] = chapters
+            if set(index) != set(LocalOpenVertalingBible.BOOK_SLUGS.values()):
+                raise ValueError('OpenVertaling export must contain all 66 canonical books.')
+            return index
+        except (OSError, ValueError, KeyError, TypeError):
+            logging.getLogger(__name__).exception('Could not load OpenVertaling data from %s.', path)
+            raise
+
+    def verses(self, book, start_chapter, start_verse, end_chapter, end_verse):
+        chapters = self._load_index(self.filename).get(getattr(book, 'name', str(book)), {})
+        snippets = []
+        for chapter in range(int(start_chapter), int(end_chapter) + 1):
+            verses = chapters.get(chapter, {})
+            if not verses:
+                continue
+            first = int(start_verse) if chapter == int(start_chapter) else min(verses)
+            last = int(end_verse) if chapter == int(end_chapter) else max(verses)
+            for number in range(first, last + 1):
+                if number in verses:
+                    snippets.append((chapter, number, verses[number]))
+        if len(snippets) == 1:
+            return snippets[0][2]
+        return '\n'.join(f'{chapter}:{verse} {text}' for chapter, verse, text in snippets)
+
+    def iter_verses(self):
+        index = self._load_index(self.filename)
+        for book in BibleBooks:
+            for chapter, verses in sorted(index[book.name].items()):
+                for verse, text in sorted(verses.items()):
+                    yield book.name, chapter, verse, text
+
+    def chapter_metadata(self, book_name, chapter):
+        self._load_index(self.filename)
+        for book in self._load_payload(self.filename)['boeken']:
+            if self.BOOK_SLUGS[book['slug']] == book_name:
+                return next(
+                    (item['verzen'] for item in book['hoofdstukken'] if item['hoofdstuk'] == int(chapter)),
+                    [],
+                )
+        return []
+
+
 class BibleTranslation:
     """" Get a specific (set of) bible translation(s). """
     _bible_factory = BibleFactory(settings.BIBLE_API_KEY)
@@ -244,6 +353,9 @@ class BibleTranslation:
         statenvertaling_id = str(getattr(settings, 'STATENVERTALING_BIBLE_ID', 'svv-statenvertaling')).strip()
         if statenvertaling_id and statenvertaling_id not in bibles:
             bibles[statenvertaling_id] = LocalStatenvertalingBible(statenvertaling_id)
+        for bible_id in LocalOpenVertalingBible.EDITIONS:
+            if bible_id not in bibles:
+                bibles[bible_id] = LocalOpenVertalingBible(bible_id)
         overrides = getattr(settings, 'BIBLE_ABBREVIATION_OVERRIDES', {})
         for bible_id, abbreviation in overrides.items():
             if bible_id in bibles:

@@ -1,6 +1,7 @@
 import logging
 import hashlib
 import json
+import os
 import re
 import requests
 import threading
@@ -52,7 +53,7 @@ from walkasjesus_app.lib.strongs_service import (
 )
 from walkasjesus_app.models import BibleTranslation, UserPreferences, BibleTranslationUsageDaily
 from walkasjesus_app.models.bible_books import BibleBooks
-from walkasjesus_app.models.bibles import LocalCompleteJewishBible, LocalStatenvertalingBible
+from walkasjesus_app.models.bibles import LocalCompleteJewishBible, LocalOpenVertalingBible, LocalStatenvertalingBible
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ def _study_numbering_profile(bible):
         return 'sv'
     if isinstance(bible, LocalCompleteJewishBible):
         return 'cjb'
+    if isinstance(bible, LocalOpenVertalingBible):
+        return 'openvertaling'
     if 'naardense' in name:
         return 'naardense'
     if abbreviation == 'HSV' or 'herziene statenvertaling' in name:
@@ -98,7 +101,7 @@ def _study_verse_references(bible, book, chapter, verse, reference_system):
     if profile == 'naardense' and book in {'Psalms', 'Hosea', 'Joel'}:
         return (current,), (current,), ''
     is_sv = profile == 'sv'
-    is_hsv = profile == 'hsv'
+    is_hsv = profile in {'hsv', 'openvertaling'}
     if book == 'Psalms' and (is_sv or is_hsv):
         return (current,), (current,), ''
 
@@ -147,7 +150,8 @@ def _study_verse_text(bible, book, chapter, verse, reference_system):
 
 
 def _study_verse_cache_key(reference_system, bible_id, book_name, chapter, verse):
-    return f'bible_study:v4:{reference_system}:{bible_id}:{book_name}:{chapter}:{verse}'
+    version = 'v5' if bible_id in LocalOpenVertalingBible.EDITIONS else 'v4'
+    return f'bible_study:{version}:{reference_system}:{bible_id}:{book_name}:{chapter}:{verse}'
 
 
 # Below this number of uncached verses a chapter-level fetch is not worthwhile;
@@ -205,6 +209,20 @@ def _study_chapter_source_plan(bible, book_name, chapter, verse_numbers, referen
 
 
 def _study_section_headings(bible, book_name, chapter, verse_numbers, reference_system, request, endpoint):
+    if isinstance(bible, LocalOpenVertalingBible):
+        plan, _source_chapters = _study_chapter_source_plan(bible, book_name, chapter, verse_numbers, reference_system)
+        headings = []
+        for position, sources in plan.items():
+            for source_chapter, source_verse in sources:
+                metadata = bible.chapter_metadata(book_name, source_chapter)
+                preceding = [item for item in metadata if item['vers'] <= source_verse and item.get('kopjes')]
+                if preceding:
+                    item = preceding[-1]
+                    for index, title in enumerate(item['kopjes']):
+                        key = f'{source_chapter}:{item["vers"]}:{index}'
+                        if not any(heading['id'] == key for heading in headings):
+                            headings.append({'id': key, 'title': title, 'verse': position})
+        return headings, ''
     if not isinstance(bible, ApiBible):
         return [], ''
     plan, _source_chapters = _study_chapter_source_plan(bible, book_name, chapter, verse_numbers, reference_system)
@@ -272,6 +290,210 @@ def _study_section_headings(bible, book_name, chapter, verse_numbers, reference_
         logger.exception('Failed to load section metadata for bible=%s book=%s chapter=%s', bible.id, book_name, chapter)
         return headings, _('Section headings could not be loaded. The verse text is still available.')
     return sorted(headings, key=lambda heading: heading['verse']), ''
+
+
+def _api_cross_reference_notes(bible, content):
+    if not isinstance(content, list):
+        raise ValueError('Expected structured API.Bible note content.')
+    books = {BibleLibBibleBooks.abbreviation(BibleLibBibleBooks[book.name]): book.name
+             for book in BibleBooks}
+    books.update({bible.query_builder._get_book_id(bible.id, BibleLibBibleBooks[book.name]): book.name
+                  for book in BibleBooks})
+    verse_id = re.compile(r'([A-Z0-9]{3})[. ](\d+)[.:](\d+)(?:-\d+)?')
+    reference_id = re.compile(r'([A-Z0-9]{3})\.(\d+)\.(\d+)(?:-([A-Z0-9]{3})\.(\d+)\.(\d+))?')
+
+    def walk(items, recursive=True):
+        for item in items:
+            if (not isinstance(item, dict) or not isinstance(item.get('items', []), list)
+                    or not isinstance(item.get('attrs', {}), dict)):
+                raise ValueError('Invalid API.Bible content node.')
+            yield item
+            if recursive:
+                yield from walk(item.get('items', []))
+
+    def walk_with_origins(items, origin=None):
+        for node in walk(items, recursive=False):
+            attrs = node.get('attrs') or {}
+            source = attrs.get('verseId') or attrs.get('vid')
+            if node.get('name') == 'verse':
+                source = attrs.get('sid') or source
+            node_origin = origin
+            if source:
+                node_origin = verse_id.fullmatch(source)
+                if node_origin is None:
+                    raise ValueError('Invalid cross-reference origin.')
+            yield node, node_origin
+            latest_origin = yield from walk_with_origins(node.get('items', []), node_origin)
+            if node.get('name') != 'note':
+                origin = latest_origin
+        return origin
+
+    def hebrew_target(book, chapter, verse):
+        candidates = {(chapter, verse), *english_hebrew_references(book, chapter, verse)}
+        matches = [target for target in candidates
+                   if _study_verse_references(bible, book, *target, 'hebrew')[0] == ((chapter, verse),)]
+        return matches[0] if len(matches) == 1 else None
+
+    notes = {}
+    for node, origin in walk_with_origins(content):
+        attrs = node.get('attrs') or {}
+        unstructured_style = (
+            node.get('name') == 'note' and attrs.get('style') in {'x', 'ex'}
+            or node.get('name') == 'char' and attrs.get('style') == 'rq'
+        )
+        if unstructured_style and not any(item.get('name') == 'ref' for item in walk(node.get('items', []))):
+            if origin is None:
+                raise ValueError('Missing cross-reference origin.')
+            containers = walk(node.get('items', [])) if node.get('name') == 'note' else [node]
+            for item in containers:
+                if (item.get('attrs') or {}).get('style') in {'xt', 'rq'}:
+                    label = ''.join(child.get('text', '') for child in walk(item.get('items', []))).strip()
+                    entry = {'label': label, 'reference': None, 'reference_system': 'hebrew'}
+                    entries = notes.setdefault((origin[1], int(origin[2]), int(origin[3])), [])
+                    if label and entry not in entries:
+                        entries.append(entry)
+        if node.get('name') != 'ref':
+            continue
+        if origin is None:
+            raise ValueError('Missing cross-reference origin.')
+        entries = notes.setdefault((origin[1], int(origin[2]), int(origin[3])), [])
+        label = ''.join(item.get('text', '') for item in walk(node.get('items', []))).strip()
+        match = reference_id.fullmatch(attrs.get('id', ''))
+        target = None
+        if match and match[1] in books:
+            book = books[match[1]]
+            first = (int(match[2]), int(match[3]))
+            last = (int(match[5]), int(match[6])) if match[4] else first
+            if all(first) and all(last) and first <= last and match[4] in {None, match[1]}:
+                label = f'{BibleBooks[book].value} {first[0]}:{first[1]}'
+                if last != first:
+                    label += f'-{last[1]}' if last[0] == first[0] else f'-{last[0]}:{last[1]}'
+                start, end = hebrew_target(book, *first), hebrew_target(book, *last)
+                if start and end and start[0] == end[0]:
+                    target = f'{_stepbible_book_code(book)}.{start[0]}:{start[1]}'
+                    if end != start:
+                        target += f'-{end[1]}'
+        entry = {'label': label, 'reference': target, 'reference_system': 'hebrew'}
+        if label and entry not in entries:
+            entries.append(entry)
+    return notes
+
+
+def _study_api_cross_references(bible, book, plan, request, endpoint):
+    code = bible.query_builder._get_book_id(bible.id, BibleLibBibleBooks[book])
+    chapters = {}
+    for sources in plan.values():
+        for chapter, verse in sources:
+            chapters.setdefault(chapter, set()).add(verse)
+    notes = {}
+    disable_cache = getattr(settings, 'DISABLE_CACHE_FOR_DEBUG', False)
+    for chapter, verses in chapters.items():
+        first, last = min(verses), max(verses)
+        if last - first + 1 > (max_verses_for_bible_id(bible.id) or chapter_verse_cap()):
+            raise ValueError('Cross-reference passage exceeds the translation verse limit.')
+        url = bible.query_builder.build_url(
+            f'bibles/{bible.id}/passages/{code}.{chapter}.{first}-{code}.{chapter}.{last}?'
+            'content-type=json&include-notes=true&include-titles=true')
+        key = ('bible_study:cross_references:v2:' + str(translation.get_language()) + ':' +
+               hashlib.sha256(url.encode()).hexdigest())
+        entries = None if disable_cache else cache.get(key)
+        if entries is None:
+            raw = None if disable_cache else bible.client.cache.get_value(url)
+            fetched = raw is None
+            if fetched:
+                if os.environ.get('BIBLE_API_OFFLINE') == '1':
+                    raise RuntimeError('Cross-reference metadata is not cached in offline mode.')
+                if request is not None:
+                    consume_bible_api_quota(request, bible, endpoint)
+                response = requests.get(url, headers={'api-key': settings.BIBLE_API_KEY},
+                                        timeout=15, allow_redirects=False)
+                response.raise_for_status()
+                if response.status_code != 200:
+                    raise ValueError(f'Unexpected cross-reference response status: {response.status_code}')
+                raw = response.text
+            entries = _api_cross_reference_notes(bible, json.loads(raw)['data']['content'])
+            if not disable_cache:
+                if fetched:
+                    bible.client.cache.set_value(url, raw)
+                expiry = bible.client.cache.expires_at(url)
+                timeout = min(VERSE_CACHE_TIMEOUT, max(1, int(expiry - time.time()))) if expiry else VERSE_CACHE_TIMEOUT
+                cache.set(key, entries, timeout)
+        notes.update(entries)
+    result = {}
+    for position, sources in plan.items():
+        entries = []
+        for chapter, verse in sources:
+            for entry in notes.get((code, chapter, verse), []):
+                if entry not in entries:
+                    entries.append(entry)
+        if entries:
+            result[str(position)] = entries
+    return result
+
+
+def _study_local_cross_references(bible, book, plan, reference_system):
+    is_sv = isinstance(bible, LocalStatenvertalingBible)
+    source_bible = BibleTranslation().get('openvertaling') if is_sv else bible
+    result = {}
+    for position, sources in plan.items():
+        if is_sv and not (book == 'Psalms' and reference_system == 'hebrew'):
+            labels = []
+            for source_chapter, source_verse in sources:
+                text = bible._chapters(book).get(str(source_chapter), {}).get(str(source_verse), '')
+                markers = list(re.finditer(r'\[(\d{2,3}):(\d+)\]', text))
+                if book == 'Psalms' and source_verse == 1 and markers and text[:markers[0].start()].strip():
+                    labels.append((source_chapter, 1))
+                labels.extend((int(marker[1]), int(marker[2])) for marker in markers)
+                if not markers:
+                    labels.append((source_chapter, source_verse))
+            sources = tuple(dict.fromkeys(labels))
+        references = []
+        for source_chapter, source_verse in sources:
+            item = next((item for item in source_bible.chapter_metadata(book, source_chapter)
+                         if item['vers'] == source_verse), {})
+            for reference in item.get('verwijzingen', []):
+                target_book = source_bible.BOOK_SLUGS.get(reference['boek'])
+                target = None
+                if target_book and 'vers' in reference:
+                    chapter = int(reference['hoofdstuk'])
+                    first = int(reference['vers'])
+                    last = int(reference.get('tot', first))
+                    if chapter < 1 or first < 1 or last < first:
+                        raise ValueError('Invalid OpenVertaling cross-reference range.')
+                    mappings = _study_reference_metadata()['dutch_to_hebrew'].get(target_book, {})
+                    start = mappings.get(f'{chapter}:{first}', [(chapter, first)])
+                    end = mappings.get(f'{chapter}:{last}', [(chapter, last)])
+                    if start and end and len(start) == len(end) == 1 and start[0][0] == end[0][0]:
+                        target = f'{_stepbible_book_code(target_book)}.{start[0][0]}:{start[0][1]}'
+                        if end[0] != start[0]:
+                            target += f'-{end[0][1]}'
+                entry = {'label': reference['tekst'], 'reference': target, 'reference_system': 'hebrew'}
+                if entry not in references:
+                    references.append(entry)
+        if references:
+            result[str(position)] = references
+    return result
+
+
+def _study_cross_references(bible, book, chapter, verse_numbers, reference_system, request=None, endpoint=None):
+    plan, _source_chapters = _study_chapter_source_plan(bible, book, chapter, verse_numbers, reference_system)
+    if isinstance(bible, ApiBible):
+        try:
+            return _study_api_cross_references(bible, book, plan, request, endpoint), ''
+        except BibleApiRateLimitExceeded as error:
+            return {}, error.message
+        except (requests.RequestException, ValueError, KeyError, TypeError, RuntimeError):
+            logger.exception('Failed to load cross-references for bible=%s book=%s chapter=%s',
+                             bible.id, book, chapter)
+            return {}, _('Bible references could not be loaded. The verse text is still available.')
+    if not isinstance(bible, (LocalOpenVertalingBible, LocalStatenvertalingBible)):
+        return {}, ''
+    try:
+        return _study_local_cross_references(bible, book, plan, reference_system), ''
+    except (OSError, ValueError, KeyError, TypeError):
+        logger.exception('Failed to load local cross-references for bible=%s book=%s chapter=%s',
+                         bible.id, book, chapter)
+        return {}, _('Bible references could not be loaded. The verse text is still available.')
 
 
 def _fetch_chapter_verse_texts(bible, book_name, chapter, verse_numbers, reference_system,
@@ -613,7 +835,7 @@ def _api_bible_search_url(bible_id, query, limit, offset=0, sort='canonical', fu
 
 
 def _api_bible_search_payload(bible_id, query, limit, offset=0, sort='canonical', fuzziness='AUTO', search_range='', request=None, bible=None):
-    if isinstance(bible, (LocalStatenvertalingBible, LocalCompleteJewishBible)):
+    if isinstance(bible, (LocalStatenvertalingBible, LocalCompleteJewishBible, LocalOpenVertalingBible)):
         return _local_bible_search_payload(bible, query, limit, offset, sort, fuzziness, search_range)
     cache_payload = json.dumps({
         'query': str(query or '').strip(),
@@ -1123,6 +1345,9 @@ class BibleStudyView(View):
                     bible_obj, book, chapter, [v for v in verse_range if verse_texts.get(str(v))],
                     'hebrew', request, BibleTranslationUsageDaily.ENDPOINT_STUDY_PAGE,
                 ) if combine_verses and show_sections else ([], '')
+                cross_references, cross_reference_warning = _study_cross_references(
+                    bible_obj, book, chapter, [v for v in verse_range if verse_texts.get(str(v))],
+                    'hebrew', request, BibleTranslationUsageDaily.ENDPOINT_STUDY_PAGE)
                 verse_texts_by_bible[bid] = verse_texts
                 selected_bibles.append({
                     'id': bid,
@@ -1134,6 +1359,8 @@ class BibleStudyView(View):
                     'verse_references': verse_references,
                     'verse_warnings': verse_warnings,
                     'sections': sections,
+                    'cross_references_json': json.dumps(cross_references),
+                    'cross_reference_warning': cross_reference_warning,
                     'section_warning': section_warning,
                     'copyright': getattr(bible_obj, 'copyright', ''),
                 })
@@ -1271,12 +1498,17 @@ class BibleStudyVersesView(View):
             [v for v in range(start_verse, end_verse + 1) if verses.get(str(v))],
             reference_system, request, BibleTranslationUsageDaily.ENDPOINT_VERSES_API,
         ) if request.POST.get('combine_verses') == '1' and request.POST.get('show_sections', '1') != '0' else ([], '')
+        cross_references, cross_reference_warning = _study_cross_references(
+            bible, book_name, chapter, [int(v) for v, text in verses.items() if text],
+            reference_system, request, BibleTranslationUsageDaily.ENDPOINT_VERSES_API)
         return JsonResponse({
             'verses': verses,
             'verse_sources': verse_sources,
             'verse_references': verse_references,
             'verse_warnings': verse_warnings,
             'sections': sections,
+            'cross_references': cross_references,
+            'cross_reference_warning': cross_reference_warning,
             'section_warning': section_warning,
             'bible_name': getattr(bible, 'name', bible_id),
             'bible_display_name': display_name,
@@ -1316,7 +1548,7 @@ class BibleStudySearchView(View):
             return JsonResponse({'error': 'Invalid search mode.'}, status=400)
         if mode not in {'verses', 'text'}:
             return self.strongs_search(request, bible, query, mode, limit, offset, sort, search_range)
-        if isinstance(bible, (LocalStatenvertalingBible, LocalCompleteJewishBible)):
+        if isinstance(bible, (LocalStatenvertalingBible, LocalCompleteJewishBible, LocalOpenVertalingBible)):
             if fuzziness not in {'AUTO', '0'}:
                 return JsonResponse({'error': 'Fuzzy spelling search is not supported by local Bible translations.'}, status=400)
             if search_range:

@@ -7,11 +7,13 @@ from pathlib import Path
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.contrib import messages
 from django.core.cache import cache
 from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import translation
+from django.utils.html import format_html_join
 from django.views import View
 from django.conf import settings
 from google_trans import Translator
@@ -27,6 +29,8 @@ from walkasjesus_app.lib.access_policy import (
 from walkasjesus_app.lib.sword_commentary import get_sword_source_config, normalize_book_key, sword_commentary_enabled, sword_disabled_source_ids
 from walkasjesus_app.models import UserPreferences, BibleTranslation
 from walkasjesus_app.models import SwordCommentarySource, SwordCommentaryEntry
+from walkasjesus_app.models.bibles import LocalOpenVertalingBible
+from walkasjesus_app.models.bible_books import BibleBooks
 
 logger = logging.getLogger(__name__)
 
@@ -638,6 +642,37 @@ class ScripturaCommentaryProxyView(View):
 
         if _is_scriptura_commentator_disabled(source):
             return JsonResponse({'error': gettext('This commentator is disabled')}, status=404)
+
+        if source == 'openvertaling-notes':
+            if (translation.get_language() or '').split('-')[0] != 'nl':
+                return JsonResponse({'error': 'Deze kanttekeningen zijn alleen in het Nederlands beschikbaar.'}, status=404)
+            try:
+                chapter_number = int(chapter)
+            except ValueError:
+                return JsonResponse({'error': gettext('Invalid chapter parameter')}, status=400)
+            book_name = next((item.name for item in BibleBooks
+                              if normalize_book_key(item.name) == normalize_book_key(book)
+                              or normalize_book_key(BibleLibBibleBooks[item.name].value) == normalize_book_key(book)
+                              or normalize_book_key(str(item.value)) == normalize_book_key(book)), None)
+            if not book_name or chapter_number < 1:
+                return JsonResponse({'error': gettext('Invalid chapter parameter')}, status=400)
+            bible = LocalOpenVertalingBible('openvertaling')
+            try:
+                metadata = bible.chapter_metadata(book_name, chapter_number)
+            except (OSError, ValueError, KeyError, TypeError):
+                logger.exception('Failed to load OpenVertaling commentary for %s %s.', book_name, chapter)
+                return JsonResponse({'error': gettext('Commentary could not be loaded')}, status=503)
+            if not metadata:
+                return JsonResponse({'error': gettext('Invalid chapter parameter')}, status=404)
+            entries = {
+                str(item['vers']): str(format_html_join(
+                    '', '<p><strong>{}</strong> {}</p>',
+                    ((note['markering'], note['tekst']) for note in item['kanttekeningen']),
+                ))
+                for item in metadata
+                if item.get('kanttekeningen')
+            }
+            return JsonResponse(entries)
 
         if _is_sword_source_enabled(source):
             try:

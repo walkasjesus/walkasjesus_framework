@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Export current database content to local CSV files only.
+# Export current database content to local CSV and YAML files.
 # No remote actions are performed (no push, no PR, no remote rewrites).
 
 set -euo pipefail
@@ -60,16 +60,18 @@ ensure_branch_for_submodule() {
     fi
 }
 
-report_csv_change() {
+report_export_change() {
     local repo_path="$1"
     local file_path="$2"
     local label="$3"
 
-    if git -C "$repo_path" diff --quiet -- "$file_path"; then
+    local status
+    status="$(git -C "$repo_path" status --short --untracked-files=all -- "$file_path")"
+    if [[ -z "$status" ]]; then
         echo "INFO: ${label} unchanged"
     else
         echo "INFO: ${label} changed"
-        git -C "$repo_path" status --short -- "$file_path"
+        printf '%s\n' "$status"
     fi
 }
 
@@ -79,16 +81,19 @@ ensure_branch_for_submodule "data/media" "media" | tee -a "$LOG"
 
 echo "INFO: ${START} - Start exporting Commandments" | tee -a "$LOG"
 "$PYTHON_BIN" manage.py export_commandments data/biblereferences/commandments.csv | tee -a "$LOG"
+"$PYTHON_BIN" data/biblereferences/convert_commandments_to_yaml.py | tee -a "$LOG"
 END="$(date '+%Y-%m-%d %H:%M:%S')"
 echo "INFO: ${END} - Ended exporting Commandments" | tee -a "$LOG"
 
 echo "INFO: ${END} - Start exporting Media Resources" | tee -a "$LOG"
-"$PYTHON_BIN" manage.py export_media data/media/media.csv | tee -a "$LOG"
+"$PYTHON_BIN" manage.py export_media data/media/media.csv --yaml-destination data/media/media.yaml | tee -a "$LOG"
 END="$(date '+%Y-%m-%d %H:%M:%S')"
 echo "INFO: ${END} - Ended exporting Media Resources" | tee -a "$LOG"
 
 echo "INFO: ${END} - Export result summary" | tee -a "$LOG"
-report_csv_change "data/biblereferences" "commandments.csv" "biblereferences/commandments.csv" | tee -a "$LOG"
-report_csv_change "data/media" "media.csv" "media/media.csv" | tee -a "$LOG"
+for format in csv yaml; do
+    report_export_change "data/biblereferences" "commandments.$format" "biblereferences/commandments.$format" | tee -a "$LOG"
+    report_export_change "data/media" "media.$format" "media/media.$format" | tee -a "$LOG"
+done
 
 echo "INFO: Finished local export only. No push was performed." | tee -a "$LOG"

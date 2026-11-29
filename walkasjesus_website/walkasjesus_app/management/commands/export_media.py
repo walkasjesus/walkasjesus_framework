@@ -1,7 +1,8 @@
 import csv
+import sys
 from pathlib import Path
 
-from django.core.management import BaseCommand
+from django.core.management import BaseCommand, CommandError
 from pandas import DataFrame
 import yaml
 
@@ -31,9 +32,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('destination', type=str, help='The file name and path to write the export to.')
+        parser.add_argument('--yaml-destination', type=Path, help='Also export the same records to YAML.')
 
     def handle(self, *args, **options):
         destination_csv = options['destination']
+        destination_yaml = options['yaml_destination']
+        if destination_yaml and destination_yaml.resolve() == Path(destination_csv).resolve():
+            raise CommandError('CSV and YAML destinations must differ.')
         step_to_law = self._step_to_law_mapping()
         self.line_terminator = self._detect_lineterminator(destination_csv)
         existing_order = self._existing_row_order(destination_csv)
@@ -97,16 +102,20 @@ class Command(BaseCommand):
         export_keys = [row_key for row_key, _ in export_rows]
         if self._is_append_only(existing_keys, export_keys):
             self._append_new_rows(destination_csv, export_rows[len(existing_keys):])
-            print(f'Written export to {destination_csv}')
-            return
-
-        self.data_frame.to_csv(
-            destination_csv,
-            index=False,
-            sep=';',
-            lineterminator=self.line_terminator,
-        )
+        else:
+            self.data_frame.to_csv(
+                destination_csv,
+                index=False,
+                sep=';',
+                lineterminator=self.line_terminator,
+            )
         print(f'Written export to {destination_csv}')
+        if destination_yaml:
+            with open(destination_csv, encoding='utf-8', newline='') as handle:
+                records = list(csv.DictReader(handle, delimiter=';'))
+            output = yaml.safe_dump(records, allow_unicode=True, sort_keys=False, width=sys.maxsize)
+            destination_yaml.write_text(output, encoding='utf-8', newline='\n')
+            print(f'Written export to {destination_yaml}')
 
     def _detect_lineterminator(self, destination_csv):
         try:

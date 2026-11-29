@@ -9,14 +9,117 @@ from django.utils import translation
 
 from walkasjesus_app.models.bible_books import BibleBooks as CanonicalBibleBooks
 from walkasjesus_app.models.bibles import BibleTranslation, LocalOpenVertalingBible, LocalStatenvertalingBible
+from walkasjesus_app.lib.strongs_service import (
+    _normalize_strongs_base_code, _openvertaling_alignment_book, english_alignment_payload, original_text_payload,
+)
 from walkasjesus_app.views.bible_study_view import (
     _api_bible_search_payload, _study_verse_text, _study_section_headings, _study_cross_references,
-    _api_cross_reference_notes,
+    _api_cross_reference_notes, BibleStudyWordAlignmentView,
 )
 from walkasjesus_app.views.user_preferences import ScripturaCommentaryProxyView
 
 
 class OpenVertalingTest(SimpleTestCase):
+    def test_import_contains_all_canonical_books_and_chapters(self):
+        source = LocalOpenVertalingBible('openvertaling')
+        books = source._load_payload(source.filename)['boeken']
+        self.assertEqual(len(books), 66)
+        for book in books:
+            with self.subTest(book=book['slug']):
+                name = source.BOOK_SLUGS[book['slug']]
+                chapters = _openvertaling_alignment_book(name)
+                self.assertEqual(set(chapters), {str(item['hoofdstuk']) for item in book['hoofdstukken']})
+                self.assertTrue(all(verses for verses in chapters.values()))
+
+    def test_imported_links_extend_psalm_and_shifted_hosea_without_network(self):
+        bible = LocalOpenVertalingBible('openvertaling')
+        for book, chapter, verse, source_reference, expected in [
+            ('Psalms', 34, 1, (34, 1), ('David', 'H1732')),
+            ('Hosea', 2, 3, (1, 12), ('broers', 'H251')),
+        ]:
+            with self.subTest(book=book), patch('requests.get', side_effect=AssertionError('No network')):
+                text = _study_verse_text(bible, book, chapter, verse, 'hebrew')
+                old = english_alignment_payload(book, chapter, verse, text, 'svv', False, 'hebrew')
+                result = english_alignment_payload(
+                    book, chapter, verse, text, 'svv', False, 'hebrew', source_reference,
+                )
+                self.assertGreater(result['aligned_count'], old['aligned_count'])
+                token = next(token for token in result['tokens'] if token['text'] == expected[0])
+                self.assertGreaterEqual(token['word_index'], 0)
+                original = original_text_payload(book, chapter, verse, 'hebrew')['words'][token['word_index']]
+                self.assertIn(expected[1], [_normalize_strongs_base_code(c['strongs_number'])
+                                           for c in original['candidates']])
+                self.assertEqual(''.join(token['text'] for token in result['tokens']), text)
+
+    def test_upstream_divine_name_variant_preserves_local_text_and_links(self):
+        bible = LocalOpenVertalingBible('openvertaling')
+        text = _study_verse_text(bible, 'Psalms', 34, 2, 'hebrew')
+        self.assertIn('YHWH', text)
+        old = english_alignment_payload('Psalms', 34, 2, text, 'svv', False, 'hebrew')
+        result = english_alignment_payload('Psalms', 34, 2, text, 'svv', False, 'hebrew', (34, 2))
+        token = next(token for token in result['tokens'] if token['text'] == 'YHWH')
+        self.assertGreaterEqual(token['word_index'], 0)
+        self.assertGreater(result['aligned_count'], old['aligned_count'])
+        self.assertEqual(''.join(token['text'] for token in result['tokens']), text)
+
+    def test_alignment_rejects_mismatched_text_and_ambiguous_targets(self):
+        cache.clear()
+        original = {'words': [
+            {'clickable': True, 'candidates': [{'strongs_number': 'H1'}]},
+            {'clickable': True, 'candidates': [{'strongs_number': 'H2'}]},
+            {'clickable': True, 'candidates': [{'strongs_number': 'H3'}]},
+            {'clickable': True, 'candidates': [{'strongs_number': 'H3'}]},
+        ]}
+        links = [
+            {'tekst': 'licht', 'voorkomen': 1, 'strongs': ['H1'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'licht', 'voorkomen': 1, 'strongs': ['H2'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'licht', 'voorkomen': 2, 'strongs': ['H3'], 'reviewstatus': 'handmatig_gecontroleerd'},
+        ]
+        with patch('walkasjesus_app.lib.strongs_service.original_text_payload', return_value=original), \
+             patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book',
+                   return_value={'1': {'1': {'text': 'licht en licht', 'links': links}}}):
+            payload = english_alignment_payload(
+                'Genesis', 1, 1, 'licht en licht', allow_scoring=False, openvertaling_reference=(1, 1),
+            )
+            self.assertEqual(payload['aligned_count'], 0)
+            mismatch = english_alignment_payload(
+                'Genesis', 1, 1, 'ander licht en licht', allow_scoring=False, openvertaling_reference=(1, 1),
+            )
+            self.assertEqual(mismatch['aligned_count'], 0)
+
+    def test_existing_alignment_wins_when_upstream_differs(self):
+        cache.clear()
+        original = {'words': [
+            {'clickable': True, 'candidates': [{'strongs_number': 'H1'}]},
+            {'clickable': True, 'candidates': [{'strongs_number': 'H2'}]},
+        ]}
+        with patch('walkasjesus_app.lib.strongs_service.original_text_payload', return_value=original), \
+             patch('walkasjesus_app.lib.strongs_service._tagged_mapping', return_value=[0, -1]), \
+             patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book', return_value={
+                 '1': {'1': {'text': 'woord ander', 'links': [
+                     {'tekst': 'woord', 'voorkomen': 1, 'strongs': ['H2'], 'reviewstatus': 'handmatig_gecontroleerd'},
+                     {'tekst': 'ander', 'voorkomen': 1, 'strongs': ['H2'], 'reviewstatus': 'handmatig_gecontroleerd'},
+                 ]}},
+             }):
+            result = english_alignment_payload(
+                'Genesis', 1, 1, 'woord ander', 'svv', False, 'hebrew', (1, 1),
+            )
+        self.assertEqual([token['word_index'] for token in result['tokens'] if token['text'].strip()], [0, 1])
+
+    def test_alignment_endpoint_uses_openvertaling_only_and_dutch_source_numbering(self):
+        with patch('walkasjesus_app.views.bible_study_view.is_bible_id_visible_for_request', return_value=True), \
+             patch('walkasjesus_app.views.bible_study_view.english_alignment_payload',
+                   return_value={'tokens': [], 'aligned_count': 0}) as align:
+            for bible_id in ('openvertaling', 'openvertaling-parafrase', 'svv-statenvertaling'):
+                request = RequestFactory().post('/', {
+                    'book': 'Hosea', 'chapter': '2', 'bible_id': bible_id,
+                    'reference_system': 'hebrew', 'verses': json.dumps({'3': 'tekst'}),
+                })
+                response = BibleStudyWordAlignmentView.as_view()(request)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(align.call_args.kwargs['openvertaling_reference'],
+                                 (1, 12) if bible_id == 'openvertaling' else None)
+
     def test_headings_and_cross_references_use_local_metadata(self):
         for bible_id, title in [('openvertaling', 'De schepping van hemel en aarde'),
                                 ('openvertaling-parafrase', 'Het begin')]:

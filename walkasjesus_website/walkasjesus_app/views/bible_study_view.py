@@ -2027,11 +2027,21 @@ class BibleStudyWordAlignmentView(View):
                 continue
             text = str(verse_text or '')[:self.MAX_VERSE_TEXT_LENGTH]
             try:
+                reference_system = 'hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english'
+                openvertaling_reference = None
+                if (isinstance(bible, LocalOpenVertalingBible) and bible.id == 'openvertaling'
+                        and (reference_system == 'hebrew' or book_name not in _OT_BOOKS)):
+                    sources, _displayed, warning = _study_verse_references(
+                        bible, book_name, chapter, verse_number, reference_system,
+                    )
+                    if len(sources) == 1 and not warning:
+                        openvertaling_reference = sources[0]
                 alignments[str(verse_number)] = english_alignment_payload(
                     book_name, chapter, verse_number, text,
                     tagged_source=tagged_source,
                     allow_scoring=is_english,
-                    reference_system='hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english',
+                    reference_system=reference_system,
+                    openvertaling_reference=openvertaling_reference,
                 )
             except Exception:
                 logger.exception(

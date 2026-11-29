@@ -12,6 +12,7 @@ from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.core.cache import cache
 
 from walkasjesus_app.models import BibleTranslation
+from walkasjesus_app.models.bibles import LocalOpenVertalingBible
 
 
 ORIGINAL_GREEK_BIBLE_ID = '7644de2e4c5188e5-01'
@@ -2705,7 +2706,8 @@ def _align_reordered_leftovers(english_words, scores, mapping):
             used_tokens.add(matches[0])
 
 
-def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_source='', allow_scoring=True, reference_system='english'):
+def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_source='', allow_scoring=True,
+                              reference_system='english', openvertaling_reference=None):
     """Map every word of a translated verse onto the index of the original word it renders.
 
     When the translation has a word-level Strong's tagging the mapping is a direct lookup;
@@ -2717,7 +2719,8 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
 
     tagged_source = str(tagged_source or '').strip().lower()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
-    cache_key = f'bible_study:alignment:v8:{reference_system}:{tagged_source}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
+    source_key = ':'.join(str(value) for value in openvertaling_reference) if openvertaling_reference else ''
+    cache_key = f'bible_study:alignment:v10:{reference_system}:{tagged_source}:{source_key}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2749,6 +2752,20 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
         mapping = _align_english_words(display_words, specs)
         method = 'lexicon'
 
+    had_tagged_links = bool(mapping and any(index >= 0 for index in mapping))
+    added_openvertaling = False
+    if openvertaling_reference:
+        extra = _openvertaling_mapping(book_name, *openvertaling_reference, text, display_words, words)
+        if extra is not None:
+            if mapping is None:
+                mapping = [-1] * len(display_words)
+            for position, token_index in enumerate(extra):
+                if mapping[position] < 0 and token_index >= 0:
+                    mapping[position] = token_index
+                    added_openvertaling = True
+            if added_openvertaling and not method:
+                method = 'tagged'
+
     word_index_by_part = {}
     for position, token_index in zip(word_positions, mapping or []):
         if token_index >= 0 and words[token_index].get('clickable'):
@@ -2767,7 +2784,11 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
         'tokens': tokens if word_index_by_part else [],
         'aligned_count': len(word_index_by_part),
         'method': method if word_index_by_part else '',
-        'tagging_source': TAGGED_BIBLE_SOURCES[tagged_source]['label'] if method == 'tagged' else '',
+        'tagging_source': (
+            'OpenVertaling / Statenvertaling' if added_openvertaling and tagged_source == 'svv' and had_tagged_links
+            else 'OpenVertaling' if added_openvertaling
+            else TAGGED_BIBLE_SOURCES[tagged_source]['label'] if method == 'tagged' else ''
+        ),
     }
     cache.set(cache_key, payload, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return payload
@@ -2799,6 +2820,51 @@ GLOSS_SOURCE_BY_LANGUAGE = {
 # Share of displayed words that must be recovered from the tagged text before we trust it; below
 # this the shown edition differs too much (e.g. a modern revision) and the tagging is discarded.
 _TAGGED_COVERAGE_THRESHOLD = 0.6
+
+
+@lru_cache(maxsize=8)
+def _openvertaling_alignment_book(book_name):
+    slug = next(slug for slug, name in LocalOpenVertalingBible.BOOK_SLUGS.items() if name == book_name)
+    path = Path(__file__).resolve().parents[2] / 'data' / 'local_bibles' / 'openvertaling' / 'woordkoppelingen' / f'{slug}.json.gz'
+    with gzip.open(path, 'rt', encoding='utf-8') as handle:
+        payload = json.load(handle)
+    if payload['book'] != slug:
+        raise ValueError(f'Unexpected OpenVertaling word alignment book: {path}')
+    return payload['chapters']
+
+
+def _openvertaling_mapping(book_name, chapter, verse, text, display_words, words):
+    verse_data = _openvertaling_alignment_book(book_name).get(str(chapter), {}).get(str(verse))
+    if not verse_data:
+        return None
+    source_text = re.sub(r'\s+', ' ', verse_data['text']).strip()
+    substitute_name = source_text != text and re.sub(r'\bJAHWEH\b', 'YHWH', source_text) == text
+    if source_text != text and not substitute_name:
+        return None
+    occurrences = _original_token_indexes_by_code(words)
+    candidates = {}
+    for link in verse_data['links']:
+        if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
+            continue
+        anchor = link.get('tekst', '')
+        if substitute_name and anchor == 'JAHWEH':
+            anchor = 'YHWH'
+        occurrence = link.get('voorkomen')
+        codes = link.get('strongs')
+        if (not isinstance(anchor, str) or not _WORD_SPLIT_RE.fullmatch(anchor)
+                or not isinstance(occurrence, int) or occurrence < 1
+                or not isinstance(codes, list) or len(codes) != 1):
+            continue
+        positions = [index for index, word in enumerate(display_words) if word.casefold() == anchor.casefold()]
+        targets = occurrences.get(_normalize_strongs_base_code(codes[0]), [])
+        if len(positions) < occurrence or len(targets) != 1 or not words[targets[0]].get('clickable'):
+            continue
+        candidates.setdefault(positions[occurrence - 1], set()).add(targets[0])
+    mapping = [-1] * len(display_words)
+    for position, targets in candidates.items():
+        if len(targets) == 1:
+            mapping[position] = next(iter(targets))
+    return mapping
 
 
 def tagged_bible_root():

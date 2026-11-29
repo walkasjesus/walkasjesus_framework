@@ -281,7 +281,7 @@
       <div class="our-services-wrapper mb-3 bible-study-verse-card">
         <div class="services-inner" style="padding:1rem 1.2rem; align-items:flex-start;">
           <div class="our-services-text w-100">
-            <div class="d-flex align-items-center flex-wrap mb-3">
+            <div class="d-flex align-items-center flex-wrap bible-study-verse-actions">
               <span class="badge badge-light border mr-2 bible-study-reference-chip" style="font-size:0.9rem; min-width:2.8rem;">{{ selected_book_label }} {{ selected_chapter }}:{{ verse.verse_num }}</span>
               <button type="button" class="btn btn-sm commentary-action-btn scriptura-commentary-btn mr-2 mb-1" data-scriptura-book="{{ verse.scriptura_book }}" data-scriptura-chapter="{{ verse.scriptura_chapter }}" data-scriptura-verse="{{ verse.scriptura_verse }}">
                 <span class="commentary-inline-icon" aria-hidden="true">
@@ -297,9 +297,9 @@
                 <i class="fa fa-language mr-1"></i> {% trans 'Original text' %}
               </button>
               <div class="w-100"></div>
-              <div class="row w-100">
+              <div class="row w-100 bible-study-translation-row">
             {% for bible in selected_bibles %}
-              <div class="{% if selected_bibles|length == 1 %}col-12{% elif selected_bibles|length == 2 %}col-md-6{% elif selected_bibles|length == 3 %}col-md-4{% else %}col-md-3{% endif %} mb-2">
+              <div class="{% if selected_bibles|length == 1 %}col-12{% elif selected_bibles|length == 2 %}col-md-6{% elif selected_bibles|length == 3 %}col-md-4{% else %}col-md-3{% endif %}">
                 <div class="bible-study-translation-card" data-verse="{{ verse.verse_num }}" data-bible-id="{{ bible.id }}">
                   <div class="bible-study-translation-head">
                     <span class="bible-study-translation-title">{{ bible.display_name }}</span>
@@ -358,6 +358,7 @@
     <span class="bible-study-translation-title">{% trans 'Sources & licenses' %}</span>
     <p class="small mb-2">{% trans 'Original-language verse text is loaded from the installed Hebrew and Greek Bible sources in this app. The active source edition is shown above each original-text sentence.' %}</p>
     <p class="small mb-2">{% trans "Verse-aligned original-word tags, glosses, Strong's links, and grammar now come from the local STEPBible dataset submodule" %}: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener noreferrer">STEPBible/STEPBible-Data</a>. {% trans 'The TAGNT and TAHOT source files in that repository are published as CC BY 4.0.' %}</p>
+    <p class="small mb-2">{% trans 'Additional OpenVertaling word links (CC0 1.0) come from' %} <a href="https://github.com/William-Carey-Missions/website-open-bijbelvertaling/tree/4c81705660adeec2b9150a89c003fe87f76ea69c/data" target="_blank" rel="noopener noreferrer">Open Vertaling — William Carey Missions</a>.</p>
     <p class="small mb-0">{% trans "Expanded Strong's-style meaning lists and derivation notes are supplemented from the local Open Scriptures Strong's dataset already present in this project. That supplemental dataset remains useful as long as these richer meaning lists stay enabled." %}</p>
   </div>
 </div>

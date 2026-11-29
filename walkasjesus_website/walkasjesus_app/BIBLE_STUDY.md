@@ -93,9 +93,13 @@ columns use their natural heights.
 
 Translations show one book icon after the verse text when cross-references are
 available, in both display modes. It wraps only when the line has no room.
-Hover, click or
-use the keyboard to open its linked list; Escape closes it. Both combined and
-word-study modes use the same navigation.
+Hover, click or use the keyboard to open the list. Selecting a reference opens
+the same passage preview used by Strong's occurrences, showing the selected
+reference in the first selected translation. Other references can be selected
+without navigating away.
+The optional study button navigates to the selected passage. Escape closes the
+preview and returns focus to the icon. Unavailable references remain visible but
+disabled. Both combined and word-study modes use the same preview.
 
 OpenVertaling supplies these references from its local JSON. The local Statenvertaling
 also uses this metadata because that export explicitly pairs each verse with its
@@ -126,7 +130,9 @@ a license-limited translation. An uncached passage adds one metadata API request
 per source chapter, counted against the device quota. Raw responses use the
 existing persistent API cache; parsed references, including empty results, use
 Django cache with the configured API TTL without extending the source expiry.
-Localized labels have separate cache keys. Parsed metadata uses a new cache version
+Localized labels have separate cache keys. Split Dutch `2/3 Joh. vs.` references
+with malformed short IDs are resolved from their explicit text and matching verse
+number; other unverified targets remain unlinked. Parsed metadata uses a new cache version
 so previously empty cross-reference-only results cannot hide citation references.
 Existing plain-text prefetch does not
 fetch this extra JSON metadata.
@@ -174,6 +180,28 @@ differences. Dictionary occurrence results display the Hebrew reference and
 translation reference, and fetch translation text using that same mapping.
 Detail-page links may explicitly request `reference_system=english`.
 If such a range maps across Hebrew chapters, it must be opened as separate verses.
+
+### OpenVertaling word alignment
+
+The local OpenVertaling has a separate, pinned CC0 word-link import covering all
+66 canonical books. Source, license, checksums and regeneration instructions are
+in [`data/local_bibles/README.md`](../data/local_bibles/README.md). It supplements
+the existing local Statenvertaling alignment only for the `openvertaling` edition;
+the paraphrase and other translations continue to use their existing alignment.
+
+Only verse text matching the imported source is used, apart from the explicit
+publisher spelling `JAHWEH` → local `YHWH`. A Dutch word must have a supported
+review status, one Strong number, an exact word/occurrence anchor, and exactly
+one clickable matching original-language token in the current verse. Ambiguous
+versification, changed text, repeated Strong numbers and multi-number links are
+not guessed. Existing Statenvertaling-derived links take precedence if they
+conflict; the source's remaining eligible links fill gaps. Thus the imported
+record total is not the number of new clickable words.
+
+The links are loaded locally, one compressed book at a time, with an in-memory
+LRU and the existing per-verse alignment cache. They do not add API requests.
+Restart processes and invalidate alignment caches after updating the data. A
+missing or invalid data file is logged by the alignment endpoint.
 
 ### Automatic numbering checks and budgeted source acquisition
 

@@ -1,0 +1,342 @@
+import json
+from unittest.mock import Mock, patch
+
+from bible_lib import BibleBooks
+from bible_lib.bible_api.api_bible import ApiBible
+from django.core.cache import cache
+from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.utils import translation
+
+from walkasjesus_app.models.bible_books import BibleBooks as CanonicalBibleBooks
+from walkasjesus_app.models.bibles import BibleTranslation, LocalOpenVertalingBible, LocalStatenvertalingBible
+from walkasjesus_app.views.bible_study_view import (
+    _api_bible_search_payload, _study_verse_text, _study_section_headings, _study_cross_references,
+    _api_cross_reference_notes,
+)
+from walkasjesus_app.views.user_preferences import ScripturaCommentaryProxyView
+
+
+class OpenVertalingTest(SimpleTestCase):
+    def test_headings_and_cross_references_use_local_metadata(self):
+        for bible_id, title in [('openvertaling', 'De schepping van hemel en aarde'),
+                                ('openvertaling-parafrase', 'Het begin')]:
+            bible = BibleTranslation().get(bible_id)
+            headings, warning = _study_section_headings(bible, 'Genesis', 1, [1, 2], 'english', None, None)
+            self.assertEqual(headings[0]['title'], title)
+            self.assertEqual(headings[0]['verse'], 1)
+            self.assertEqual(warning, '')
+            subset, _ = _study_section_headings(bible, 'Genesis', 1, [2], 'english', None, None)
+            self.assertEqual(subset[0]['title'], title)
+            self.assertEqual(subset[0]['verse'], 2)
+            refs, warning = _study_cross_references(bible, 'Genesis', 1, [1], 'english')
+            self.assertEqual(warning, '')
+            self.assertIn({'label': 'Job 38:4', 'reference': 'Job.38:4',
+                           'reference_system': 'hebrew'}, refs['1'])
+            self.assertTrue(_study_section_headings(bible, 'Psalms', 3, [1], 'hebrew', None, None)[0])
+            psalm_refs, warning = _study_cross_references(bible, 'Psalms', 3, [1], 'hebrew')
+            self.assertEqual(warning, '')
+            self.assertEqual(len(psalm_refs['1']), 4)
+            self.assertTrue(all(item['reference'] is None for item in psalm_refs['1']))
+        refs, _ = _study_cross_references(
+            BibleTranslation().get('openvertaling'), 'Daniel', 7, [25], 'english',
+        )
+        self.assertIn({'label': '1 Makkabeeën 1:46', 'reference': None,
+                       'reference_system': 'hebrew'}, refs['25'])
+
+    def test_psalm_34_and_dutch_chapter_numbers_are_readable_in_both_editions(self):
+        for bible_id in LocalOpenVertalingBible.EDITIONS:
+            bible = BibleTranslation().get(bible_id)
+            for verse in range(1, 24):
+                with self.subTest(bible_id=bible_id, verse=verse):
+                    text = _study_verse_text(bible, 'Psalms', 34, verse, 'hebrew')
+                    self.assertTrue(text)
+                    self.assertEqual(text, bible.verses(BibleBooks.Psalms, 34, verse, 34, verse))
+            for book, chapter, verse, source_chapter, source_verse in [
+                ('Hosea', 2, 3, 1, 12), ('Joel', 3, 1, 2, 28), ('Malachi', 3, 19, 4, 1),
+            ]:
+                text = _study_verse_text(bible, book, chapter, verse, 'hebrew')
+                self.assertTrue(text)
+                self.assertEqual(text, bible.verses(
+                    BibleBooks[book], source_chapter, source_verse, source_chapter, source_verse))
+
+    def test_statenvertaling_shares_only_the_linked_openvertaling_metadata(self):
+        bible = BibleTranslation().get('openvertaling')
+        sv = LocalStatenvertalingBible('svv-statenvertaling')
+        with patch('requests.get', side_effect=AssertionError('No API calls')):
+            expected, _ = _study_cross_references(bible, 'Psalms', 34, range(1, 24), 'hebrew')
+            actual, warning = _study_cross_references(sv, 'Psalms', 34, range(1, 24), 'hebrew')
+            self.assertTrue(actual)
+            self.assertEqual((actual, warning), (expected, ''))
+            self.assertEqual(actual['1'][0]['reference'], '1Sa.21:14')
+            self.assertEqual(_study_verse_text(sv, 'Psalms', 34, 1, 'hebrew'),
+                             sv.psalm_study_verse(34, 1))
+            other = Mock()
+            other.name = 'Other local translation'
+            other.abbreviation = 'OTHER'
+            self.assertEqual(_study_cross_references(other, 'Genesis', 1, [1], 'english'), ({}, ''))
+
+    def test_statenvertaling_storage_verses_use_dutch_metadata_labels(self):
+        def metadata(book, chapter):
+            return [{'vers': 12 if chapter == 1 else 1, 'verwijzingen': [
+                {'boek': 'genesis', 'hoofdstuk': 1, 'vers': chapter, 'tekst': f'Genesis 1:{chapter}'},
+            ]}]
+        sv = LocalStatenvertalingBible('svv-statenvertaling')
+        with patch.object(LocalOpenVertalingBible, 'chapter_metadata', side_effect=metadata):
+            for verse, system in [(3, 'hebrew'), (1, 'english')]:
+                refs, warning = _study_cross_references(sv, 'Hosea', 2, [verse], system)
+                self.assertEqual(warning, '')
+                self.assertEqual(refs[str(verse)][0]['reference'], 'Gen.1:1')
+
+    def test_local_reference_ranges_and_dutch_target_numbering(self):
+        bible = BibleTranslation().get('openvertaling')
+        with patch.object(LocalOpenVertalingBible, 'chapter_metadata', return_value=[
+            {'vers': 1, 'verwijzingen': [
+                {'boek': 'psalmen', 'hoofdstuk': 34, 'vers': 13, 'tot': 17, 'tekst': 'Psalmen 34:13-17'},
+                {'boek': 'hosea', 'hoofdstuk': 1, 'vers': 12, 'tekst': 'Hosea 1:12'},
+            ]},
+        ]):
+            refs, warning = _study_cross_references(bible, 'Genesis', 1, [1], 'hebrew')
+        self.assertEqual(warning, '')
+        self.assertEqual([item['reference'] for item in refs['1']], ['Psa.34:13-17', 'Hos.2:3'])
+        self.assertTrue(all(item['reference_system'] == 'hebrew' for item in refs['1']))
+
+    def test_missing_shared_metadata_warns_without_changing_statenvertaling_text(self):
+        sv = LocalStatenvertalingBible('svv-statenvertaling')
+        with patch.object(LocalOpenVertalingBible, 'chapter_metadata', side_effect=OSError('Missing source')):
+            with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+                refs, warning = _study_cross_references(sv, 'Genesis', 1, [1], 'hebrew')
+            self.assertEqual(refs, {})
+            self.assertTrue(warning)
+            self.assertTrue(_study_verse_text(sv, 'Genesis', 1, 1, 'hebrew'))
+
+    def test_commentary_is_dutch_only_and_contains_notes_not_paraphrase(self):
+        request = RequestFactory().get('/', {'source': 'openvertaling-notes', 'book': 'Genesis', 'chapter': '1'})
+        with patch('requests.get', side_effect=AssertionError('No network')):
+            with translation.override('nl'):
+                response = ScripturaCommentaryProxyView.as_view()(request)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('Van de tijd van de schepping', json.loads(response.content)['1'])
+            with translation.override('en'):
+                self.assertEqual(ScripturaCommentaryProxyView.as_view()(request).status_code, 404)
+
+    def test_numbered_commentary_books_and_invalid_chapters(self):
+        with translation.override('nl'):
+            for book in ('1 Kings', '1 John'):
+                request = RequestFactory().get('/', {
+                    'source': 'openvertaling-notes', 'book': book, 'chapter': '1',
+                })
+                response = ScripturaCommentaryProxyView.as_view()(request)
+                self.assertEqual(response.status_code, 200, book)
+                self.assertTrue(json.loads(response.content))
+            for chapter in ('bad', '0', '999'):
+                request = RequestFactory().get('/', {
+                    'source': 'openvertaling-notes', 'book': 'Genesis', 'chapter': chapter,
+                })
+                self.assertIn(ScripturaCommentaryProxyView.as_view()(request).status_code, (400, 404))
+
+    def test_commentary_escapes_source_text_and_reports_load_errors(self):
+        request = RequestFactory().get('/', {
+            'source': 'openvertaling-notes', 'book': 'Genesis', 'chapter': '1',
+        })
+        with translation.override('nl'):
+            with patch.object(LocalOpenVertalingBible, 'chapter_metadata', return_value=[
+                {'vers': 1, 'kanttekeningen': [{'markering': '<1>', 'tekst': '<script>bad()</script>'}]},
+            ]):
+                payload = json.loads(ScripturaCommentaryProxyView.as_view()(request).content)
+                self.assertIn('&lt;script&gt;', payload['1'])
+                self.assertNotIn('<script>', payload['1'])
+            with patch.object(LocalOpenVertalingBible, 'chapter_metadata', side_effect=OSError('Missing source')):
+                with self.assertLogs('walkasjesus_app.views.user_preferences', level='ERROR'):
+                    response = ScripturaCommentaryProxyView.as_view()(request)
+                self.assertEqual(response.status_code, 503)
+                self.assertIn('error', json.loads(response.content))
+
+    def test_both_editions_are_registered_and_read_locally(self):
+        with patch('requests.sessions.Session.request', side_effect=AssertionError('No API calls')):
+            for bible_id in LocalOpenVertalingBible.EDITIONS:
+                with self.subTest(bible_id=bible_id):
+                    bible = BibleTranslation().get(bible_id)
+                    self.assertIsInstance(bible, LocalOpenVertalingBible)
+                    self.assertEqual(bible.language, 'nl')
+                    self.assertIn('CC0 1.0 (publiek domein)', bible.copyright)
+                    text = bible.verses(BibleBooks.Genesis, 1, 1, 1, 1)
+                    self.assertIn('God', text)
+                    self.assertNotIn('{', text)
+                    self.assertEqual(_study_verse_text(bible, 'Genesis', 1, 1, 'english'), text)
+            self.assertNotEqual(
+                BibleTranslation().get('openvertaling').verses(BibleBooks.Genesis, 1, 1, 1, 1),
+                BibleTranslation().get('openvertaling-parafrase').verses(BibleBooks.Genesis, 1, 1, 1, 1),
+            )
+
+    def test_ranges_and_all_books_are_available(self):
+        for bible_id in LocalOpenVertalingBible.EDITIONS:
+            with self.subTest(bible_id=bible_id):
+                bible = BibleTranslation().get(bible_id)
+                rows = list(bible.iter_verses())
+                self.assertEqual({row[0] for row in rows}, {book.name for book in CanonicalBibleBooks})
+                self.assertGreater(len(rows), 31000)
+                self.assertTrue(bible.verses(BibleBooks.Revelation, 22, 21, 22, 21))
+                text = bible.verses(BibleBooks.Genesis, 1, 31, 2, 1)
+                self.assertTrue(text.startswith('1:31 '))
+                self.assertIn('\n2:1 ', text)
+                self.assertEqual(bible.verses(BibleBooks.Genesis, 1, 999, 1, 999), '')
+
+    @override_settings(DISABLE_CACHE_FOR_DEBUG=True)
+    def test_search_uses_each_local_edition_without_network(self):
+        with patch('requests.sessions.Session.request', side_effect=AssertionError('No API calls')):
+            for bible_id in LocalOpenVertalingBible.EDITIONS:
+                bible = BibleTranslation().get(bible_id)
+                payload = _api_bible_search_payload(
+                    bible_id, 'God', 5, search_range='GEN.1', bible=bible,
+                )['data']
+                self.assertGreater(payload['total'], 0)
+                self.assertLessEqual(len(payload['verses']), 5)
+                self.assertTrue(all(item['id'].startswith('GEN.1.') for item in payload['verses']))
+
+
+@override_settings(DISABLE_CACHE_FOR_DEBUG=False)
+class ApiCrossReferenceTest(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.bible = ApiBible(api_key='test', bible_id='test-cross-references')
+        self.bible.name = 'Herziene Statenvertaling'
+        self.bible.client.cache = Mock()
+        self.bible.client.cache.get_value.return_value = None
+        self.bible.client.cache.expires_at.return_value = None
+        self.network = patch('walkasjesus_app.views.bible_study_view.requests.get')
+        self.get = self.network.start()
+        self.addCleanup(self.network.stop)
+
+    def note(self, target='JOB.38.4', origin='GEN.1.1', style='x'):
+        return {'name': 'note', 'attrs': {'style': style, 'verseId': origin}, 'items': [
+            {'name': 'ref', 'attrs': {'id': target}, 'items': [{'type': 'text', 'text': 'Job 38:4'}]},
+        ]}
+
+    def response(self, content):
+        self.get.return_value = Mock(status_code=200, text=json.dumps({'data': {'content': content}}))
+
+    def test_requested_passage_is_bounded_and_empty_notes_are_cached(self):
+        self.response([])
+        request = RequestFactory().get('/')
+        with patch.dict('os.environ', {'BIBLE_API_OFFLINE': '0'}), \
+                patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota') as quota:
+            for _ in range(2):
+                self.assertEqual(_study_cross_references(
+                    self.bible, 'Genesis', 1, [1, 2], 'hebrew', request, 'verses_api'), ({}, ''))
+            quota.assert_called_once_with(request, self.bible, 'verses_api')
+        self.get.assert_called_once()
+        self.assertIn('/passages/GEN.1.1-GEN.1.2?', self.get.call_args.args[0])
+        self.assertIn('content-type=json&include-notes=true', self.get.call_args.args[0])
+        self.assertIn('include-titles=true', self.get.call_args.args[0])
+        self.assertNotIn('/chapters/', self.get.call_args.args[0])
+        self.bible.client.cache.set_value.assert_called_once()
+
+    def test_structured_references_including_footnotes_follow_edition_numbering(self):
+        content = [self.note(), self.note('PSA.3.1'), self.note('ISA.8.12', style='f')]
+        notes = _api_cross_reference_notes(self.bible, content)[('GEN', 1, 1)]
+        self.assertEqual(len(notes), 3)
+        self.assertEqual(notes[2]['reference'], 'Isa.8:12')
+        self.assertEqual(notes[1]['reference'], 'Psa.3:1')
+        self.bible.name = 'King James Version'
+        notes = _api_cross_reference_notes(self.bible, content)[('GEN', 1, 1)]
+        self.assertEqual(notes[1]['reference'], 'Psa.3:2')
+        self.assertEqual(notes[1]['reference_system'], 'hebrew')
+        range_note = self.note('JOB.38.4-JOB.38.7')
+        self.assertEqual(_api_cross_reference_notes(self.bible, [range_note])[('GEN', 1, 1)][0]['reference'],
+                         'Job.38:4-7')
+
+    def test_naardense_citations_use_paragraph_verse_context(self):
+        self.bible.name = 'Naardense Bijbel 2024'
+        content = [
+            {'name': 'para', 'attrs': {'style': 'q', 'vid': '1PE 3:12'}, 'items': [
+                {'name': 'char', 'attrs': {'style': 'rq'}, 'items': [
+                    {'name': 'ref', 'attrs': {'id': 'PSA.34.13-PSA.34.17'},
+                     'items': [{'text': 'Ps. 34,13-17'}]},
+                ]},
+            ]},
+            {'name': 'para', 'attrs': {'style': 'q', 'vid': '1PE 3:14'}, 'items': [
+                {'name': 'char', 'attrs': {'style': 'rq'}, 'items': [
+                    {'name': 'ref', 'attrs': {'id': 'ISA.8.12'}, 'items': [{'text': 'Jes. 8,12'}]},
+                ]},
+            ]},
+        ]
+        self.response(content)
+        with patch.dict('os.environ', {'BIBLE_API_OFFLINE': '0'}):
+            references, warning = _study_cross_references(
+                self.bible, 'PeterFirstBook', 3, [12, 13, 14], 'hebrew')
+        self.assertEqual(warning, '')
+        self.assertEqual(set(references), {'12', '14'})
+        self.assertEqual(references['12'][0]['reference'], 'Psa.34:13-17')
+        self.assertEqual(references['14'][0]['reference'], 'Isa.8:12')
+
+    def test_inline_references_keep_sibling_verse_context_and_ignore_plain_footnotes(self):
+        content = [{'name': 'para', 'items': [
+            {'name': 'verse', 'attrs': {'sid': 'GEN 1:1'}, 'items': []},
+            {'name': 'ref', 'attrs': {'id': 'JOB.38.4'}, 'items': [{'text': 'Job 38:4'}]},
+            {'name': 'verse', 'attrs': {'sid': 'GEN 1:2'}, 'items': []},
+            {'name': 'char', 'items': [
+                {'name': 'ref', 'attrs': {'id': 'ISA.8.12'}, 'items': [{'text': 'Isaiah 8:12'}]},
+            ]},
+            {'name': 'note', 'attrs': {'style': 'f', 'verseId': 'GEN.1.2'},
+             'items': [{'text': 'An ordinary explanatory footnote.'}]},
+            self.note('PSA.3.1', 'GEN.1.1', style='f'),
+            {'name': 'ref', 'attrs': {'id': 'PSA.23.1'}, 'items': [{'text': 'Psalm 23:1'}]},
+        ]}]
+        notes = _api_cross_reference_notes(self.bible, content)
+        self.assertEqual(set(notes), {('GEN', 1, 1), ('GEN', 1, 2)})
+        self.assertEqual(notes[('GEN', 1, 1)][0]['reference'], 'Job.38:4')
+        self.assertEqual(notes[('GEN', 1, 2)][0]['reference'], 'Isa.8:12')
+        self.assertEqual(len(notes[('GEN', 1, 1)]), 2)
+        self.assertEqual(len(notes[('GEN', 1, 2)]), 2)
+        self.assertEqual(notes[('GEN', 1, 2)][1]['reference'], 'Psa.23:1')
+        with self.assertRaisesRegex(ValueError, 'Missing cross-reference origin'):
+            _api_cross_reference_notes(self.bible, [
+                {'name': 'ref', 'attrs': {'id': 'JOB.38.4'}, 'items': [{'text': 'Job 38:4'}]},
+            ])
+
+    def test_book_labels_follow_ui_language_without_another_api_call(self):
+        raw = json.dumps({'data': {'content': [self.note('PSA.33.6')]}})
+        self.bible.client.cache.get_value.return_value = raw
+        with translation.override('en'):
+            references, _ = _study_cross_references(self.bible, 'Genesis', 1, [1], 'hebrew')
+            self.assertEqual(references['1'][0]['label'], 'Psalms 33:6')
+        with translation.override('nl'):
+            references, _ = _study_cross_references(self.bible, 'Genesis', 1, [1], 'hebrew')
+            self.assertEqual(references['1'][0]['label'], 'Psalmen 33:6')
+        self.get.assert_not_called()
+
+    def test_unverified_or_unstructured_targets_remain_visible_without_guessing(self):
+        self.bible.name = 'Unknown translation'
+        notes = _api_cross_reference_notes(self.bible, [self.note('PSA.3.1')])[('GEN', 1, 1)]
+        self.assertIsNone(notes[0]['reference'])
+        note = {'name': 'note', 'attrs': {'style': 'x', 'verseId': 'GEN.1.1'}, 'items': [
+            {'name': 'char', 'attrs': {'style': 'xt'}, 'items': [{'text': 'Unstructured reference'}]},
+        ]}
+        notes = _api_cross_reference_notes(self.bible, [note])[('GEN', 1, 1)]
+        self.assertEqual(notes[0]['label'], 'Unstructured reference')
+        self.assertIsNone(notes[0]['reference'])
+
+    def test_metadata_errors_are_visible_not_cached_and_retryable(self):
+        self.response('Invalid JSON content format')
+        with patch.dict('os.environ', {'BIBLE_API_OFFLINE': '0'}):
+            with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+                references, warning = _study_cross_references(self.bible, 'Genesis', 1, [1], 'hebrew')
+            self.assertEqual(references, {})
+            self.assertTrue(warning)
+            self.bible.client.cache.set_value.assert_not_called()
+            self.response([self.note()])
+            references, warning = _study_cross_references(self.bible, 'Genesis', 1, [1], 'hebrew')
+        self.assertEqual(warning, '')
+        self.assertEqual(references['1'][0]['reference'], 'Job.38:4')
+        self.assertEqual(self.get.call_count, 2)
+
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'test-cross-references': 5})
+    def test_license_limit_and_offline_mode_prevent_network_requests(self):
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            references, warning = _study_cross_references(self.bible, 'Genesis', 1, range(1, 7), 'hebrew')
+        self.assertTrue(warning)
+        with patch.dict('os.environ', {'BIBLE_API_OFFLINE': '1'}):
+            with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+                references, warning = _study_cross_references(self.bible, 'Genesis', 1, [1], 'hebrew')
+        self.assertTrue(warning)
+        self.get.assert_not_called()

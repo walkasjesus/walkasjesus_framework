@@ -60,7 +60,8 @@ the Bible Study page keeps its existing in-page passage navigation.
 When "Combine verses into continuous text" and "Show section headings from the
 translation" are enabled, API.Bible translations show their own editorial headings
 from the book `/sections` metadata endpoint. The heading checkbox defaults to on,
-is disabled in per-verse mode, and retains its selection when switching modes.
+is disabled and visibly unchecked in per-verse mode. Its combined-mode selection
+is restored when switching back on the same page.
 The `show_sections=0` URL parameter switches it off; AJAX and browser cache keys
 also distinguish the setting. This
 fetches titles and verse boundaries, not additional verse text. Only sections
@@ -70,7 +71,8 @@ displayed Hebrew references; headings are not copied between translations. Book
 metadata includes sections that begin in a previous chapter, unlike chapter lists.
 
 Book metadata (including a 404 indicating no sections) is cached for the configured
-25-day API TTL. Uncombined mode and local translations do not fetch section metadata.
+25-day API TTL. Uncombined mode and local translations do not fetch API section metadata.
+Both local OpenVertaling editions use their bundled headings through the same checkbox.
 Transport/validation failures are logged and shown beside the translation while
 leaving the verses available; failures are not cached. Metadata requests count toward
 the normal device API quota.
@@ -87,6 +89,53 @@ the height of the corresponding individual verses without duplicating their text
 Alignment is recalculated after loading, font loading and resizing; stacked mobile
 columns use their natural heights.
 
+### Cross-reference icons
+
+Translations show one book icon after the verse text when cross-references are
+available, in both display modes. It wraps only when the line has no room.
+Hover, click or
+use the keyboard to open its linked list; Escape closes it. Both combined and
+word-study modes use the same navigation.
+
+OpenVertaling supplies these references from its local JSON. The local Statenvertaling
+also uses this metadata because that export explicitly pairs each verse with its
+`sv1888` text. Its CrossWire verse text and Strong's data remain unchanged.
+References are attached using the Dutch verse labels, not CrossWire's KJV storage
+slots. This sharing is limited to the local Statenvertaling, not HSV or other editions.
+Dutch targets are converted to Hebrew navigation, ranges retain their end verse,
+and chapter-only references remain readable without a guessed verse link.
+API.Bible translations
+use passage JSON with `include-notes=true` and `include-titles=true`. The latter
+is required because API.Bible otherwise also omits Naardense citation references
+(`rq`). This metadata is separate from verse text; enabling titles here does not
+enable the section-heading checkbox or insert headings in verses.
+Structured `ref` IDs are extracted from cross-reference notes (`x`/`ex`),
+citations, inline text and footnotes. Ordinary explanatory footnote text is not
+displayed. Source verses come from note/text `verseId`, paragraph `vid` or verse
+`sid` markers; references are not attached to a guessed source verse.
+Availability depends on the publisher's edition: HSV includes references at
+Genesis 1:1 and Naardense has citations at 1 Peter 3:12 and 3:14. The checked KJV
+and standard ASV editions supplied none in 1 Peter 3 and John 3, even with titles
+and notes enabled. Apart from the explicit OpenVertaling/Statenvertaling pairing,
+references are never copied from another translation.
+See the official [passage parameters](https://docs.api.bible/guides/passages/)
+and [JSON format](https://docs.api.bible/resources/content-output-formats/).
+
+Only the displayed source passage is requested, never an extra whole chapter for
+a license-limited translation. An uncached passage adds one metadata API request
+per source chapter, counted against the device quota. Raw responses use the
+existing persistent API cache; parsed references, including empty results, use
+Django cache with the configured API TTL without extending the source expiry.
+Localized labels have separate cache keys. Parsed metadata uses a new cache version
+so previously empty cross-reference-only results cannot hide citation references.
+Existing plain-text prefetch does not
+fetch this extra JSON metadata.
+
+Known edition-specific source numbering is converted to Hebrew navigation.
+Unverified, unsupported or unstructured targets remain readable without a guessed
+link. Errors are logged and visibly reported without removing verse text or caching
+the failed metadata. Offline mode reads previously cached metadata only.
+
 ### Hebrew verse numbering
 
 Old Testament passage selection, original text and chapter navigation use TAHOT's
@@ -94,6 +143,11 @@ Hebrew references. Its paired English/KJV references provide the conversion to
 source verses, including chapter changes (Hebrew Hosea 2:3 is KJV 2:1, and
 Hebrew Joel 3:1 is KJV 2:28). Differing source references appear beside each
 translation. The original-text and alignment caches distinguish reference systems.
+Both OpenVertaling editions follow the Dutch Statenvertaling numbering in the
+publisher's export: Psalm superscriptions are numbered verses, Hosea 2:3 is
+Dutch 1:12, Joel 3:1 is Dutch 2:28, and Malachi 3:19 is Dutch 4:1.
+Their verse caches use a new version to discard previously cached empty results
+without invalidating other translations' verse caches.
 
 The local Statenvertaling uses KJV storage slots, with embedded Dutch references
 such as `[01:12]`. These determine its displayed numbering and the corresponding

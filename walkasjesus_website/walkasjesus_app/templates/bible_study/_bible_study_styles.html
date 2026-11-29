@@ -169,6 +169,10 @@
       text-decoration-color: #c8a84b;
     }
 
+    .bible-study-shell .bible-study-translation-card > p.bs-verse-text {
+      display: inline;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bible-study-copy-btn {
       align-items: center;
       background: transparent;
@@ -1582,6 +1586,56 @@
     :is(.bible-study-shell, .waj-study-panels) .bs-section-heading {
       display: block;
       font-weight: 700;
+    }
+
+    .bible-study-shell .bs-cross-references {
+      display: inline-block;
+      position: relative;
+      margin-left: 0.35rem;
+      font-size: 0.85rem;
+      white-space: normal;
+      vertical-align: baseline;
+    }
+
+    .bible-study-shell .bs-cross-references summary {
+      color: #6a5520;
+      cursor: pointer;
+      list-style: none;
+      padding: 0.15rem 0.3rem;
+    }
+
+    .bible-study-shell .bs-cross-references summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .bible-study-shell .bs-cross-references[open] {
+      z-index: 10;
+    }
+
+    .bible-study-shell .bs-cross-reference-panel {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      width: max-content;
+      max-width: min(20rem, 80vw);
+      max-height: 50vh;
+      overflow-y: auto;
+      padding: 0.65rem 0.8rem;
+      background: #fdfbf5;
+      border: 1px solid #e0d5b0;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .bible-study-shell .bs-cross-reference-panel > * {
+      display: block;
+      padding: 0.15rem 0;
+    }
+
+    .bible-study-shell .services-inner:has(.bs-cross-references[open]) {
+      overflow: visible;
+      position: relative;
+      z-index: 10;
     }
 
     .bible-study-shell .bs-combined-verse-row:not(:first-child) .bs-section-slot:not(:empty) {

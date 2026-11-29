@@ -1865,6 +1865,20 @@ $(document).ready(function(){
 
       if (isDutch) {
         builtInCommentators.push({
+          id: 'openvertaling-notes',
+          label: 'OpenVertaling kanttekeningen',
+          apiSources: ['openvertaling-notes'],
+          autoTranslate: false,
+          sourceType: 'scriptura',
+          supportsOldTestament: true,
+          supportsNewTestament: true,
+          attribution: {
+            showProvider: false,
+            showApiResponse: false,
+            footerText: 'CC0 1.0 (publiek domein) — https://openvertaling.nl'
+          }
+        });
+        builtInCommentators.push({
           id: 'matthew-henry',
           label: 'Matthew Henry (NL)',
           apiSources: ['matthew_henry_nl', 'matthew-henry-nl', 'matthew_henry', 'matthew-henry'],

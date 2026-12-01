@@ -320,6 +320,10 @@ $(document).ready(function(){
         .attr('data-select-id', selectId)
         .insertAfter($select);
 
+      if ($select.attr('aria-label')) {
+        $input.attr('aria-label', $select.attr('aria-label'));
+      }
+
       if (!liveSearch) {
         $input.prop('readonly', true);
       }
@@ -1821,7 +1825,10 @@ $(document).ready(function(){
     // });
 
     $(function () {
-      $('[data-toggle="kids-tooltip"]').tooltip({ trigger: "hover" })
+      $('[data-toggle="kids-tooltip"]').tooltip({
+        trigger: "hover",
+        template: '<div class="tooltip site-settings-kids-tooltip" role="tooltip"><div class="arrow"></div><div class="tooltip-inner"></div></div>'
+      });
     })
     // ----- Showing and hiding tooltip with different speed END ------ \\ 
 

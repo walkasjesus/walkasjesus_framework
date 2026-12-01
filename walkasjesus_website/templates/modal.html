@@ -1,21 +1,25 @@
 {% load i18n %}
 
-<div class="modal fade" id="changeLanguageModal" tabindex="-1" role="dialog" aria-labelledby="changeLanguageModal" aria-hidden="true">
+<div class="modal fade" id="changeLanguageModal" tabindex="-1" role="dialog" aria-labelledby="changeLanguageModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg" role="document">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="changeLanguageModalLabel">{% trans 'Change languages / Bible translations' %}</h5>
-          <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <h5 class="modal-title" id="changeLanguageModalLabel"><span class="fas fa-sliders-h" aria-hidden="true"></span> {% trans 'Site Settings' %}</h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="{% trans 'Close' %}">
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
         <div class="modal-body">
-            <div class="selectWrapper">
-                <form action="{% url 'commandments:language_switch' %}" method="post" id="frmSiteLanguage">{% csrf_token %}
+            <section class="site-settings-card" aria-labelledby="site-language-heading">
+                <div class="site-settings-card-header">
+                    <span class="site-settings-card-icon fas fa-globe" aria-hidden="true"></span>
+                    <h2 class="site-settings-heading" id="site-language-heading">{% trans 'Language and Bible' %}</h2>
+                </div>
+                <form action="{% url 'commandments:language_switch' %}" method="post" id="frmSiteLanguage" class="site-settings-field">{% csrf_token %}
                     <input name="next" type="hidden" value="{{ request.get_full_path }}">
-                    <b>{% trans 'Site language' %}:</b>
-                    <div class="select">
-                        <select class="drpSelectLanguage selectpicker" id="drpSelectLanguageModal" name="language" data-live-search="false" data-width="100%" data-size="10">
+                    <label for="drpSelectLanguageModal">{% trans 'Site language' %}</label>
+                    <div class="select site-settings-select">
+                        <select class="drpSelectLanguage selectpicker" id="drpSelectLanguageModal" name="language" aria-label="{% trans 'Site language' %}" data-live-search="false" data-width="100%" data-size="10">
                             {% get_current_language as LANGUAGE_CODE %}
                             {% get_available_languages as LANGUAGES %}
                             {% get_language_info_list for LANGUAGES as languages %}
@@ -26,15 +30,12 @@
                             {% endfor %}
                         </select>
                     </div>
-                </form> 
-            </div>
-            <div class="selectWrapper">
-                <b>{% trans 'Bible translation' %}:</b>
-                <div class="btnBibleTranslation">
-                <form action="{% url 'commandments:bible' %}" method="post" id="frmBibleTranslation">{% csrf_token %}
+                </form>
+                <form action="{% url 'commandments:bible' %}" method="post" id="frmBibleTranslation" class="site-settings-field">{% csrf_token %}
                     <input name="next" type="hidden" value="{{ request.get_full_path }}">
-                    <div class="select">
-                    <select name="bible_id" class="drpBibleTranslation selectpicker" id="drpBibleTranslation" data-live-search="true" data-width="100%" data-size="10">
+                    <label for="drpBibleTranslation">{% trans 'Bible translation' %}</label>
+                    <div class="select site-settings-select">
+                    <select name="bible_id" class="drpBibleTranslation selectpicker" id="drpBibleTranslation" aria-label="{% trans 'Bible translation' %}" data-live-search="true" data-width="100%" data-size="10">
                         {% for bible_item in bible_translations_for_request %}
                         <option value="{{ bible_item.id }}" data-abbreviation="{{ bible_item.abbreviation|default:bible_item.name|upper }}" {% if bible_item.id == user_preferences.bible.id %}selected{% endif %}>
                             {{ bible_item.language|slice:':2'|upper }} - {{ bible_item.abbreviation|default:bible_item.name|upper }} - {{ bible_item.name }}
@@ -43,26 +44,20 @@
                     </select>
                     </div>
                 </form>
+                <details class="site-settings-help">
+                    <summary>{% trans 'About Bible translations' %}</summary>
+                    <p>{% blocktrans %}With this setting, all Bible references found on this website are displayed with the configured Bible translation. All references are directly called from <a target="_blank" href="https://scripture.api.bible">https://scripture.api.bible</a>, provided by the American Bible Society.{% endblocktrans %}</p>
+                </details>
+            </section>
+            <section class="site-settings-card" aria-labelledby="site-media-heading">
+                <div class="site-settings-card-header">
+                    <span class="site-settings-card-icon fas fa-play-circle" aria-hidden="true"></span>
+                    <h2 class="site-settings-heading" id="site-media-heading">{% trans 'Media Resource language' %}</h2>
                 </div>
-                <p><i>{% blocktrans %}With this setting, all Bible references found on this website are displayed with the configured Bible translation. All references are directly called from <a target="_blank" href="https://scripture.api.bible">https://scripture.api.bible</a>, provided by the American Bible Society.{% endblocktrans %}</i></p>
-            </div>
-            <div class="selectWrapper">
-                <b>{% trans 'Limited Kids Website' %}:</b>
-                <div class="custom-control custom-checkbox image-checkbox">
-                    <input type="checkbox" class="custom-control-input chk-kids-mode" id="chk-kids-mode-2">
-                    <label class="custom-control-label" for="chk-kids-mode-2">
-                        <img src="/static/images/gizmo.png" alt="#" class="img-fluid">
-                    </label>
-                </div>
-                <p><i>{% trans 'Click on the Robot image to activate the Kids Site' %}</i></p>
-                <p><i>{% trans 'When activating the Kids Site, you will find the same steps with limited videos and resources' %}</i></p>
-            </div>
-            <div class="selectWrapper">
-                <b>{% trans 'Media Resource language' %}:</b>     
-                <div class="multiselect">
+                <div class="multiselect site-settings-field">
                     <form action="{% url 'commandments:languages' %}" class="frmLanguages" method="post" id="frmLanguages">{% csrf_token %}
                         <input name="next" type="hidden" value="{{ request.get_full_path }}">
-                        <select id="multiselect" name="languages" multiple class="btnSelectResourceType">
+                        <select id="multiselect" name="languages" multiple class="btnSelectResourceType" aria-labelledby="site-media-heading">
                             {% get_available_languages as LANGUAGES %}
                             {% get_language_info_list for LANGUAGES as languages %}
                             {% for language in languages %}
@@ -71,13 +66,76 @@
                             </option>
                             {% endfor %}
                         </select>
-                        <div class="modal-footer">
-                            <button type="button" class="btn btnSaveLanguages">{% trans 'Save changes' %}</button>
-                        </div>
                     </form>
                 </div>
-                <p><i>{% blocktrans %}Within a step, you can find related resources to that step. Resources can be Sermons, Testimonies, Movies, Shortmovies, Songs, Blogs or Books. You can select multiple languages if you like to see resources for specific languages.{% endblocktrans %}</i></p>
-            </div>
+                <details class="site-settings-help">
+                    <summary>{% trans 'About media languages' %}</summary>
+                    <p>{% blocktrans %}Within a step, you can find related resources to that step. Resources can be Sermons, Testimonies, Movies, Shortmovies, Songs, Blogs or Books. You can select multiple languages if you like to see resources for specific languages.{% endblocktrans %}</p>
+                </details>
+            </section>
+            <section class="site-settings-card" aria-labelledby="site-kids-heading">
+                <div class="site-settings-card-header">
+                    <span class="site-settings-card-icon fas fa-child" aria-hidden="true"></span>
+                    <h2 class="site-settings-heading" id="site-kids-heading">{% trans 'Limited Kids Website' %}</h2>
+                </div>
+                <div class="custom-control custom-checkbox image-checkbox site-settings-kids-toggle">
+                    <input type="checkbox" class="custom-control-input chk-kids-mode" id="chk-kids-mode-2" role="switch">
+                    <label class="custom-control-label" for="chk-kids-mode-2">
+                        <img src="/static/images/gizmo.png" alt="">
+                        <span>{% trans 'Activate the Kids Site' %}</span>
+                        <span class="site-settings-switch" aria-hidden="true"></span>
+                    </label>
+                </div>
+                <p class="site-settings-description">{% trans 'When activating the Kids Site, you will find the same steps with limited videos and resources' %}</p>
+            </section>
+            <section class="site-settings-card site-typography-settings" aria-labelledby="site-typography-heading" aria-describedby="site-typography-help">
+                <div class="site-settings-card-header">
+                    <span class="site-settings-card-icon fas fa-font" aria-hidden="true"></span>
+                    <h2 class="site-settings-heading" id="site-typography-heading">{% trans 'Fonts and reading size' %}</h2>
+                </div>
+                <p id="site-typography-help" class="site-settings-description">{% trans 'Changes apply immediately and are saved in this browser. Titles and text can use different fonts.' %}</p>
+                <div class="row">
+                    <div class="col-md-6 site-settings-field">
+                        <label for="site-text-font">{% trans 'Text font' %}</label>
+                        <div class="site-settings-select">
+                            <select id="site-text-font" data-site-setting="textFont">
+                                {% include "_site_font_options.html" with font_role="text" %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6 site-settings-field">
+                        <label for="site-title-font">{% trans 'Title font' %}</label>
+                        <div class="site-settings-select">
+                            <select id="site-title-font" data-site-setting="titleFont">
+                                {% include "_site_font_options.html" with font_role="title" %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6 site-settings-field">
+                        <label for="site-font-size">{% trans 'Font size' %}</label>
+                        <div class="site-settings-select">
+                            <select id="site-font-size" data-site-setting="size">
+                                <option value="100">{% trans 'Default' %} (100%)</option>
+                                <option value="110">110%</option>
+                                <option value="125">125%</option>
+                                <option value="150">150%</option>
+                                <option value="200">200%</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6 site-settings-field site-typography-reset">
+                        <button type="button" class="btn site-settings-button" id="site-typography-reset">{% trans 'Reset fonts and size' %}</button>
+                    </div>
+                </div>
+                <div class="site-typography-preview">
+                    <h3>{% trans 'Example title: Follow Jesus' %}</h3>
+                    <p>{% trans 'Love your neighbour as yourself.' %}</p>
+                </div>
+                <p id="site-typography-error" class="text-danger" role="status" hidden>{% trans 'Your browser could not save these settings. They will only apply to this page.' %}</p>
+            </section>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn site-settings-button btnSaveLanguages">{% trans 'Apply settings' %}</button>
         </div>
       </div>
     </div>

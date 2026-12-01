@@ -60,6 +60,45 @@ class DutchTranslationPagesTest(TestCase):
     def setUp(self):
         cache.clear()
 
+    def test_site_settings_offer_translated_typography_controls(self):
+        for language, labels in [
+            ('en', ['Site Settings', 'Text font', 'Title font', 'Font size', 'Reset fonts and size',
+                    'Language and Bible', 'Default (handwritten)', 'Default (Open Sans)']),
+            ('nl', ['Site Instellingen', 'Lettertype tekst', 'Lettertype titels', 'Lettergrootte',
+                    'Lettertypen en grootte herstellen', 'Taal en Bijbel',
+                    'Talen voor media', 'Standaard (handgeschreven)', 'Standaard (Open Sans)']),
+        ]:
+            with self.subTest(language=language):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                with override(language):
+                    response = self.client.get(reverse('commandments:index'))
+                self.assertEqual(response.status_code, 200)
+                for label in labels:
+                    self.assertContains(response, label)
+                self.assertContains(response, 'data-site-setting="textFont"', count=1)
+                self.assertContains(response, 'data-site-setting="titleFont"', count=1)
+                self.assertContains(response, 'data-site-setting="size"', count=1)
+                self.assertContains(response, '<option value="opendyslexic">OpenDyslexic</option>', count=2)
+                self.assertContains(response, 'id="frmSiteLanguage"')
+                self.assertContains(response, 'id="frmBibleTranslation"')
+                html = response.content.decode()
+                apply_label = 'Wijzigingen opslaan' if language == 'nl' else 'Apply settings'
+                footer_html = html.split('<div class="modal-footer">', 1)[1].split('</div>', 1)[0]
+                self.assertHTMLEqual(
+                    '<button type="button" class="btn site-settings-button btnSaveLanguages">'
+                    f'{apply_label}</button>',
+                    footer_html,
+                )
+                self.assertContains(response, 'class="btn site-settings-button btnSaveLanguages"', count=1)
+                section_ids = [
+                    'id="site-language-heading"',
+                    'id="site-media-heading"',
+                    'id="site-kids-heading"',
+                    'id="site-typography-heading"',
+                ]
+                positions = [html.index(section_id) for section_id in section_ids]
+                self.assertEqual(positions, sorted(positions))
+
     def test_nl_step_titles_are_translated_on_listing_and_detail_pages(self):
         commandment = Commandment.objects.get(pk=self.step_id)
         commandment.title = 'Repent and believe the gospel'
@@ -146,7 +185,7 @@ class DutchTranslationPagesTest(TestCase):
         self.assertEqual(self.client.cookies[settings.LANGUAGE_COOKIE_NAME].value, 'nl')
 
         sampled_pages = [
-            {'url_name': 'commandments:index', 'args': [], 'expected': 'Wijzig taal / Bijbel'},
+            {'url_name': 'commandments:index', 'args': [], 'expected': 'Site Instellingen'},
             {'url_name': 'commandments:listing', 'args': [], 'expected': '77 Stappen'},
             {'url_name': 'commandments:detail', 'args': [self.step_id], 'expected': 'Bijbelteksten'},
             {'url_name': 'commandments:lesson_listing', 'args': [], 'expected': 'Kinderbijbel lessen'},
@@ -168,6 +207,6 @@ class DutchTranslationPagesTest(TestCase):
                 self.assertEqual(response.status_code, 200)
                 html = response.content.decode('utf-8', errors='ignore')
 
-                self.assertIn('Wijzig taal / Bijbel', html)
-                self.assertNotIn('Change language / Bible', html)
+                self.assertIn('Site Instellingen', html)
+                self.assertNotIn('>Site Settings<', html)
                 self.assertIn(case['expected'], html)

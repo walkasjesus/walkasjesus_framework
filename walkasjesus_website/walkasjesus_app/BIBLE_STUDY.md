@@ -349,7 +349,7 @@ The API still supports `mode=verses` for existing clients, but the page no longe
 uses it. In this legacy mode, **Original-word study** appears above verse results.
 The candidates come from the words matched across the complete search, not from a
 generic dictionary guess. KJV and compatible Dutch editions use the existing local
-Strong's tagging and word alignment; untagged English editions use lexicon-scoring
+Strong's tagging and word alignment; other Dutch/English editions use conservative source-derived
 estimates. Other editions, or Dutch text that differs too much from the tagged
 Statenvertaling, may remain unaligned. The UI says so rather than inventing a root.
 The panel reports how many search results could not be aligned reliably, including when
@@ -391,7 +391,16 @@ variant instead of always loading the first variant of the base number.
 For example, H2416A has the lemma `חַי` (18), but Genesis 1:20 uses the feminine
 singular adjective `חַיָּ֑ה` (23). Neither form is an error; lemma and inflected form
 must not be presented as interchangeable. H2416 also groups other lexical variants.
-Search details open **parts and letters** by default, with a top-right close button
+All Hebrew Strong's details open **parts and letters** by default. Component Strong's
+numbers jump to their explanation within the same detail panel, opening a collapsed
+explanation when necessary and leaving room below the fixed navigation menu.
+Extended codes such as H3867A link to the base H3867 explanation when there is no
+exact variant card. The word and section title form a clickable header with a
+plus/minus indicator to collapse or reopen the analysis. **Grammar explained** and
+**Letter values** are separate disclosures, collapsed by default.
+STEPBible attachment separators (`/` and `\`) are removed
+from Hebrew display lemmas; they are source notation, not Hebrew letters.
+Search details also have a top-right close button
 inside a shared border enclosing both the large Hebrew word and its analysis;
 click its summary to reopen. An outer border groups the word analysis and its Strong's
 cards. Hebrew details omit the duplicate standalone direct gloss and grammar lines,
@@ -540,10 +549,32 @@ word-level tagging makes possible:
   ~14 000 codes per source). For H1121 the Dutch list reads *zoon 1774, kinderen 1773, zonen 810,
   oud 133, mensenkind 98, …* — the Dutch equivalent of the KJV usage line.
 
-The client then prefers `local_gloss` for the word-cloud label and the "Direct gloss" line, and
-renders `local_usage` as an ordered list headed with `payload['local_source_name']`. Each item in
+The word cloud prefers occurrence-specific `display_gloss_parts`: verified OpenVertaling word links
+in Dutch and KJV tagged words in English. Ambiguous or missing links fall back to `local_gloss` and
+the existing direct gloss; Dutch concordance usage remains based on SVV. OpenVertaling references
+follow the same conservative versification rules as the study text.
+Brown marks a linked lexical rendering and gray a grammatical component. Nearby unlinked
+OpenVertaling prepositions, articles, possessives and subjects are included only when supported by
+the Hebrew component or verb morphology; their tooltips distinguish them from word links. Where a
+possessive is not adjacent, an unambiguous KJV occurrence and its Hebrew suffix can support an
+inferred Dutch possessive. Inferred words are marked in their tooltip, not presented as OpenVertaling
+links. KJV grammatical particles, prepositions, suffixes and auxiliaries are distinguished from
+lexical words using the Hebrew analysis and component glosses; unresolved words remain uncolored.
+KJV tagging can assign several translation words to one original token. The conservative Hebrew
+context refinement described below can split such groups; a tooltip identifies reassigned words.
+Remaining group colors do not necessarily correspond to separate Hebrew letters. Where a directly
+adjacent Dutch subject conflicts with a masculine singular Hebrew verb, the panel notes the difference
+in the Strong details, not the word cloud, without asserting the identity of the subject. The details
+show the same complete contextual gloss as the word cloud, and associate its parts with Hebrew
+components only when the component can be identified unambiguously. Thus a translation's subject
+is not falsely attributed to a masculine verb form. These analyses are not a complete translation or
+a substitute for context.
+
+The client renders `local_usage` as an ordered list headed with `payload['local_source_name']`. Each item in
 `local_usage` and each node in the *Outline of Biblical Usage* with Bible references carries a count
 button (e.g. `(203x)`); entries without references remain plain list items.
+Verse occurrences and dictionary details share the same concordance data and renderer. A dictionary
+lemma has no verse-specific gloss or inflection; an occurrence uses the actual verse payload.
 Clicking it opens the integrated **Occurrence Viewer** dialog:
 - The upper area displays the text for the currently selected verse in the active translation.
 - The lower area displays range buttons chunked in blocks of 25 (e.g. `1. Gen.1:11–Gen.24:60 (25x)`),
@@ -554,7 +585,7 @@ Clicking it opens the integrated **Occurrence Viewer** dialog:
 - The existing **Translate** button still machine-translates lexicon definitions. Translation requests
   are versioned and queued sequentially to avoid provider rate-limit bursts.
 
-Cached 30 days under `bible_study:original-local:v35:<reference-system>:<source>:<book>:<ch>:<v>`.
+Cached 30 days under `bible_study:original-local:v42:<reference-system>:<source>:<book>:<ch>:<v>`.
 
 ### Hebrew composition and letter information
 
@@ -679,7 +710,8 @@ original-text panel first if it is collapsed.
 token list re-creates the verse verbatim (punctuation and spacing included), so the client can
 replace the paragraph HTML without changing the visible text.
 
-There are two strategies.
+The verse endpoint passes `anchor_language` (`nl` or `en`) to distinguish direct source
+links from estimates for other editions. There are three strategies.
 
 ### 4a. `method: "tagged"` — direct Strong's lookup
 
@@ -713,17 +745,48 @@ Mapping a run to an original word:
    the previously assigned token, preferring forward on a tie. This keeps repeated verbs
    (`came … came` in Exodus 1:1) in order while still allowing the translator's re-ordering
    (`he gave his only begotten Son` vs. `υἱὸν αὐτοῦ τὸν μονογενῆ ἔδωκεν`).
-4. The shown edition is never byte-identical to the tagged module — the API.Bible KJV differs in
+4. For KJV Hebrew, split a group when an adjacent, otherwise unassigned Hebrew word has an exact,
+   unambiguous contextual gloss in the group. A conjunction grouped with a different word can be
+   assigned to an adjacent tagged waw when the candidate is unique and does not already have an
+   English conjunction; otherwise the unsupported conjunction is left unlinked. These are editorial
+   inferences, not independent KJV tags. The same refinement is used for original-word glosses,
+   translation links and reverse search. For example, Genesis 29:32 separates “And” from “Leah”
+   and “now” from “therefore”.
+5. The shown edition is never byte-identical to the tagged module — the API.Bible KJV differs in
    pilcrows and punctuation, and the HSV is a whole revision of the Statenvertaling. An LCS pass
    transfers the mapping from the tagged word sequence onto the displayed word sequence, matching
    words after stripping diacritics and allowing a short suffix difference (`beginne` ↔ `begin`).
-   If fewer than 60 % of the displayed words are recovered the tagged result is discarded — so a
-   free paraphrase silently gets no links instead of wrong ones.
+   The legacy transfer discards results below 60 % word coverage. The verse endpoint and reverse
+   search additionally reconcile the result with the source anchors below: only an identical
+   source word sequence retains direct status; other editions use conservative per-word estimates.
+   Punctuation, case, diacritics and OpenVertaling's supported JAHWEH/YHWH substitution do not
+   change that identity.
 
-### 4b. `method: "lexicon"` — scored alignment (English only, no tags)
+### 4b. `method: "anchored"` — source-derived links for other editions
 
-Only used for English translations without a tagging (`allow_scoring`), because the scoring data
-is English. The link is inferred:
+Dutch editions such as Naardense and NBV21 use both the local Statenvertaling tagging and
+OpenVertaling's reviewed/high-confidence links for the **same verse**. Other English editions
+use the refined KJV tagging. The existing safe reference-numbering helpers are reused; ambiguous
+verse mappings and ambiguous OpenVertaling Strong occurrences do not supply anchors.
+
+- Exact content words may move within the verse; they must occur only once in the target and
+  have one unambiguous original-word target in a supporting source.
+- An exact, unique phrase of two to six words may carry a pronoun or article along with a
+  content word, but only when the entire phrase belongs to one original token in the source.
+- Conflicting proposals, repeated ambiguous words, unsupported synonyms, and mere spelling
+  similarities remain unlinked. Low overall overlap does not discard individually supported links.
+- Existing direct-source links take precedence. Projection does not change original-word glosses.
+
+Projected tokens carry `inferred: true`, `confidence: "high"` when both Dutch sources agree
+or `"medium"` for one source, and `sources`. These are evidence categories, **not calibrated
+probabilities**. The UI uses a dashed underline and a tooltip naming the supporting sources.
+Reverse word search uses the same source/projection helpers and labels derived matches as estimates,
+including combined-verse results.
+
+### 4c. `method: "lexicon"` — legacy scored alignment (English only, no source anchors)
+
+Available to callers without `anchor_language`, or when no local source anchors exist
+(`allow_scoring`), because the scoring data is English. The link is inferred:
 
 1. For every original token collect the English surface forms it may appear as:
    - `gloss_words` from `context_gloss` (highest confidence),
@@ -738,11 +801,11 @@ is English. The link is inferred:
    match anywhere in the verse — this catches words the translator moved, such as the trailing
    "Jacob" in Exodus 1:1.
 
-A translation that is neither tagged nor English gets no alignment at all; the endpoint answers
+A translation that is neither Dutch nor English gets no alignment at all; the endpoint answers
 `supported: false` and the verse renders as plain text.
 
-Both results are cached 30 days under
-`bible_study:alignment:v5:<source>:<scoring>:<book>:<ch>:<v>:<sha>`.
+Results are cached 30 days under
+`bible_study:alignment:v13:<reference-system>:<source>:<openvertaling-reference>:<anchor-language>:<scoring>:<book>:<ch>:<v>:<sha>`.
 
 ---
 
@@ -832,7 +895,8 @@ CrossWire also ships tagged German/French/Spanish/Russian editions if those lang
 | `bible_study:v1:…` | `BIBLE_API_CACHE_TIMEOUT_SECONDS` (6 months) | verse text per translation |
 | `bible_study:original:v21:…` | 30 days | original-language payload per verse |
 | `bible_study:original-local:v11:…` | 30 days | same payload enriched with interface-language glosses |
-| `bible_study:alignment:v5:…` | 30 days | translated↔original token mapping |
+| `bible_study:alignment:v13:…` | 30 days | translated↔original token mapping with source evidence |
+| `bible_study:complete-search:v5:…` | 7 days | complete search results with source-derived reverse word study |
 | `bible_study:search:…` | 7 days | API.Bible search results |
 
 Bump the `vNN` in the cache key whenever the shape of a payload changes, otherwise stale entries

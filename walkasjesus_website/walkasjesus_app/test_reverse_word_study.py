@@ -11,6 +11,7 @@ from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded
 from walkasjesus_app.lib.strongs_service import (
     search_result_word_study,
     search_strongs_dictionary,
+    original_text_payload,
     strongs_occurrence_references,
     strongs_word_detail,
     strongs_word_summary,
@@ -33,13 +34,28 @@ class ReverseWordStudyTestCase(SimpleTestCase):
 
     @patch('walkasjesus_app.lib.strongs_service.localized_original_text_payload')
     def test_occurrence_details_reuse_localized_original_word(self, localized):
+        original = original_text_payload('Job', 7, 15)['words'][0]
+        localized.return_value = {'words': [original]}
         english = strongs_occurrence_word_detail('H0977', 'Job', 7, 15, 0)
-        word = dict(english['words'][0], local_gloss='kiest')
+        localized.assert_called_once_with('Job', 7, 15, 'en')
+        localized.reset_mock()
+        word = dict(original, local_gloss='kiest')
         localized.return_value = {'words': [word]}
         dutch = strongs_occurrence_word_detail('H0977', 'Job', 7, 15, 0, language_code='nl')
         self.assertEqual(dutch['words'][0]['local_gloss'], 'kiest')
         self.assertEqual(dutch['words'][0]['text'], english['words'][0]['text'])
         localized.assert_called_once_with('Job', 7, 15, 'nl')
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang: texts)
+    def test_dictionary_and_occurrence_share_dutch_concordance(self, translate):
+        lemma = strongs_word_detail('H7121', 'nl')
+        verse = strongs_occurrence_word_detail('H7121', 'Genesis', 29, 34, 17, language_code='nl')
+        self.assertEqual(lemma['local_source_name'], 'Statenvertaling met Strong-nummers')
+        self.assertEqual(lemma['local_source_name'], verse['local_source_name'])
+        self.assertTrue(lemma['words'][0]['candidates'][0]['local_usage'])
+        self.assertEqual(lemma['words'][0]['candidates'][0]['local_usage'],
+                         verse['words'][0]['candidates'][0]['local_usage'])
+        self.assertEqual(strongs_word_detail('H7121', 'en')['local_source_name'], '')
 
     def test_life_button_occurrence_matches_h2417_detail_not_lemma(self):
         study = self.study('Ezra', 6, 10,
@@ -116,11 +132,17 @@ class ReverseWordStudyTestCase(SimpleTestCase):
         ], 'God', 'kjv')
         self.assertEqual({item['strongs_number'] for item in payload['candidates']}, {'H430', 'G2316'})
 
-    def test_untagged_english_alignment_is_labeled_as_an_estimate(self):
+    def test_english_text_matching_kjv_uses_its_direct_tags(self):
         payload = self.study('Genesis', 1, 1,
                              'In the beginning God created the heaven and the earth.', 'God', '', True)
         self.assertEqual(payload['candidates'][0]['strongs_number'], 'H430')
-        self.assertEqual(payload['candidates'][0]['alignment_method'], 'lexicon')
+        self.assertEqual(payload['candidates'][0]['alignment_method'], 'tagged')
+
+    def test_other_english_alignment_is_labeled_as_source_derived(self):
+        payload = self.study('Genesis', 1, 1,
+                             'God created heaven and earth at the beginning.', 'God', '', True)
+        self.assertEqual(payload['candidates'][0]['strongs_number'], 'H430')
+        self.assertEqual(payload['candidates'][0]['alignment_method'], 'anchored')
 
     def test_dutch_tagged_word_mapping(self):
         payload = self.study('Genesis', 1, 1,

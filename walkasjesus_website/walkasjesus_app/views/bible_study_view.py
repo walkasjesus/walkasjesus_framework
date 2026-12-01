@@ -1656,7 +1656,7 @@ class BibleStudySearchView(View):
 
     def complete_word_search(self, request, bible, query, limit, sort, fuzziness, search_range, original_language):
         cache_data = json.dumps([bible.id, query, sort, fuzziness, search_range, original_language, request.LANGUAGE_CODE])
-        key = 'bible_study:complete-search:v4:' + hashlib.sha256(cache_data.encode()).hexdigest()
+        key = 'bible_study:complete-search:v5:' + hashlib.sha256(cache_data.encode()).hexdigest()
         cached = None if getattr(settings, 'DISABLE_CACHE_FOR_DEBUG', False) else cache.get(key)
         if cached is not None:
             return JsonResponse(dict(cached, limit=limit, results=cached['all_results'][:limit]))
@@ -2060,6 +2060,7 @@ class BibleStudyWordAlignmentView(View):
                     allow_scoring=is_english,
                     reference_system=reference_system,
                     openvertaling_reference=openvertaling_reference,
+                    anchor_language='en' if is_english else 'nl',
                 )
             except Exception:
                 logger.exception(

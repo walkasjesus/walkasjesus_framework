@@ -1,4 +1,5 @@
 import json
+import copy
 from unittest.mock import Mock, patch
 
 from bible_lib import BibleBooks
@@ -10,7 +11,8 @@ from django.utils import translation
 from walkasjesus_app.models.bible_books import BibleBooks as CanonicalBibleBooks
 from walkasjesus_app.models.bibles import BibleTranslation, LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.lib.strongs_service import (
-    _normalize_strongs_base_code, _openvertaling_alignment_book, english_alignment_payload, original_text_payload,
+    _normalize_strongs_base_code, _openvertaling_alignment_book, _openvertaling_gloss_reference,
+    _original_display_glosses, english_alignment_payload, original_text_payload,
 )
 from walkasjesus_app.views.bible_study_view import (
     _api_bible_search_payload, _study_verse_text, _study_section_headings, _study_cross_references,
@@ -20,6 +22,171 @@ from walkasjesus_app.views.user_preferences import ScripturaCommentaryProxyView
 
 
 class OpenVertalingTest(SimpleTestCase):
+    def test_contextual_glosses_and_hebrew_verb_agreement(self):
+        for verse in (32, 33, 34):
+            original = original_text_payload('Genesis', 29, verse)
+            before = copy.deepcopy(original)
+            for language in ('nl', 'en'):
+                with self.subTest(verse=verse, language=language):
+                    payload = _original_display_glosses(original, 'Genesis', 29, verse, language, 'english')
+                    word = next(word for word in payload['words'] if any(
+                        candidate['strongs_number'] == 'H2029' for candidate in word['candidates']))
+                    parts = word['display_gloss_parts']
+                    self.assertIn(('zwanger' if language == 'nl' else 'conceived', 'root'),
+                                  [(part['text'], part['role']) for part in parts])
+                    self.assertEqual(word['display_gloss_source'], 'OpenVertaling' if language == 'nl' else 'KJV')
+                    called = next(word for word in payload['words'] if any(
+                        candidate['strongs_number'] == 'H7121' for candidate in word['candidates']))
+                    self.assertIn(('noemde' if language == 'nl' else 'called', 'root'),
+                                  [(part['text'], part['role']) for part in called['display_gloss_parts']])
+                    if verse == 32 and language == 'nl':
+                        self.assertEqual(called['grammar'], 'Hc/Vqw3fs')
+                        self.assertEqual(called['display_gloss_parts'], [
+                            {'text': 'en', 'role': 'grammatical', 'inferred': True},
+                            {'text': 'zij', 'role': 'grammatical', 'adjacent': True},
+                            {'text': 'noemde', 'role': 'root'},
+                        ])
+                    if verse == 34 and language == 'nl':
+                        self.assertEqual(called['grammar'], 'HVqp3ms')
+                        self.assertEqual(called['display_gloss_parts'], [
+                            {'text': 'noemde', 'role': 'root'}, {'text': 'zij', 'role': 'grammatical', 'adjacent': True},
+                        ])
+                        self.assertEqual(called['display_gloss_note'], 'masculine_singular_female_translation')
+                    if verse == 34 and language == 'en':
+                        again = next(item for item in payload['words'] if any(
+                            candidate['strongs_number'] == 'H5750' for candidate in item['candidates']))
+                        self.assertEqual(again['display_gloss_parts'], [{'text': 'again', 'role': 'root', 'realigned': True}])
+            self.assertEqual(original, before)
+
+    def test_contextual_gloss_references_use_dutch_numbering(self):
+        self.assertEqual(_openvertaling_gloss_reference('Psalms', 34, 1, 'hebrew'), (34, 1))
+        self.assertEqual(_openvertaling_gloss_reference('Hosea', 2, 3, 'hebrew'), (1, 12))
+        self.assertIsNone(_openvertaling_gloss_reference('Hosea', 1, 12, 'english'))
+        for book, chapter, verse, expected in [('Psalms', 34, 1, 'David'), ('Hosea', 2, 3, 'broers')]:
+            with self.subTest(book=book):
+                original = original_text_payload(book, chapter, verse, 'hebrew')
+                payload = _original_display_glosses(original, book, chapter, verse, 'nl', 'hebrew')
+                self.assertTrue(any(expected in [part['text'] for part in word.get('display_gloss_parts', [])]
+                                    for word in payload['words']))
+
+    def test_contextual_gloss_ignores_ambiguous_links_and_separated_pronouns(self):
+        word = {
+            'clickable': True, 'grammar': 'HVqp3ms', 'candidates': [{'strongs_number': 'H7121'}],
+            'word_components': [{'role': 'root'}],
+        }
+        links = [{'tekst': 'noemde', 'voorkomen': 1, 'strongs': ['H7121'],
+                  'reviewstatus': 'handmatig_gecontroleerd'}]
+        data = {'1': {'1': {'text': 'noemde. zij', 'links': links}}}
+        with patch('walkasjesus_app.lib.strongs_service._openvertaling_gloss_reference', return_value=(1, 1)), \
+             patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book', return_value=data):
+            result = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                               'Genesis', 1, 1, 'nl', 'english')
+            self.assertEqual(result['words'][0]['display_gloss_parts'], [{'text': 'noemde', 'role': 'root'}])
+            repeated = _original_display_glosses({'language_code': 'hbo', 'words': [word, copy.deepcopy(word)]},
+                                                 'Genesis', 1, 1, 'nl', 'english')
+            self.assertTrue(all('display_gloss_parts' not in item for item in repeated['words']))
+
+    def test_inferred_subject_follows_a_linked_conjunction(self):
+        word = {
+            'clickable': True, 'grammar': 'Hc/Vqw3fs', 'context_gloss': 'and she called',
+            'word_components': [
+                {'strongs_number': 'H9001'}, {'analysis_origin': 'inferred', 'gloss': 'Verb person prefix'},
+                {'role': 'root'},
+            ],
+        }
+        with patch('walkasjesus_app.lib.strongs_service._tagged_run_assignments',
+                   return_value=[(0, ['and', 'called'])]):
+            result = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                               'Genesis', 1, 1, 'en', 'english')
+        self.assertEqual([part['text'] for part in result['words'][0]['display_gloss_parts']],
+                         ['and', 'she', 'called'])
+
+    def test_component_glosses_share_occurrence_translation(self):
+        for verse, code, expected in [
+            (33, 'H0559', [('H9001', ['en']), ('', ['zij']), ('H0559', ['zei'])]),
+            (32, 'H7121', [('H9001', ['en']), ('', ['zij']), ('H7121H', ['noemde'])]),
+            (32, 'H8034', [('H8034', ['naam']), ('H9023', ['zijn'])]),
+            (34, 'H7121', [('H7121H', ['noemde']), ('H9014', [])]),
+        ]:
+            with self.subTest(verse=verse, code=code):
+                original = original_text_payload('Genesis', 29, verse)
+                before = copy.deepcopy(original)
+                payload = _original_display_glosses(original, 'Genesis', 29, verse, 'nl', 'english')
+                word = next(word for word in payload['words'] if any(
+                    candidate['strongs_number'] == code for candidate in word['candidates']))
+                self.assertEqual([
+                    (part['strongs_number'], [gloss['text'] for gloss in part['display_gloss_parts']])
+                    for part in word['word_components']
+                ], expected)
+                if verse == 34:
+                    self.assertEqual([part['text'] for part in word['display_gloss_parts']], ['noemde', 'zij'])
+                    self.assertEqual(word['display_gloss_note'], 'masculine_singular_female_translation')
+                self.assertEqual(original, before)
+
+    def test_contextual_gloss_colors_grammar_and_lexical_words(self):
+        cases = [
+            (29, 32, 'H8034', 'nl', [('zijn', 'grammatical'), ('naam', 'root')]),
+            (29, 32, 'H0559', 'nl', [('zij', 'grammatical'), ('zei', 'root')]),
+            (29, 32, 'H8034', 'en', [('his', 'grammatical'), ('name', 'root')]),
+            (29, 32, 'H3068', 'en', [('the', 'grammatical'), ('Lord', 'root')]),
+            (29, 32, 'H6040', 'en', [('upon', 'grammatical'), ('my', 'grammatical'), ('affliction', 'root')]),
+            (1, 1, 'H7225', 'nl', [('In', 'grammatical'), ('het', 'grammatical'), ('begin', 'root')]),
+            (1, 26, 'H6754', 'nl', [('Ons', 'grammatical'), ('beeld', 'root')]),
+            (3, 6, 'H6529', 'nl', [('van', 'grammatical'), ('zijn', 'grammatical'), ('vrucht', 'root')]),
+            (3, 6, 'H0376', 'en', [('unto', 'grammatical'), ('her', 'grammatical'), ('husband', 'root')]),
+        ]
+        for chapter, verse, code, language, expected in cases:
+            with self.subTest(chapter=chapter, verse=verse, code=code, language=language):
+                original = original_text_payload('Genesis', chapter, verse)
+                payload = _original_display_glosses(original, 'Genesis', chapter, verse, language, 'english')
+                word = next(word for word in payload['words'] if any(
+                    candidate['strongs_number'] == code for candidate in word['candidates']))
+                self.assertEqual([(part['text'], part['role']) for part in word['display_gloss_parts']], expected)
+        original = original_text_payload('Genesis', 29, 32)
+        english = _original_display_glosses(original, 'Genesis', 29, 32, 'en', 'english')
+        self.assertTrue(any([(part['text'], part['role']) for part in word.get('display_gloss_parts', [])]
+                            == [('therefore', 'grammatical')]
+                            for word in english['words']))
+
+    def test_possessive_inference_requires_evidence_and_respects_translation(self):
+        word = {
+            'clickable': True, 'candidates': [{'strongs_number': 'H8034'}],
+            'word_components': [
+                {'role': 'root', 'strongs_number': 'H8034'},
+                {'role': 'suffix', 'morphology_code': 'Ps3m', 'gloss': 'his'},
+            ],
+        }
+        links = [{'tekst': 'naam', 'voorkomen': 1, 'strongs': ['H8034'],
+                  'reviewstatus': 'handmatig_gecontroleerd'}]
+        with patch('walkasjesus_app.lib.strongs_service._openvertaling_gloss_reference', return_value=(1, 1)), \
+             patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book') as data, \
+             patch('walkasjesus_app.lib.strongs_service._tagged_run_assignments') as kjv:
+            data.return_value = {'1': {'1': {'text': 'naam', 'links': links}}}
+            kjv.return_value = [(0, ['his', 'name'])]
+            result = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                               'Genesis', 1, 1, 'nl', 'english')
+            self.assertEqual(result['words'][0]['display_gloss_parts'], [
+                {'text': 'zijn', 'role': 'grammatical', 'inferred': True}, {'text': 'naam', 'role': 'root'},
+            ])
+            kjv.return_value = []
+            without_evidence = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                                         'Genesis', 1, 1, 'nl', 'english')
+            self.assertEqual(without_evidence['words'][0]['display_gloss_parts'], [{'text': 'naam', 'role': 'root'}])
+            data.return_value = {'1': {'1': {'text': 'haar naam', 'links': links}}}
+            kjv.return_value = [(0, ['his', 'name'])]
+            conflict = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                                 'Genesis', 1, 1, 'nl', 'english')
+            self.assertEqual(conflict['words'][0]['display_gloss_parts'], [{'text': 'naam', 'role': 'root'}])
+            data.return_value = {'1': {'1': {'text': 'zijn naam', 'links': links + [
+                {'tekst': 'zijn', 'voorkomen': 1, 'strongs': ['H8034'],
+                 'reviewstatus': 'handmatig_gecontroleerd'},
+            ]}}}
+            linked = _original_display_glosses({'language_code': 'hbo', 'words': [word]},
+                                               'Genesis', 1, 1, 'nl', 'english')
+            self.assertEqual(linked['words'][0]['display_gloss_parts'], [
+                {'text': 'zijn', 'role': 'grammatical'}, {'text': 'naam', 'role': 'root'},
+            ])
+
     def test_import_contains_all_canonical_books_and_chapters(self):
         source = LocalOpenVertalingBible('openvertaling')
         books = source._load_payload(source.filename)['boeken']
@@ -119,6 +286,7 @@ class OpenVertalingTest(SimpleTestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(align.call_args.kwargs['openvertaling_reference'],
                                  (1, 12) if bible_id == 'openvertaling' else None)
+                self.assertEqual(align.call_args.kwargs['anchor_language'], 'nl')
 
     def test_headings_and_cross_references_use_local_metadata(self):
         for bible_id, title in [('openvertaling', 'De schepping van hemel en aarde'),

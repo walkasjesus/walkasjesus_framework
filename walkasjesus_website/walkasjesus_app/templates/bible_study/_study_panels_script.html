@@ -176,6 +176,34 @@
         return originalTextShared().buildWordTranslation(word, '{% trans "No tag yet" %}');
       }
 
+      function originalGlossNote(word) {
+        if (word && word.display_gloss_note === 'masculine_singular_female_translation') {
+          return String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+            ? 'Hebreeuws: mannelijk enkelvoud; ' + word.display_gloss_source + ': zij. De vorm bepaalt niet zelfstandig wie bedoeld wordt.'
+            : 'Hebrew: masculine singular; ' + word.display_gloss_source + ': she. The form does not by itself identify the subject.';
+        }
+        return '';
+      }
+
+      function originalGlossHtml(word, fallback) {
+        var parts = word.display_gloss_parts || [];
+        if (!parts.length) {
+          return escapeHtml(fallback);
+        }
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        return parts.map(function(part) {
+          var role = ['grammatical', 'root'].indexOf(part.role) >= 0 ? ' bs-hebrew-part-' + part.role : '';
+          var title = part.inferred
+            ? (isDutch ? 'Afgeleid uit de Hebreeuwse grammatica; niet afzonderlijk gekoppeld in de vertaling.' : 'Inferred from Hebrew grammar; not separately linked in the translation.')
+            : part.adjacent
+              ? (isDutch ? 'OpenVertaling: aansluitend woord, niet afzonderlijk gekoppeld.' : 'OpenVertaling: adjacent word, not separately linked.')
+              : part.realigned
+                ? (isDutch ? 'KJV-woordgroep gesplitst op basis van Hebreeuwse context en grammatica.' : 'KJV word group split using Hebrew context and grammar.')
+                : String(word.display_gloss_source || '');
+          return '<span class="' + role.trim() + '" title="' + escapeHtml(title) + '">' + escapeHtml(String(part.text || '')) + '</span>';
+        }).join(' ');
+      }
+
       function hebrewPunctuationHtml(text) {
         return escapeHtml(text).replace(/[\u05be\u05c0\u05c3\u05c6\u05f3\u05f4]/g, '<span class="bs-hebrew-punctuation">$&</span>');
       }
@@ -259,23 +287,45 @@
           H9019: '{% trans "Inverted nun: ends a reading section" as bsi18n_inverted_nun %}{{ bsi18n_inverted_nun|escapejs }}'
         };
         var componentRows = components.map(function(component) {
+          var componentCode = normalizeBibleStudyStrongsCode(component.strongs_number);
+          var candidates = word.candidates || [];
+          var targetCandidate = candidates.find(function(candidate) {
+            return normalizeBibleStudyStrongsCode(candidate.strongs_number) === componentCode;
+          }) || candidates.find(function(candidate) {
+            return normalizeBibleStudyStrongsCode(candidate.strongs_number) === componentCode.replace(/[A-Z]+$/, '');
+          });
           var surface = String(component.surface || component.display_surface || '');
           var localGloss = String(component.local_gloss || '').trim();
           var punctuationLabel = punctuationLabels[component.strongs_number] || '';
-          var gloss = punctuationLabel || localGloss || String(component.gloss || '').trim();
+          var contextualParts = component.display_gloss_parts;
+          var hasContextualParts = Array.isArray(contextualParts);
+          var gloss = punctuationLabel || (hasContextualParts ? '' : localGloss || String(component.gloss || '').trim());
           var glossClass = punctuationLabel || localGloss ? '' : ' bs-translatable-text';
+          var contextualHtml = hasContextualParts && contextualParts.length
+            ? originalGlossHtml({display_gloss_parts: contextualParts, display_gloss_source: word.display_gloss_source}, '')
+            : '';
           var localMorphology = String(component.local_description || '').trim();
           var morphology = localMorphology || String(component.morphology_description || '').trim();
           var morphologyClass = localMorphology ? '' : ' bs-translatable-text';
           var meanings = component.possible_meanings || {};
           var possibleMeanings = String(meanings[isDutch ? 'nl' : 'en'] || '').trim();
-          var meaningsLabel = isDutch ? 'Mogelijke betekenissen (afhankelijk van de context)' : 'Possible meanings (depending on context)';
+          if (contextualHtml) {
+            var selectedMeanings = contextualParts.map(function(part) { return String(part.text || '').toLowerCase(); });
+            possibleMeanings = possibleMeanings.split(', ').filter(function(meaning) {
+              return selectedMeanings.indexOf(meaning.toLowerCase()) < 0;
+            }).join(', ');
+          }
+          var meaningsLabel = contextualHtml
+            ? (isDutch ? 'Mogelijke andere betekenissen (afhankelijk van de context)' : 'Other possible meanings (depending on context)')
+            : (isDutch ? 'Mogelijke betekenissen (afhankelijk van de context)' : 'Possible meanings (depending on context)');
           return '<div class="bs-hebrew-component-row bs-hebrew-part-' + escapeHtml(component.role || 'grammatical') + '">' +
             '<span class="bs-hebrew-component-role">' + escapeHtml(roleLabels[component.role] || roleLabels.grammatical) + '</span>' +
             (surface ? '<span class="bs-hebrew-component-letters bs-original-language-hbo">' +
               ((component.letters || []).length ? hebrewLetterDetailsHtml(component.letters) : hebrewPunctuationHtml(surface)) + '</span>' : '<span></span>') +
-            '<code>' + escapeHtml(String(component.strongs_number || '')) + '</code>' +
-            (gloss ? '<span class="bs-hebrew-component-gloss' + glossClass + '">' + escapeHtml(gloss) + '</span>' : '<span></span>') +
+            '<code>' + (targetCandidate ? '<a href="#" class="bs-hebrew-component-link" data-strongs-number="' + escapeHtml(targetCandidate.strongs_number) + '">' +
+              escapeHtml(component.strongs_number) + '</a>' : escapeHtml(String(component.strongs_number || ''))) + '</code>' +
+            (contextualHtml ? '<span class="bs-hebrew-component-gloss">' + contextualHtml + '</span>' :
+              gloss ? '<span class="bs-hebrew-component-gloss' + glossClass + '">' + escapeHtml(gloss) + '</span>' : '<span></span>') +
             (possibleMeanings ? '<small class="bs-hebrew-component-meanings">' + escapeHtml(meaningsLabel + ': ' + possibleMeanings) + '</small>' : '') +
             (morphology ? '<small class="bs-hebrew-component-morphology' + morphologyClass + '">' + escapeHtml(morphology) + '</small>' : '') +
             (originLabels[component.analysis_origin] ? '<small class="bs-hebrew-component-origin">' + escapeHtml(originLabels[component.analysis_origin]) + '</small>' : '') +
@@ -301,17 +351,18 @@
         }).join(' + ');
 
         return '<div class="bs-original-detail-section bs-hebrew-word-study">' +
-          '<span class="bs-original-detail-label">{% trans "Hebrew word: parts and letters" %}</span>' +
+          ((word.display_gloss_parts || []).length ? '<p class="small mb-2">' +
+            escapeHtml(isDutch ? 'Vertaling van dit woord: ' : 'Translation of this word: ') + originalGlossHtml(word, '') + '</p>' : '') +
           (componentRows ? '<div class="bs-hebrew-components">' + componentRows + '</div>' : '') +
           (!hasRoot && components.length && !components.some(function(part) {
             return part.role === 'grammatical' && part.surface && !/^H90/.test(part.strongs_number || '');
           }) ? '<p class="small text-muted mb-2">{% trans "No separate lexical root is tagged here; this form consists of attached grammatical parts." %}</p>' : '') +
-          (grammarDetails ? '<div class="bs-hebrew-morphology"><strong>{% trans "Grammar explained" %}</strong><ul class="mb-2">' + grammarDetails + '</ul></div>' : '') +
-          '<div class="bs-hebrew-gematria"><strong>{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total)) + '</strong>' +
+          (grammarDetails ? '<details class="bs-hebrew-morphology"><summary><strong>{% trans "Grammar explained" %}</strong></summary><ul class="mb-2">' + grammarDetails + '</ul></details>' : '') +
+          (originalGlossNote(word) ? '<p class="small mb-2">' + escapeHtml(originalGlossNote(word)) + '</p>' : '') +
+          '<details class="bs-hebrew-gematria"><summary><strong>{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total)) + '</strong></summary>' +
             (letterValues ? '<div class="bs-hebrew-value-breakdown">' + letterValues + '</div>' : '') +
             '<small class="text-muted">{% trans "Counts consonants only; vowel points and cantillation marks do not count. Final letters use their standard letter values." %}</small>' +
-          '</div>' +
-          '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p>' +
+          '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p></details>' +
         '</div>';
       }
 
@@ -845,11 +896,9 @@
           selectedWordHtml + '</strong>' + (isHebrew || isGreek ? '' : ' · ' + escapeHtml(languageLabel)) + '</div>';
 
         if (isHebrew) {
-          html = '<details class="bs-hebrew-study-disclosure"' + (searchDetails ? ' open' : '') +
-            '><summary class="bs-hebrew-study-toggle">' +
+          html = '<details class="bs-hebrew-study-disclosure" open><summary class="bs-hebrew-study-toggle">' +
             '<strong class="bs-original-language-hbo bs-hebrew-detail-word">' + selectedWordHtml + '</strong>' +
-            '<span class="bs-hebrew-study-help jc-tooltip-host" data-jc-tooltip="{% trans "Hebrew word: parts and letters" %}" aria-label="{% trans "Hebrew word: parts and letters" %}">' +
-            '<i class="icon-question-circle" aria-hidden="true"></i></span></summary>' +
+            '<span class="bs-original-detail-label">{% trans "Hebrew word: parts and letters" %}</span></summary>' +
             (searchDetails ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
             hebrewWordStudyHtml(selectedWord) + '</details>';
         }
@@ -904,7 +953,8 @@
           var rootWordsHtml = bibleStudyRootWordsHtml(rootWords);
           var lxxHebrewHtml = bibleStudyLxxHebrewEquivalentsHtml(lxxHebrewItems);
 
-          html += (searchDetails ? '<details class="bs-original-candidate bs-search-candidate-disclosure" open>' : '<div class="bs-original-candidate">') +
+          html += (searchDetails ? '<details class="bs-original-candidate bs-search-candidate-disclosure" open' : '<div class="bs-original-candidate"') +
+            ' data-strongs-number="' + escapeHtml(String(candidate.strongs_number || '')) + '" tabindex="-1">' +
             (searchDetails ? '<summary class="bs-original-candidate-head">' : '<div class="bs-original-candidate-head">') +
 
             (strongDetailUrl && !searchDetails
@@ -998,7 +1048,7 @@
             return '<span class="' + itemClass + '">' +
               '<span class="bs-original-word-strongs">' + escapeHtml(strongsLabel) + '</span>' +
               '<button type="button" class="bs-original-word-btn ' + languageClass + (word.has_candidates ? '' : ' bs-original-word-btn-missing') + '" data-verse="' + escapeHtml(String(verseNumber)) + '" data-word-index="' + escapeHtml(String(index)) + '" title="' + escapeHtml(buildOriginalWordTitle(word)) + '">' + originalWordSurfaceHtml(word, languageCode, false) + '</button>' +
-              '<span class="bs-original-word-translation' + (translationLabel ? '' : ' bs-original-word-translation-empty') + '" data-verse="' + escapeHtml(String(verseNumber)) + '" data-word-index="' + escapeHtml(String(index)) + '">' + escapeHtml(translationLabel) + '</span>' +
+              '<span class="bs-original-word-translation' + (translationLabel ? '' : ' bs-original-word-translation-empty') + '" data-verse="' + escapeHtml(String(verseNumber)) + '" data-word-index="' + escapeHtml(String(index)) + '">' + originalGlossHtml(word, translationLabel) + '</span>' +
               '</span>';
           }).join('');
           var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
@@ -1352,6 +1402,32 @@
       $events.on('click', '.bs-search-parts-close', function(event) {
         event.preventDefault();
         $(this).closest('details').prop('open', false);
+      });
+
+      $events.on('click', '.bs-hebrew-component-link', function(event) {
+        event.preventDefault();
+        var strongsNumber = $(this).attr('data-strongs-number');
+        var $candidate = $(this).closest('.bs-original-word-detail').find('.bs-original-candidate').filter(function() {
+          return $(this).attr('data-strongs-number') === strongsNumber;
+        }).first();
+        if ($candidate.length) {
+          if ($candidate.is('details')) {
+            $candidate.prop('open', true);
+          }
+          $candidate[0].focus({preventScroll: true});
+          var scrollTarget = function() {
+            var nav = document.getElementById('ftco-navbar');
+            var navBottom = nav && window.getComputedStyle(nav).position === 'fixed'
+              ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+            return Math.max(0, $candidate[0].getBoundingClientRect().top + window.pageYOffset - navBottom - 12);
+          };
+          var $scroll = $('html, body');
+          var duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300;
+          $scroll.stop(true).animate({scrollTop: scrollTarget()}, duration);
+          $scroll.promise().done(function() {
+            window.scrollTo(0, scrollTarget());
+          });
+        }
       });
 
       $events.on('mouseenter focusin', '.bs-original-word-btn', function() {

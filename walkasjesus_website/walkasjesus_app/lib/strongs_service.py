@@ -5,6 +5,7 @@ import html
 import json
 import re
 import unicodedata
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -1656,7 +1657,7 @@ def _stepbible_lexicon(language):
             entry = {
                 'strongs_number': display_code,
                 'relation': str(columns[1] if len(columns) > 1 else '').strip(),
-                'lemma': str(columns[3] or '').strip(),
+                'lemma': _clean_hebrew_surface(columns[3]) if language == 'hebrew' else str(columns[3] or '').strip(),
                 'transliteration': str(columns[4] or '').strip(),
                 'grammar': str(columns[5] or '').strip(),
                 'short_gloss': _clean_translation_label(columns[6] or ''),
@@ -2501,7 +2502,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v45:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v46:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2707,11 +2708,11 @@ def _align_reordered_leftovers(english_words, scores, mapping):
 
 
 def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_source='', allow_scoring=True,
-                              reference_system='english', openvertaling_reference=None):
+                              reference_system='english', openvertaling_reference=None, anchor_language=''):
     """Map every word of a translated verse onto the index of the original word it renders.
 
     When the translation has a word-level Strong's tagging the mapping is a direct lookup;
-    English translations without tags fall back to the lexicon-scoring alignment.
+    Other Dutch/English editions can opt into conservative same-verse source anchors.
     """
     text = re.sub(r'\s+', ' ', str(verse_text or '')).strip()
     if not text:
@@ -2720,7 +2721,7 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
     tagged_source = str(tagged_source or '').strip().lower()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
     source_key = ':'.join(str(value) for value in openvertaling_reference) if openvertaling_reference else ''
-    cache_key = f'bible_study:alignment:v10:{reference_system}:{tagged_source}:{source_key}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
+    cache_key = f'bible_study:alignment:v13:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2766,10 +2767,19 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
             if added_openvertaling and not method:
                 method = 'tagged'
 
+    evidence = {}
+    sources = []
+    if anchor_language in {'nl', 'en'}:
+        sources = _translation_alignment_sources(book_name, chapter, verse, words, anchor_language, reference_system)
+        mapping, method, evidence = _source_anchor_alignment(display_words, sources, anchor_language, mapping, method)
+
     word_index_by_part = {}
-    for position, token_index in zip(word_positions, mapping or []):
+    evidence_by_part = {}
+    for word_position, (position, token_index) in enumerate(zip(word_positions, mapping or [])):
         if token_index >= 0 and words[token_index].get('clickable'):
             word_index_by_part[position] = token_index
+            if word_position in evidence:
+                evidence_by_part[position] = evidence[word_position]
 
     tokens = []
     for index, part in enumerate(parts):
@@ -2778,17 +2788,23 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
         tokens.append({
             'text': part,
             'word_index': word_index_by_part.get(index, -1),
+            **evidence_by_part.get(index, {}),
         })
 
+    if method == 'anchored':
+        tagging_source = ' / '.join(sorted({source for item in evidence.values() for source in item['sources']}))
+    elif added_openvertaling:
+        tagging_source = ('OpenVertaling / Statenvertaling'
+                          if tagged_source == 'svv' and had_tagged_links else 'OpenVertaling')
+    elif method == 'tagged':
+        tagging_source = TAGGED_BIBLE_SOURCES.get(tagged_source, {}).get('label') or ' / '.join(label for label, _, _ in sources)
+    else:
+        tagging_source = ''
     payload = {
         'tokens': tokens if word_index_by_part else [],
         'aligned_count': len(word_index_by_part),
         'method': method if word_index_by_part else '',
-        'tagging_source': (
-            'OpenVertaling / Statenvertaling' if added_openvertaling and tagged_source == 'svv' and had_tagged_links
-            else 'OpenVertaling' if added_openvertaling
-            else TAGGED_BIBLE_SOURCES[tagged_source]['label'] if method == 'tagged' else ''
-        ),
+        'tagging_source': tagging_source,
     }
     cache.set(cache_key, payload, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return payload
@@ -2998,8 +3014,414 @@ def _tagged_run_assignments(source, book_name, chapter, verse, words):
     return assignments
 
 
+def _refine_kjv_assignments(assignments, words):
+    """Split tagged groups only where adjacent Hebrew morphology or an exact gloss supports it."""
+    flattened = [
+        (index, token)
+        for index, tokens in assignments for token in tokens
+    ]
+    occupied = {index for index, _ in flattened if index >= 0}
+    conjunctions = {index for index, token in flattened if index >= 0 and token.casefold() == 'and'}
+    proposals = []
+    unlinked_conjunctions = set()
+    offset = 0
+    for index, tokens in assignments:
+        if index < 0 or index >= len(words):
+            offset += len(tokens)
+            continue
+        word = words[index]
+        components = word.get('word_components') or []
+        if not components:
+            offset += len(tokens)
+            continue
+        context = _english_words_from(word.get('context_gloss'))
+        neighbors = [neighbor for neighbor in (index - 1, index + 1) if 0 <= neighbor < len(words)]
+        group = [str(token).casefold() for token in tokens]
+        for neighbor in neighbors:
+            candidate = words[neighbor]
+            candidate_context = _english_words_from(candidate.get('context_gloss'))
+            length = len(candidate_context)
+            if (neighbor in occupied or not candidate.get('clickable') or not length or length >= len(group)
+                    or (length == 1 and candidate_context[0] in _ENGLISH_FUNCTION_WORDS)
+                    or not any(c.get('role') == 'root' for c in candidate.get('word_components') or [])):
+                continue
+            positions = [start for start in range(len(group) - length + 1)
+                         if group[start:start + length] == candidate_context]
+            if len(positions) == 1 and not any(
+                context[start:start + length] == candidate_context for start in range(len(context) - length + 1)
+            ):
+                proposals.append((tuple(range(offset + positions[0], offset + positions[0] + length)), neighbor))
+        for position, token in enumerate(group, offset):
+            if token != 'and' or context[:1] == ['and'] or any(
+                c.get('strongs_number') in {'H9001', 'H9002'} for c in components
+            ):
+                continue
+            unlinked_conjunctions.add(position)
+            matches = [
+                neighbor for neighbor in neighbors
+                if neighbor in occupied and neighbor not in conjunctions
+                and words[neighbor].get('clickable')
+                and _english_words_from(words[neighbor].get('context_gloss'))[:1] == ['and']
+                and any(c.get('strongs_number') in {'H9001', 'H9002'}
+                        for c in words[neighbor].get('word_components') or [])
+            ]
+            if len(matches) == 1:
+                proposals.append(((position,), matches[0]))
+        offset += len(tokens)
+
+    target_counts = Counter(target for _, target in proposals)
+    position_counts = Counter(position for positions, _ in proposals for position in positions)
+    resolved = {
+        position: target
+        for positions, target in proposals
+        if target_counts[target] == 1 and all(position_counts[position] == 1 for position in positions)
+        for position in positions
+    }
+    return [
+        (resolved[position] if position in resolved
+         else -1 if position in unlinked_conjunctions else index, [token])
+        for position, (index, token) in enumerate(flattened)
+    ]
+
+
+def _openvertaling_gloss_reference(book_name, chapter, verse, reference_system):
+    if book_name not in _STEPBIBLE_OT_FILES:
+        return (chapter, verse)
+    if reference_system == 'hebrew':
+        hebrew = (chapter, verse)
+    else:
+        references = english_hebrew_references(book_name, chapter, verse)
+        if len(references) != 1 or _unambiguous_tagged_reference(book_name, *references[0]) != (chapter, verse):
+            return None
+        hebrew = references[0]
+    from walkasjesus_app.views.bible_study_view import _study_verse_references
+
+    bible = LocalOpenVertalingBible('openvertaling')
+    sources, _, warning = _study_verse_references(bible, book_name, *hebrew, 'hebrew')
+    return sources[0] if len(sources) == 1 and not warning else None
+
+
+def _verb_subject(word):
+    for code in str(word.get('grammar') or '').split('/'):
+        match = re.fullmatch(r'H?V[a-zN][a-z]([123])([mfc])([sp])', code)
+        if match:
+            return match.groups()
+    return None
+
+
+_GLOSS_SUBJECTS = {
+    'nl': {
+        ('1', 'c', 's'): 'ik', ('1', 'c', 'p'): 'wij',
+        ('2', 'm', 's'): 'jij', ('2', 'f', 's'): 'jij',
+        ('2', 'm', 'p'): 'jullie', ('2', 'f', 'p'): 'jullie',
+        ('3', 'm', 's'): 'hij', ('3', 'f', 's'): 'zij',
+        ('3', 'm', 'p'): 'zij', ('3', 'f', 'p'): 'zij', ('3', 'c', 'p'): 'zij',
+    },
+    'en': {
+        ('1', 'c', 's'): 'I', ('1', 'c', 'p'): 'we',
+        ('2', 'm', 's'): 'you', ('2', 'f', 's'): 'you',
+        ('2', 'm', 'p'): 'you', ('2', 'f', 'p'): 'you',
+        ('3', 'm', 's'): 'he', ('3', 'f', 's'): 'she',
+        ('3', 'm', 'p'): 'they', ('3', 'f', 'p'): 'they', ('3', 'c', 'p'): 'they',
+    },
+}
+_DUTCH_POSSESSIVES = {
+    'Ps1c': ('mijn',), 'Ps2m': ('jouw', 'uw', 'je'), 'Ps2f': ('jouw', 'uw', 'je'),
+    'Ps3m': ('zijn',), 'Ps3f': ('haar',), 'Pp1c': ('ons', 'onze'),
+    'Pp2m': ('jullie', 'uw'), 'Pp2f': ('jullie', 'uw'), 'Pp3m': ('hun',), 'Pp3f': ('hun',),
+}
+_DUTCH_SUBJECT_ALIASES = {'ik': {'ik'}, 'wij': {'wij', 'we'}, 'jij': {'jij', 'je', 'u'},
+                          'jullie': {'jullie', 'u'}, 'hij': {'hij'}, 'zij': {'zij', 'ze'}}
+_ENGLISH_PREFIX_WORDS = {
+    'H9001': {'and', 'but'}, 'H9002': {'and', 'but'},
+    'H9003': {'in', 'on', 'upon', 'at', 'with', 'by', 'against', 'during', 'into'},
+    'H9004': {'like', 'as', 'according', 'after'}, 'H9005': {'to', 'for', 'toward', 'unto', 'into', 'after'},
+    'H9006': {'from', 'out', 'of', 'than'}, 'H9007': {'who', 'which', 'that'},
+    'H9009': {'the'},
+}
+_ENGLISH_POSSESSIVES = {
+    'Ps1c': {'my', 'mine'}, 'Ps2m': {'thy', 'thine', 'your'}, 'Ps2f': {'thy', 'thine', 'your'},
+    'Ps3m': {'his', 'its', 'thereof'}, 'Ps3f': {'her', 'its', 'thereof'},
+    'Pp1c': {'our'}, 'Pp2m': {'your'}, 'Pp2f': {'your'}, 'Pp3m': {'their'}, 'Pp3f': {'their'},
+}
+
+
+def _english_gloss_roles(word, tokens):
+    components = word.get('word_components') or []
+    if components and not any(component.get('role') == 'root' for component in components):
+        return ['grammatical'] * len(tokens)
+    if not components:
+        return ['unknown'] * len(tokens)
+    grammatical = {'a', 'an', 'the'}
+    if _verb_subject(word):
+        grammatical.update({'i', 'we', 'you', 'thou', 'he', 'she', 'they',
+                            'will', 'shall', 'have', 'has', 'hath', 'had', 'is', 'was', 'were'})
+    lexical = set(_english_words_from(word.get('context_gloss')))
+    root_words = set()
+    for component in components:
+        if component.get('role') == 'root':
+            root_words.update(_english_words_from(component.get('gloss')))
+        elif component.get('role') == 'suffix':
+            grammatical.update(_english_words_from(component.get('gloss')))
+            grammatical.update(_ENGLISH_POSSESSIVES.get(component.get('morphology_code'), set()))
+        elif component.get('role') == 'prefix':
+            grammatical.update(_ENGLISH_PREFIX_WORDS.get(component.get('strongs_number'), set()))
+    lexical.update(root_words)
+    if 'be' in root_words:
+        grammatical.update({'let', 'there', 'it'})
+        grammatical.difference_update({'be', 'am', 'is', 'are', 'was', 'were', 'been'})
+        lexical.update({'be', 'am', 'is', 'are', 'was', 'were', 'been'})
+    lexical_stems = {_english_stem(value) for value in lexical}
+    roles = [
+        'grammatical' if str(token).casefold() in grammatical else
+        'root' if _english_stem(token) in lexical_stems else 'unknown'
+        for token in tokens
+    ]
+    unknown = [index for index, role in enumerate(roles) if role == 'unknown']
+    if 'root' not in roles and len(unknown) == 1:
+        roles[unknown[0]] = 'root'
+    return roles
+
+
+def _dutch_grammatical_gloss_words(components, subject):
+    words = set(_DUTCH_SUBJECT_ALIASES.get(_GLOSS_SUBJECTS['nl'].get(subject), set()))
+    for component in components:
+        if component.get('role') == 'suffix':
+            words.update(_DUTCH_POSSESSIVES.get(component.get('morphology_code'), ()))
+        elif component.get('role') == 'prefix':
+            meanings = _HEBREW_SERVICE_MEANINGS.get(component.get('strongs_number'), {})
+            words.update(value for value in meanings.get('nl', '').split(', ') if value and ' ' not in value)
+    return words
+
+
+def _attach_component_display_glosses(word, language):
+    components = [dict(component) for component in word.get('word_components') or []]
+    parts = word.get('display_gloss_parts') or []
+    if not components or not parts:
+        return
+    for component in components:
+        component['display_gloss_parts'] = []
+    roots = [index for index, component in enumerate(components) if component.get('role') == 'root']
+    subject = _verb_subject(word)
+    pronoun = _GLOSS_SUBJECTS[language].get(subject, '')
+    subject_forms = (_DUTCH_SUBJECT_ALIASES.get(pronoun, set()) if language == 'nl'
+                     else {pronoun.casefold()} if pronoun else set())
+    for part in parts:
+        value = str(part.get('text') or '').casefold()
+        matches = []
+        if part.get('role') == 'root' and len(roots) == 1:
+            matches = roots
+        elif part.get('role') == 'grammatical':
+            for index, component in enumerate(components):
+                role = component.get('role')
+                code = component.get('strongs_number')
+                morphology = component.get('morphology_code')
+                if role == 'prefix':
+                    meanings = _HEBREW_SERVICE_MEANINGS.get(code, {}).get(language, '').split(', ')
+                    if value in meanings or (language == 'en' and value in _ENGLISH_PREFIX_WORDS.get(code, set())):
+                        matches.append(index)
+                        continue
+                if role == 'suffix':
+                    possessives = (_DUTCH_POSSESSIVES.get(morphology, ()) if language == 'nl'
+                                   else _ENGLISH_POSSESSIVES.get(morphology, set()))
+                    if value in possessives or (language == 'en' and value in _english_words_from(component.get('gloss'))):
+                        matches.append(index)
+                        continue
+                if (value in subject_forms and component.get('analysis_origin') == 'inferred'
+                        and component.get('gloss') in {'Verb person prefix', 'Verb conjugation ending'}):
+                    matches.append(index)
+        if len(matches) == 1:
+            components[matches[0]]['display_gloss_parts'].append(part)
+    word['word_components'] = components
+
+
+def _original_display_glosses(payload, book_name, chapter, verse, language, reference_system):
+    """Attach occurrence-specific translation words without modifying the cached original."""
+    words = payload.get('words') or []
+    if not words:
+        return payload
+    phrases = {}
+    source_name = ''
+    adjacent_subjects = {}
+    preceding_subjects = {}
+    adjacent_possessives = {}
+    adjacent_prefixes = {}
+    conflicting_possessives = set()
+    adjacent_alternatives = set()
+    kjv_phrases = {}
+    kjv_realigned = {}
+    occurrences = _original_token_indexes_by_code(words)
+    kjv_reference = _unambiguous_tagged_reference(book_name, chapter, verse) if reference_system == 'hebrew' else (chapter, verse)
+    if kjv_reference:
+        assignments = _tagged_run_assignments('kjv', book_name, *kjv_reference, words)
+        tagged_indexes = [index for index, tokens in assignments for _ in tokens]
+        for tagged_index, (index, parts) in zip(tagged_indexes, _refine_kjv_assignments(assignments, words)):
+            if index >= 0 and parts:
+                kjv_phrases.setdefault(index, []).extend(parts)
+                kjv_realigned.setdefault(index, []).extend([index != tagged_index] * len(parts))
+    if language == 'nl':
+        reference = _openvertaling_gloss_reference(book_name, chapter, verse, reference_system)
+        if reference:
+            data = _openvertaling_alignment_book(book_name).get(str(reference[0]), {}).get(str(reference[1]))
+            if data:
+                text = data['text']
+                split_text = _WORD_SPLIT_RE.split(text)
+                tokens = split_text[1::2]
+                mapping = _openvertaling_mapping(book_name, *reference, text, [t.lower() for t in tokens], words)
+                for position, index in enumerate(mapping or []):
+                    if index >= 0:
+                        phrases.setdefault(index, []).append(tokens[position])
+                        preceding = tokens[position - 1] if (
+                            position and mapping[position - 1] < 0 and not split_text[position * 2].strip()
+                        ) else ''
+                        subject = _verb_subject(words[index])
+                        subject_forms = _DUTCH_SUBJECT_ALIASES.get(_GLOSS_SUBJECTS['nl'].get(subject), set())
+                        if subject == ('3', 'm', 's'):
+                            subject_forms = subject_forms | {'zij', 'ze'}
+                        if preceding and preceding.casefold() in subject_forms:
+                            preceding_subjects[index] = preceding
+                        possessives = {
+                            value for component in words[index].get('word_components') or []
+                            if component.get('role') == 'suffix'
+                            for value in _DUTCH_POSSESSIVES.get(component.get('morphology_code'), ())
+                        }
+                        if preceding.casefold() in possessives:
+                            adjacent_possessives[index] = preceding
+                        elif preceding.casefold() in {value for values in _DUTCH_POSSESSIVES.values() for value in values}:
+                            conflicting_possessives.add(index)
+                        prefix_words = {
+                            value for component in words[index].get('word_components') or []
+                            if component.get('role') == 'prefix'
+                            if component.get('strongs_number') not in {'H9001', 'H9002', 'H9008'}
+                            for value in _HEBREW_SERVICE_MEANINGS.get(component.get('strongs_number'), {}).get('nl', '').split(', ')
+                            if value and ' ' not in value
+                        }
+                        cursor = position - 1
+                        modifiers = []
+                        while cursor >= 0 and mapping[cursor] < 0 and not split_text[cursor * 2 + 2].strip():
+                            value = tokens[cursor]
+                            if value.casefold() in prefix_words:
+                                adjacent_prefixes[index] = [value] + modifiers
+                                break
+                            if value.casefold() not in possessives | {'de', 'het', 'een'} or modifiers:
+                                break
+                            modifiers.insert(0, value)
+                            cursor -= 1
+                        if (position and mapping[position - 1] < 0
+                                and not split_text[position * 2].strip()
+                                and tokens[position - 1].casefold() in {'maar', 'opdat', 'zodat', 'doordat'}):
+                            adjacent_alternatives.add(index)
+                        if (position + 1 < len(tokens) and mapping[position + 1] < 0
+                                and not split_text[position * 2 + 2].strip()):
+                            if tokens[position + 1].casefold() in subject_forms:
+                                adjacent_subjects[index] = tokens[position + 1]
+                source_name = 'OpenVertaling'
+    elif language == 'en':
+        if kjv_reference:
+            phrases = kjv_phrases
+            source_name = "KJV"
+    if not phrases:
+        return payload
+
+    result = dict(payload)
+    result['words'] = [dict(word) for word in words]
+    for index, tokens in phrases.items():
+        word = result['words'][index]
+        components = word.get('word_components') or []
+        is_hebrew = payload.get('language_code') == 'hbo'
+        subject = _verb_subject(word) if is_hebrew else None
+        parts = []
+        person_part = None
+        if is_hebrew:
+            has_conjunction = any(c.get('strongs_number') in {'H9001', 'H9002'} for c in components)
+            pronouns = _GLOSS_SUBJECTS[language]
+            lower_tokens = {str(token).casefold() for token in tokens}
+            subject_forms = (_DUTCH_SUBJECT_ALIASES.get(pronouns.get(subject), set())
+                             if language == 'nl' else {pronouns.get(subject, '').casefold()})
+            has_person_marker = any(
+                c.get('analysis_origin') == 'inferred'
+                and c.get('gloss') in {'Verb person prefix', 'Verb conjugation ending'}
+                for c in components
+            )
+            english_subject = _GLOSS_SUBJECTS['en'].get(subject, '').casefold()
+            kjv_subject = english_subject and english_subject in {
+                str(token).casefold() for token in kjv_phrases.get(index, [])
+            }
+            impersonal = (subject == ('3', 'm', 's')
+                          and any(c.get('role') == 'root' and 'be' in _english_words_from(c.get('gloss'))
+                                  for c in components)
+                          and bool({'it', 'there'}.intersection(
+                              _english_words_from(word.get('context_gloss')) + list(lower_tokens))))
+            conjunction = 'en' if language == 'nl' else 'and'
+            context_starts_with_and = bool(re.match(r'^\s*and\b', str(word.get('context_gloss') or ''), re.I))
+            alternatives = {'maar', 'opdat', 'zodat', 'doordat'} if language == 'nl' else {'but', 'because', 'that', 'so'}
+            if (has_conjunction and context_starts_with_and and index not in adjacent_alternatives
+                    and not lower_tokens.intersection(alternatives | {conjunction})):
+                parts.append({'text': conjunction, 'role': 'grammatical', 'inferred': True})
+            if (subject in pronouns and (not impersonal or index in preceding_subjects)
+                    and (has_person_marker or kjv_subject or index in preceding_subjects)
+                    and index not in adjacent_subjects and not lower_tokens.intersection(subject_forms)):
+                person_part = ({'text': preceding_subjects[index], 'role': 'grammatical', 'adjacent': True}
+                               if index in preceding_subjects else
+                               {'text': pronouns[subject], 'role': 'grammatical', 'inferred': True})
+            if person_part and conjunction not in lower_tokens:
+                parts.append(person_part)
+                person_part = None
+        if language == 'nl' and index in adjacent_prefixes:
+            parts.extend({'text': value, 'role': 'grammatical', 'adjacent': True}
+                         for value in adjacent_prefixes[index]
+                         if value.casefold() != adjacent_possessives.get(index, '').casefold())
+        if language == 'nl' and index in adjacent_possessives:
+            parts.append({'text': adjacent_possessives[index], 'role': 'grammatical', 'adjacent': True})
+        elif language == 'nl' and is_hebrew and index not in conflicting_possessives:
+            english_words = {str(token).casefold() for token in kjv_phrases.get(index, [])}
+            root_codes = [_normalize_strongs_base_code(component.get('strongs_number'))
+                          for component in components if component.get('role') == 'root']
+            unique_root = bool(root_codes) and all(occurrences.get(code) == [index] for code in root_codes)
+            for component in components:
+                choices = _DUTCH_POSSESSIVES.get(component.get('morphology_code'), ())
+                gloss = str(component.get('gloss') or '').casefold()
+                if (unique_root and component.get('role') == 'suffix' and choices and gloss in english_words
+                        and not lower_tokens.intersection(choices)):
+                    parts.append({'text': choices[0], 'role': 'grammatical', 'inferred': True})
+                    break
+        english_roles = _english_gloss_roles(word, tokens) if language == 'en' and is_hebrew else []
+        dutch_grammatical = _dutch_grammatical_gloss_words(components, subject) if language == 'nl' and is_hebrew else set()
+        for token_index, token in enumerate(tokens):
+            role = ('root' if not is_hebrew or any(c.get('role') == 'root' for c in components)
+                    else 'grammatical' if components else 'unknown')
+            if language == 'en' and is_hebrew:
+                role = english_roles[token_index]
+            elif token.casefold() in dutch_grammatical:
+                role = 'grammatical'
+            part = {'text': token, 'role': role}
+            if language == 'en' and kjv_realigned.get(index, [])[token_index]:
+                part['realigned'] = True
+            parts.append(part)
+            if person_part and token.casefold() == conjunction:
+                parts.append(person_part)
+                person_part = None
+        if language == 'nl' and subject and index in adjacent_subjects:
+            pronoun = adjacent_subjects[index]
+            parts.append({'text': pronoun, 'role': 'grammatical', 'adjacent': True})
+            if subject == ('3', 'm', 's') and pronoun.casefold() in {'zij', 'ze'}:
+                word['display_gloss_note'] = 'masculine_singular_female_translation'
+        if language == 'nl' and subject == ('3', 'm', 's') and preceding_subjects.get(index, '').casefold() in {'zij', 'ze'}:
+            word['display_gloss_note'] = 'masculine_singular_female_translation'
+        if language == 'en' and subject == ('3', 'm', 's') and 'she' in lower_tokens:
+            word['display_gloss_note'] = 'masculine_singular_female_translation'
+        word['display_gloss_parts'] = parts
+        word['display_gloss_source'] = source_name
+        if is_hebrew:
+            _attach_component_display_glosses(word, language)
+    result['selected_word'] = next((word for word in result['words'] if word.get('clickable')), None)
+    return result
+
+
 def _tagged_mapping(source, book_name, chapter, verse, display_words, words):
     assignments = _tagged_run_assignments(source, book_name, chapter, verse, words)
+    if source == 'kjv':
+        assignments = _refine_kjv_assignments(assignments, words)
     return _tagged_mapping_from_assignments(assignments, display_words)
 
 
@@ -3020,6 +3442,101 @@ def _tagged_mapping_from_assignments(assignments, display_words):
     return mapping
 
 
+_DUTCH_ALIGNMENT_FUNCTION_WORDS = set(
+    'de het een en of maar want dat dit die deze er daar hier dan als toen '
+    'in op aan bij met naar van voor uit tot door om te ten ter den der des '
+    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie hij hem zijn zij ze haar hun hen '
+    'is ben bent zijn was waren wordt worden werd werden heb hebt heeft hebben had hadden '
+    'zal zult zullen zou zouden kan kunnen kon konden niet geen ook al nog wel eens'.split()
+)
+
+
+def _translation_alignment_sources(book, chapter, verse, words, language, reference_system='english'):
+    """Return local, occurrence-resolved anchors in the translation's own language."""
+    sources = []
+    tagged_reference = _unambiguous_tagged_reference(book, chapter, verse) if reference_system == 'hebrew' else (chapter, verse)
+    if tagged_reference:
+        source = 'svv' if language == 'nl' else 'kjv'
+        assignments = _tagged_run_assignments(source, book, *tagged_reference, words)
+        if source == 'kjv':
+            assignments = _refine_kjv_assignments(assignments, words)
+        source_words = [str(token) for _, tokens in assignments for token in tokens]
+        source_mapping = [index for index, tokens in assignments for _ in tokens]
+        if source_words:
+            sources.append((TAGGED_BIBLE_SOURCES[source]['label'], source_words, source_mapping))
+    if language == 'nl':
+        reference = _openvertaling_gloss_reference(book, chapter, verse, reference_system)
+        if reference:
+            data = _openvertaling_alignment_book(book).get(str(reference[0]), {}).get(str(reference[1]))
+            if data:
+                text = re.sub(r'\s+', ' ', data['text']).strip()
+                source_words = _WORD_SPLIT_RE.findall(text)
+                mapping = _openvertaling_mapping(book, *reference, text, [word.casefold() for word in source_words], words)
+                if mapping is not None:
+                    sources.append(('OpenVertaling', source_words, mapping))
+    return sources
+
+
+def _source_anchor_alignment(display_words, sources, language, mapping=None, method=''):
+    """Project only unambiguous exact words or same-token phrases, without an overall coverage cutoff."""
+    if not sources:
+        return mapping, method, {}
+    target_keys = [_loose_word_key(word) for word in display_words]
+    target_counts = Counter(target_keys)
+    function_words = _DUTCH_ALIGNMENT_FUNCTION_WORDS if language == 'nl' else _ENGLISH_FUNCTION_WORDS
+    proposals = {}
+    exact_sources = []
+
+    def propose(position, index, label):
+        proposals.setdefault(position, {}).setdefault(index, set()).add(label)
+
+    for label, source_words, source_mapping in sources:
+        keys = [_loose_word_key(word) for word in source_words]
+        if (keys == target_keys or (label == 'OpenVertaling'
+                and ['yhwh' if key == 'jahweh' else key for key in keys] == target_keys)):
+            exact_sources.append(source_mapping)
+        occurrences = {}
+        for key, index in zip(keys, source_mapping):
+            occurrences.setdefault(key, set()).add(index)
+        for position, key in enumerate(target_keys):
+            targets = occurrences.get(key, set())
+            if len(key) >= 3 and key not in function_words and target_counts[key] == 1 and len(targets) == 1:
+                index = next(iter(targets))
+                if index >= 0:
+                    propose(position, index, label)
+
+        # A pronoun/article may travel with its content word, never on its own.
+        for start, index in enumerate(source_mapping):
+            if index < 0:
+                continue
+            for end in range(start + 2, min(start + 6, len(keys)) + 1):
+                if source_mapping[end - 1] != index:
+                    break
+                phrase = keys[start:end]
+                if not any(len(key) >= 3 and key not in function_words for key in phrase):
+                    continue
+                positions = [pos for pos in range(len(target_keys) - len(phrase) + 1)
+                             if target_keys[pos:pos + len(phrase)] == phrase]
+                source_positions = [pos for pos in range(len(keys) - len(phrase) + 1)
+                                    if keys[pos:pos + len(phrase)] == phrase]
+                if len(positions) == len(source_positions) == 1:
+                    for position in range(positions[0], positions[0] + len(phrase)):
+                        propose(position, index, label)
+
+    direct = bool(exact_sources)
+    result = (list(mapping if mapping is not None and method == 'tagged' else exact_sources[0])
+              if direct else [-1] * len(target_keys))
+    evidence = {}
+    for position, targets in proposals.items():
+        if len(targets) != 1 or result[position] >= 0:
+            continue
+        index, labels = next(iter(targets.items()))
+        result[position] = index
+        evidence[position] = {'inferred': True, 'confidence': 'high' if len(labels) > 1 else 'medium',
+                              'sources': sorted(labels)}
+    return result, 'tagged' if direct else 'anchored', evidence
+
+
 @lru_cache(maxsize=4)
 def _tagged_usage_index(source):
     """Concordance of how the tagged edition renders each Strong's number, most frequent first."""
@@ -3032,6 +3549,23 @@ def _tagged_usage_index(source):
     except (OSError, ValueError, TypeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def _local_usage_entries(usage_index, code):
+    return [
+        {
+            'label': str(entry[0]),
+            'count': int(entry[1]),
+            'references': list(entry[2]) if len(entry) > 2 and isinstance(entry[2], list) else [],
+        }
+        for entry in (usage_index.get(_normalize_strongs_base_code(code)) or [])[:12]
+        if isinstance(entry, (list, tuple)) and len(entry) >= 2
+    ]
+
+
+def _local_source_name(language_code):
+    source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code or '').strip().lower()[:2])
+    return TAGGED_BIBLE_SOURCES[source]['label'] if source else ''
 
 
 def strongs_word_summary(code, language_code='en'):
@@ -3064,12 +3598,9 @@ def strongs_word_detail(code, language_code='en'):
     entry_code = summary['source_strongs_number']
     candidate = _candidate_payload(entry_code, language, {})
     candidate['strongs_number'] = code
-    source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code)[:2])
+    source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code or '').strip().lower()[:2])
     if source:
-        candidate['local_usage'] = [
-            {'label': item[0], 'count': item[1], 'references': item[2] if len(item) > 2 else []}
-            for item in _tagged_usage_index(source).get(summary['strongs_number'], [])[:12]
-        ]
+        candidate['local_usage'] = _local_usage_entries(_tagged_usage_index(source), summary['strongs_number'])
     letters = _hebrew_letter_data(summary['lemma']) if language == 'hebrew' else []
     components = []
     if language == 'hebrew':
@@ -3085,6 +3616,7 @@ def strongs_word_detail(code, language_code='en'):
         'detail_kind': 'lemma',
         'language_code': 'hbo' if language == 'hebrew' else 'grc',
         'language_label': summary['language'],
+        'local_source_name': _local_source_name(language_code),
         'words': [{
             'text': summary['lemma'], 'clickable': True, 'has_candidates': True,
             'candidates': [candidate], 'word_components': components,
@@ -3109,7 +3641,7 @@ def strongs_occurrence_word_detail(code, book, chapter, verse, word_index, langu
     }:
         raise ValueError('Original word occurrence does not match the Strong\'s number.')
     word = _token_payload_from_step_row(row, language)
-    if str(language_code).lower()[:2] in GLOSS_SOURCE_BY_LANGUAGE:
+    if str(language_code or '').strip().lower()[:2] in {*GLOSS_SOURCE_BY_LANGUAGE, 'en'}:
         localized = localized_original_text_payload(book, chapter, verse, language_code)
         localized_words = localized.get('words') or []
         if word_index >= len(localized_words) or localized_words[word_index]['text'] != word['text']:
@@ -3121,8 +3653,7 @@ def strongs_occurrence_word_detail(code, book, chapter, verse, word_index, langu
         'language_code': 'hbo' if language == 'hebrew' else 'grc',
         'language_label': summary['language'],
         'words': [word],
-        'local_source_name': TAGGED_BIBLE_SOURCES[GLOSS_SOURCE_BY_LANGUAGE[str(language_code).lower()[:2]]]['label']
-        if str(language_code).lower()[:2] in GLOSS_SOURCE_BY_LANGUAGE else '',
+        'local_source_name': _local_source_name(language_code),
     }
 
 
@@ -3197,6 +3728,7 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
     query_stems = {_english_stem(word) for word in query_terms} if tagged_source == 'kjv' or allow_scoring else set()
     found = {}
     unaligned = 0
+    anchor_language = 'nl' if tagged_source == 'svv' else 'en' if tagged_source == 'kjv' or allow_scoring else ''
     for result in results:
         book, chapter, verse = result['book'], result['chapter'], result['verse']
         language = original_language_code(book)
@@ -3204,6 +3736,7 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
         words = []
         positions = []
         assignments = []
+        anchor_sources = {}
         for part_chapter, part_verse in result.get('verse_positions', [(chapter, verse)]):
             lines = _search_stepbible_book_rows(book).get(f'{_stepbible_book_code(book)}.{part_chapter}:{part_verse}', [])
             part_rows = [_parse_stepbible_row(line, language) for line in lines]
@@ -3218,14 +3751,23 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
                     'candidates': candidates, 'clickable': bool(candidates),
                     'context_gloss': row.get('context_translation', ''),
                     'translation_label': row.get('translation_label', ''),
+                    'word_components': row.get('word_components') or [],
                 })
                 positions.append((part_chapter, part_verse, word_index))
             if tagged_source:
+                part_assignments = _tagged_run_assignments(tagged_source, book, part_chapter, part_verse, part_words)
+                if tagged_source == 'kjv':
+                    part_assignments = _refine_kjv_assignments(part_assignments, part_words)
                 assignments.extend(
                     (index + len(words) if index >= 0 else -1, segment_words)
-                    for index, segment_words in _tagged_run_assignments(
-                        tagged_source, book, part_chapter, part_verse, part_words)
+                    for index, segment_words in part_assignments
                 )
+            if anchor_language:
+                for label, source_words, source_mapping in _translation_alignment_sources(
+                        book, part_chapter, part_verse, part_words, anchor_language):
+                    combined_words, combined_mapping = anchor_sources.setdefault(label, ([], []))
+                    combined_words.extend(source_words)
+                    combined_mapping.extend(index + len(words) if index >= 0 else -1 for index in source_mapping)
             rows.extend(part_rows)
             words.extend(part_words)
         displayed = _WORD_SPLIT_RE.findall(_strip_html(result.get('text', '')))
@@ -3235,6 +3777,11 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
             mapping = _align_english_words([word.casefold() for word in displayed],
                                           [_alignment_spec_for_word(word) for word in words])
             method = 'lexicon'
+        if anchor_sources:
+            mapping, method, _ = _source_anchor_alignment(
+                displayed, [(label, tokens, indexes) for label, (tokens, indexes) in anchor_sources.items()],
+                anchor_language, mapping, method,
+            )
         if mapping is None:
             unaligned += 1
             continue
@@ -3265,9 +3812,12 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
     """Original-language payload enriched with glosses from a tagged edition in the UI language."""
     source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code or '').strip().lower()[:2])
     if not source:
-        return original_text_payload(book_name, chapter, verse, reference_system)
+        payload = original_text_payload(book_name, chapter, verse, reference_system)
+        if str(language_code or '').strip().lower()[:2] == 'en':
+            return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
+        return payload
 
-    cache_key = f'bible_study:original-local:v35:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v42:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -3281,7 +3831,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
         if reference_system == 'hebrew' else (chapter, verse)
     )
     if not tagged_reference:
-        return payload
+        return _original_display_glosses(payload, book_name, chapter, verse, 'nl', reference_system)
     tagged_chapter, tagged_verse = tagged_reference
     tagged_segments = _tagged_segments(source, book_name, tagged_chapter, tagged_verse)
     assignments = _tagged_run_assignments(source, book_name, tagged_chapter, tagged_verse, words)
@@ -3314,15 +3864,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
         word['local_gloss'] = ' '.join(_dedupe_preserve_order(phrases_by_token.get(index) or []))
         for candidate in word.get('candidates') or []:
             code = _normalize_strongs_base_code(candidate.get('strongs_number'))
-            candidate['local_usage'] = [
-                {
-                    'label': str(entry[0]),
-                    'count': int(entry[1]),
-                    'references': list(entry[2]) if len(entry) > 2 and isinstance(entry[2], list) else [],
-                }
-                for entry in (usage_index.get(code) or [])[:12]
-                if isinstance(entry, (list, tuple)) and len(entry) >= 2
-            ]
+            candidate['local_usage'] = _local_usage_entries(usage_index, code)
         # Words the tagged edition left untagged still get its most common rendering.
         if not word['local_gloss']:
             primary_usage = ((word.get('candidates') or [{}])[0] or {}).get('local_usage') or []
@@ -3380,7 +3922,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             pass
 
     enriched['local_language'] = str(language_code or '')[:2]
-    enriched['local_source_name'] = TAGGED_BIBLE_SOURCES[source]['label']
+    enriched['local_source_name'] = _local_source_name(language_code)
     if str(language_code or '').strip().lower()[:2] == 'nl':
         for word in enriched.get('words') or []:
             for letter in word.get('hebrew_letters') or []:
@@ -3395,5 +3937,6 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
                         letter.get('traditional_image'), letter.get('traditional_image', '')
                     )
     enriched['selected_word'] = next((word for word in enriched['words'] if word['clickable']), None)
+    enriched = _original_display_glosses(enriched, book_name, chapter, verse, 'nl', reference_system)
     cache.set(cache_key, enriched, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return enriched

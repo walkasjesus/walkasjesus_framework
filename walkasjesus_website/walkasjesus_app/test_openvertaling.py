@@ -286,6 +286,7 @@ class OpenVertalingTest(SimpleTestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(align.call_args.kwargs['openvertaling_reference'],
                                  (1, 12) if bible_id == 'openvertaling' else None)
+                self.assertEqual(align.call_args.kwargs['anchor_language'], 'nl')
 
     def test_headings_and_cross_references_use_local_metadata(self):
         for bible_id, title in [('openvertaling', 'De schepping van hemel en aarde'),

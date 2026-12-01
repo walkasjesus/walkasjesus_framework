@@ -132,11 +132,17 @@ class ReverseWordStudyTestCase(SimpleTestCase):
         ], 'God', 'kjv')
         self.assertEqual({item['strongs_number'] for item in payload['candidates']}, {'H430', 'G2316'})
 
-    def test_untagged_english_alignment_is_labeled_as_an_estimate(self):
+    def test_english_text_matching_kjv_uses_its_direct_tags(self):
         payload = self.study('Genesis', 1, 1,
                              'In the beginning God created the heaven and the earth.', 'God', '', True)
         self.assertEqual(payload['candidates'][0]['strongs_number'], 'H430')
-        self.assertEqual(payload['candidates'][0]['alignment_method'], 'lexicon')
+        self.assertEqual(payload['candidates'][0]['alignment_method'], 'tagged')
+
+    def test_other_english_alignment_is_labeled_as_source_derived(self):
+        payload = self.study('Genesis', 1, 1,
+                             'God created heaven and earth at the beginning.', 'God', '', True)
+        self.assertEqual(payload['candidates'][0]['strongs_number'], 'H430')
+        self.assertEqual(payload['candidates'][0]['alignment_method'], 'anchored')
 
     def test_dutch_tagged_word_mapping(self):
         payload = self.study('Genesis', 1, 1,

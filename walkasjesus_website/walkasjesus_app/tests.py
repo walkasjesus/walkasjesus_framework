@@ -722,6 +722,97 @@ class EnglishWordAlignmentTestCase(TestCase):
         self.assertEqual(payload['aligned_count'], 0)
         self.assertEqual(payload['tokens'], [])
 
+    def test_source_anchors_follow_moved_content_and_supported_phrases(self):
+        from walkasjesus_app.lib.strongs_service import _source_anchor_alignment
+
+        mapping, method, evidence = _source_anchor_alignment(
+            ['Ruben', 'kreeg', 'zijn', 'naam'],
+            [('SV', ['zij', 'noemde', 'zijn', 'naam', 'Ruben'], [0, 0, 1, 1, 2]),
+             ('OV', ['zij', 'gaf', 'hem', 'de', 'naam', 'Ruben'], [0, 0, 1, 1, 1, 2])],
+            'nl',
+        )
+        self.assertEqual(mapping, [2, -1, 1, 1])
+        self.assertEqual(method, 'anchored')
+        self.assertEqual(evidence[0], {'inferred': True, 'confidence': 'high', 'sources': ['OV', 'SV']})
+        self.assertEqual(evidence[2]['confidence'], 'medium')
+        self.assertEqual(evidence[3]['confidence'], 'high')
+
+    def test_source_anchors_reject_conflicts_repetition_and_similar_spelling(self):
+        from walkasjesus_app.lib.strongs_service import _source_anchor_alignment
+
+        for target, sources in [
+            (['nieuw', 'licht'], [('SV', ['licht'], [0]), ('OV', ['licht'], [1])]),
+            (['licht', 'licht'], [('SV', ['licht'], [0])]),
+            (['verlicht', 'hij'], [('SV', ['licht', 'hij'], [0, 1])]),
+            (['zijn', 'naam'], [('SV', ['zijn', 'naam', 'zijn', 'naam'], [0, 0, 1, 1])]),
+        ]:
+            with self.subTest(target=target):
+                mapping, _, evidence = _source_anchor_alignment(target, sources, 'nl')
+                self.assertEqual(mapping, [-1] * len(target))
+                self.assertEqual(evidence, {})
+
+    def test_source_anchors_preserve_existing_exact_source_links(self):
+        from walkasjesus_app.lib.strongs_service import _source_anchor_alignment
+
+        mapping, method, evidence = _source_anchor_alignment(
+            ['zijn', 'naam'], [('SV', ['zijn', 'naam'], [0, 0]), ('OV', ['naam'], [1])],
+            'nl', [0, 0], 'tagged',
+        )
+        self.assertEqual(mapping, [0, 0])
+        self.assertEqual(method, 'tagged')
+        self.assertEqual(evidence, {})
+
+    def test_other_dutch_translation_uses_openvertaling_even_with_low_overlap(self):
+        text = 'Lea werd zwanger; daarna koos ze Ruben als naam.'
+        payload = english_alignment_payload(
+            'Genesis', 29, 32, text, tagged_source='svv', allow_scoring=False, anchor_language='nl',
+        )
+        self.assertEqual(payload['method'], 'anchored')
+        self.assertGreaterEqual(payload['aligned_count'], 3)
+        self.assertEqual(''.join(token['text'] for token in payload['tokens']), text)
+        original = original_text_payload('Genesis', 29, 32)['words']
+        for term, code in [('Lea', 'H3812'), ('zwanger', 'H2029'), ('naam', 'H8034')]:
+            token = next(token for token in payload['tokens'] if token['text'] == term)
+            self.assertGreaterEqual(token['word_index'], 0)
+            self.assertIn(code, [item['strongs_number'] for item in original[token['word_index']]['candidates']])
+            self.assertTrue(token['inferred'])
+        self.assertEqual(self._word_index_for(payload['tokens'], 'koos'), -1)
+        reverse = search_result_word_study(
+            [{'book': 'Genesis', 'chapter': 29, 'verse': 32, 'reference': 'Gen.29:32', 'text': text}],
+            'zwanger', tagged_source='svv',
+        )
+        self.assertEqual([item['strongs_number'] for item in reverse['candidates']], ['H2029'])
+
+    def test_other_english_translation_uses_kjv_anchors_without_lexicon_guesses(self):
+        text = 'Leah conceived; Reuben was the chosen name.'
+        payload = english_alignment_payload('Genesis', 29, 32, text, anchor_language='en')
+        self.assertEqual(payload['method'], 'anchored')
+        original = original_text_payload('Genesis', 29, 32)['words']
+        for term, code in [('Leah', 'H3812'), ('conceived', 'H2029'), ('Reuben', 'H7205'), ('name', 'H8034')]:
+            token = next(token for token in payload['tokens'] if token['text'] == term)
+            self.assertGreaterEqual(token['word_index'], 0)
+            self.assertIn(code, [item['strongs_number'] for item in original[token['word_index']]['candidates']])
+            self.assertTrue(token['inferred'])
+            self.assertEqual(token['confidence'], 'medium')
+        self.assertEqual(self._word_index_for(payload['tokens'], 'chosen'), -1)
+
+    def test_exact_source_anchors_keep_direct_links_including_divine_name_variant(self):
+        from walkasjesus_app.lib.strongs_service import _source_anchor_alignment
+
+        mapping, method, evidence = _source_anchor_alignment(
+            ['YHWH', 'zag'], [('OpenVertaling', ['JAHWEH', 'zag'], [2, 1])],
+            'nl', [0, -1], 'lexicon',
+        )
+        self.assertEqual(mapping, [2, 1])
+        self.assertEqual(method, 'tagged')
+        self.assertEqual(evidence, {})
+        payload = english_alignment_payload(
+            'Genesis', 1, 1, 'In the beginning God created the heaven and the earth.', anchor_language='en',
+        )
+        self.assertEqual(payload['method'], 'tagged')
+        self.assertIn('KJV', payload['tagging_source'])
+        self.assertEqual(self._word_index_for(payload['tokens'], 'created'), 1)
+
 
 @override_settings(CACHES={
     'default': {

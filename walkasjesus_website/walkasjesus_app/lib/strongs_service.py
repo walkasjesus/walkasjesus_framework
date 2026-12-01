@@ -2708,11 +2708,11 @@ def _align_reordered_leftovers(english_words, scores, mapping):
 
 
 def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_source='', allow_scoring=True,
-                              reference_system='english', openvertaling_reference=None):
+                              reference_system='english', openvertaling_reference=None, anchor_language=''):
     """Map every word of a translated verse onto the index of the original word it renders.
 
     When the translation has a word-level Strong's tagging the mapping is a direct lookup;
-    English translations without tags fall back to the lexicon-scoring alignment.
+    Other Dutch/English editions can opt into conservative same-verse source anchors.
     """
     text = re.sub(r'\s+', ' ', str(verse_text or '')).strip()
     if not text:
@@ -2721,7 +2721,7 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
     tagged_source = str(tagged_source or '').strip().lower()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
     source_key = ':'.join(str(value) for value in openvertaling_reference) if openvertaling_reference else ''
-    cache_key = f'bible_study:alignment:v11:{reference_system}:{tagged_source}:{source_key}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
+    cache_key = f'bible_study:alignment:v13:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2767,10 +2767,19 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
             if added_openvertaling and not method:
                 method = 'tagged'
 
+    evidence = {}
+    sources = []
+    if anchor_language in {'nl', 'en'}:
+        sources = _translation_alignment_sources(book_name, chapter, verse, words, anchor_language, reference_system)
+        mapping, method, evidence = _source_anchor_alignment(display_words, sources, anchor_language, mapping, method)
+
     word_index_by_part = {}
-    for position, token_index in zip(word_positions, mapping or []):
+    evidence_by_part = {}
+    for word_position, (position, token_index) in enumerate(zip(word_positions, mapping or [])):
         if token_index >= 0 and words[token_index].get('clickable'):
             word_index_by_part[position] = token_index
+            if word_position in evidence:
+                evidence_by_part[position] = evidence[word_position]
 
     tokens = []
     for index, part in enumerate(parts):
@@ -2779,17 +2788,23 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
         tokens.append({
             'text': part,
             'word_index': word_index_by_part.get(index, -1),
+            **evidence_by_part.get(index, {}),
         })
 
+    if method == 'anchored':
+        tagging_source = ' / '.join(sorted({source for item in evidence.values() for source in item['sources']}))
+    elif added_openvertaling:
+        tagging_source = ('OpenVertaling / Statenvertaling'
+                          if tagged_source == 'svv' and had_tagged_links else 'OpenVertaling')
+    elif method == 'tagged':
+        tagging_source = TAGGED_BIBLE_SOURCES.get(tagged_source, {}).get('label') or ' / '.join(label for label, _, _ in sources)
+    else:
+        tagging_source = ''
     payload = {
         'tokens': tokens if word_index_by_part else [],
         'aligned_count': len(word_index_by_part),
         'method': method if word_index_by_part else '',
-        'tagging_source': (
-            'OpenVertaling / Statenvertaling' if added_openvertaling and tagged_source == 'svv' and had_tagged_links
-            else 'OpenVertaling' if added_openvertaling
-            else TAGGED_BIBLE_SOURCES[tagged_source]['label'] if method == 'tagged' else ''
-        ),
+        'tagging_source': tagging_source,
     }
     cache.set(cache_key, payload, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return payload
@@ -3427,6 +3442,101 @@ def _tagged_mapping_from_assignments(assignments, display_words):
     return mapping
 
 
+_DUTCH_ALIGNMENT_FUNCTION_WORDS = set(
+    'de het een en of maar want dat dit die deze er daar hier dan als toen '
+    'in op aan bij met naar van voor uit tot door om te ten ter den der des '
+    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie hij hem zijn zij ze haar hun hen '
+    'is ben bent zijn was waren wordt worden werd werden heb hebt heeft hebben had hadden '
+    'zal zult zullen zou zouden kan kunnen kon konden niet geen ook al nog wel eens'.split()
+)
+
+
+def _translation_alignment_sources(book, chapter, verse, words, language, reference_system='english'):
+    """Return local, occurrence-resolved anchors in the translation's own language."""
+    sources = []
+    tagged_reference = _unambiguous_tagged_reference(book, chapter, verse) if reference_system == 'hebrew' else (chapter, verse)
+    if tagged_reference:
+        source = 'svv' if language == 'nl' else 'kjv'
+        assignments = _tagged_run_assignments(source, book, *tagged_reference, words)
+        if source == 'kjv':
+            assignments = _refine_kjv_assignments(assignments, words)
+        source_words = [str(token) for _, tokens in assignments for token in tokens]
+        source_mapping = [index for index, tokens in assignments for _ in tokens]
+        if source_words:
+            sources.append((TAGGED_BIBLE_SOURCES[source]['label'], source_words, source_mapping))
+    if language == 'nl':
+        reference = _openvertaling_gloss_reference(book, chapter, verse, reference_system)
+        if reference:
+            data = _openvertaling_alignment_book(book).get(str(reference[0]), {}).get(str(reference[1]))
+            if data:
+                text = re.sub(r'\s+', ' ', data['text']).strip()
+                source_words = _WORD_SPLIT_RE.findall(text)
+                mapping = _openvertaling_mapping(book, *reference, text, [word.casefold() for word in source_words], words)
+                if mapping is not None:
+                    sources.append(('OpenVertaling', source_words, mapping))
+    return sources
+
+
+def _source_anchor_alignment(display_words, sources, language, mapping=None, method=''):
+    """Project only unambiguous exact words or same-token phrases, without an overall coverage cutoff."""
+    if not sources:
+        return mapping, method, {}
+    target_keys = [_loose_word_key(word) for word in display_words]
+    target_counts = Counter(target_keys)
+    function_words = _DUTCH_ALIGNMENT_FUNCTION_WORDS if language == 'nl' else _ENGLISH_FUNCTION_WORDS
+    proposals = {}
+    exact_sources = []
+
+    def propose(position, index, label):
+        proposals.setdefault(position, {}).setdefault(index, set()).add(label)
+
+    for label, source_words, source_mapping in sources:
+        keys = [_loose_word_key(word) for word in source_words]
+        if (keys == target_keys or (label == 'OpenVertaling'
+                and ['yhwh' if key == 'jahweh' else key for key in keys] == target_keys)):
+            exact_sources.append(source_mapping)
+        occurrences = {}
+        for key, index in zip(keys, source_mapping):
+            occurrences.setdefault(key, set()).add(index)
+        for position, key in enumerate(target_keys):
+            targets = occurrences.get(key, set())
+            if len(key) >= 3 and key not in function_words and target_counts[key] == 1 and len(targets) == 1:
+                index = next(iter(targets))
+                if index >= 0:
+                    propose(position, index, label)
+
+        # A pronoun/article may travel with its content word, never on its own.
+        for start, index in enumerate(source_mapping):
+            if index < 0:
+                continue
+            for end in range(start + 2, min(start + 6, len(keys)) + 1):
+                if source_mapping[end - 1] != index:
+                    break
+                phrase = keys[start:end]
+                if not any(len(key) >= 3 and key not in function_words for key in phrase):
+                    continue
+                positions = [pos for pos in range(len(target_keys) - len(phrase) + 1)
+                             if target_keys[pos:pos + len(phrase)] == phrase]
+                source_positions = [pos for pos in range(len(keys) - len(phrase) + 1)
+                                    if keys[pos:pos + len(phrase)] == phrase]
+                if len(positions) == len(source_positions) == 1:
+                    for position in range(positions[0], positions[0] + len(phrase)):
+                        propose(position, index, label)
+
+    direct = bool(exact_sources)
+    result = (list(mapping if mapping is not None and method == 'tagged' else exact_sources[0])
+              if direct else [-1] * len(target_keys))
+    evidence = {}
+    for position, targets in proposals.items():
+        if len(targets) != 1 or result[position] >= 0:
+            continue
+        index, labels = next(iter(targets.items()))
+        result[position] = index
+        evidence[position] = {'inferred': True, 'confidence': 'high' if len(labels) > 1 else 'medium',
+                              'sources': sorted(labels)}
+    return result, 'tagged' if direct else 'anchored', evidence
+
+
 @lru_cache(maxsize=4)
 def _tagged_usage_index(source):
     """Concordance of how the tagged edition renders each Strong's number, most frequent first."""
@@ -3618,6 +3728,7 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
     query_stems = {_english_stem(word) for word in query_terms} if tagged_source == 'kjv' or allow_scoring else set()
     found = {}
     unaligned = 0
+    anchor_language = 'nl' if tagged_source == 'svv' else 'en' if tagged_source == 'kjv' or allow_scoring else ''
     for result in results:
         book, chapter, verse = result['book'], result['chapter'], result['verse']
         language = original_language_code(book)
@@ -3625,6 +3736,7 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
         words = []
         positions = []
         assignments = []
+        anchor_sources = {}
         for part_chapter, part_verse in result.get('verse_positions', [(chapter, verse)]):
             lines = _search_stepbible_book_rows(book).get(f'{_stepbible_book_code(book)}.{part_chapter}:{part_verse}', [])
             part_rows = [_parse_stepbible_row(line, language) for line in lines]
@@ -3650,6 +3762,12 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
                     (index + len(words) if index >= 0 else -1, segment_words)
                     for index, segment_words in part_assignments
                 )
+            if anchor_language:
+                for label, source_words, source_mapping in _translation_alignment_sources(
+                        book, part_chapter, part_verse, part_words, anchor_language):
+                    combined_words, combined_mapping = anchor_sources.setdefault(label, ([], []))
+                    combined_words.extend(source_words)
+                    combined_mapping.extend(index + len(words) if index >= 0 else -1 for index in source_mapping)
             rows.extend(part_rows)
             words.extend(part_words)
         displayed = _WORD_SPLIT_RE.findall(_strip_html(result.get('text', '')))
@@ -3659,6 +3777,11 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
             mapping = _align_english_words([word.casefold() for word in displayed],
                                           [_alignment_spec_for_word(word) for word in words])
             method = 'lexicon'
+        if anchor_sources:
+            mapping, method, _ = _source_anchor_alignment(
+                displayed, [(label, tokens, indexes) for label, (tokens, indexes) in anchor_sources.items()],
+                anchor_language, mapping, method,
+            )
         if mapping is None:
             unaligned += 1
             continue

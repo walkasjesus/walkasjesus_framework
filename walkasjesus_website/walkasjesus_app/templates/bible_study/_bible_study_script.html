@@ -898,6 +898,11 @@
         ? '{% trans "Dictionary matches can include meanings not translated by your search term. The first match starts selected; select other words to include their occurrence verses." as bs_dictionary_selection_note %}{{ bs_dictionary_selection_note|escapejs }}'
         : '{% trans "Select words to view their local dictionary details. Use Search selected words in Bible to fetch their occurrence verses." as bs_local_dictionary_note %}{{ bs_local_dictionary_note|escapejs }}';
     }
+    if (candidates.some(function(candidate) { return candidate.alignment_method === 'anchored'; })) {
+      note += String($('.bible-study-shell').data('commentary-language') || '').slice(0, 2) === 'nl'
+        ? ' Afgeleide woordkoppelingen zijn schattingen op basis van andere vertalingen, geen bevestigde bronkoppelingen.'
+        : ' Source-derived word links are estimates based on other translations, not confirmed source tags.';
+    }
     if (bsWordSelection === null) {
       bsWordSelection = {};
       if (candidates.length) { bsWordSelection[candidates[0].strongs_number] = true; }
@@ -1754,7 +1759,7 @@
 
   // ---- Translated text <-> original language word alignment ----
 
-  // Languages the server can align: English (tagged KJV or lexicon scoring) and Dutch (tagged SV).
+  // Dutch and English editions use local tagged sources and conservative same-language anchors.
   function bibleStudySupportsAlignment(displayName) {
     return /^\s*(en|nl)\s*-/i.test(String(displayName || ''));
   }
@@ -1778,9 +1783,17 @@
         parts.push(text);
         return;
       }
-      parts.push('<span class="bs-aligned-word" data-verse="' + escapeHtml(String(verseNumber)) +
+      var hint = '{% trans "Show the original word and its Strong&#39;s details" as bsi18n_aligned_hint %}{{ bsi18n_aligned_hint|escapejs }}';
+      if (token.inferred) {
+        var isDutch = String($('.bible-study-shell').data('commentary-language') || '').slice(0, 2) === 'nl';
+        hint += isDutch
+          ? ' · Afgeleide koppeling (' + (token.confidence === 'high' ? 'overeenstemming tussen bronnen' : 'één bron') + '): '
+          : ' · Inferred link (' + (token.confidence === 'high' ? 'sources agree' : 'one source') + '): ';
+        hint += (token.sources || []).join(' / ');
+      }
+      parts.push('<span class="bs-aligned-word' + (token.inferred ? ' bs-aligned-word-inferred' : '') + '" data-verse="' + escapeHtml(String(verseNumber)) +
         '" data-word-index="' + escapeHtml(String(wordIndex)) +
-        '" tabindex="0" role="button" title="{% trans "Show the original word and its Strong&#39;s details" as bsi18n_aligned_hint %}{{ bsi18n_aligned_hint|escapejs }}">' + text + '</span>');
+        '" tabindex="0" role="button" title="' + escapeHtml(hint) + '">' + text + '</span>');
     });
     return parts.join('');
   }

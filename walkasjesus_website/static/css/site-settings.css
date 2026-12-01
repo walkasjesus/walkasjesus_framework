@@ -352,9 +352,12 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
 
 #changeLanguageModal .site-settings-button:hover,
 #changeLanguageModal .site-settings-button:focus-visible {
-    background: #eee0b9;
-    border-color: #ad8930;
+    background: #e5d19c;
     color: #332d21;
+}
+
+#changeLanguageModal .site-settings-button:focus-visible {
+    border-color: #ad8930;
     outline: 2px solid #ad8930;
     outline-offset: 2px;
 }

@@ -48,6 +48,7 @@
   {% endcache %}
   {% include "bible_study/_bible_study_styles.html" %}
   <link href="{% static 'css/site-settings.css' %}" rel="stylesheet">
+  {% block extra_page_styles %}{% endblock %}
   <script src="{% static 'js/site-settings.js' %}"></script>
   {% block head_meta %}
     <meta name="description" content="{% block meta_description %}{% trans 'Walk as Jesus helps people follow Jesus (Yeshua) in daily life through 77 steps, and continue with the Law of Messiah: biblical commandments and mitzvot for discipleship, groups, and families.' %}{% endblock %}">
@@ -92,7 +93,7 @@
         <!-- Always-visible top-right action buttons -->
         <div class="navbar-top-actions ml-auto">
           <div class="d-flex flex-column align-items-stretch">
-            <a href="javascript:void(0);" class="btn btn-primary btn-outline-primary btn-change-bible mb-1" data-toggle="modal" data-target="#changeLanguageModal"><i class="fas fa-cog mr-2" aria-hidden="true"></i>{% trans 'Site Settings' %}</a>
+            <a href="javascript:void(0);" class="btn btn-primary btn-outline-primary btn-change-bible mb-1" data-toggle="modal" data-target="#changeLanguageModal"><i class="fas fa-sliders-h mr-2" aria-hidden="true"></i>{% trans 'Site Settings' %}</a>
             <div class="d-flex">
               {% if user.is_authenticated %}
               <form method="post" action="{% url 'account:logout' %}" class="logout-form flex-fill mr-1">
@@ -138,7 +139,7 @@
             {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}
             <li class="nav-item kids-mode-hide"><a href="{% url 'commandments:legalism' %}" class="nav-link"><span>{% trans 'Legalism?!' %}</span></a></li>
             {% endif %}
-            <li class="nav-item d-lg-none nav-item-mobile-utility"><a href="javascript:void(0);" class="nav-link nav-link-mobile-utility" data-toggle="modal" data-target="#changeLanguageModal"><i class="fas fa-cog mr-2" aria-hidden="true"></i><span>{% trans 'Site Settings' %}</span></a></li>
+            <li class="nav-item d-lg-none nav-item-mobile-utility"><a href="javascript:void(0);" class="nav-link nav-link-mobile-utility" data-toggle="modal" data-target="#changeLanguageModal"><i class="fas fa-sliders-h mr-2" aria-hidden="true"></i><span>{% trans 'Site Settings' %}</span></a></li>
           </ul>
         </div>
       </div>

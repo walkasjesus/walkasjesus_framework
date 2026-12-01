@@ -61,24 +61,9 @@
       outline-offset: 2px;
     }
 
-    .bible-study-shell .bs-search-study-detail .bs-hebrew-study-disclosure {
-      position: relative;
-      background: #faf7ec;
-      border: 1px solid #e9dfc1;
-      border-radius: 6px;
-      padding: 0.65rem 0.75rem;
-    }
     .bible-study-shell .bs-search-study-detail .bs-hebrew-study-toggle {
       padding-right: 2rem;
       width: 100%;
-    }
-    .bible-study-shell .bs-search-study-detail .bs-hebrew-word-study {
-      background: transparent;
-      border: 0;
-      border-top: 1px solid #e9dfc1;
-      border-radius: 0;
-      margin-top: 0.5rem;
-      padding: 0.65rem 0 0;
     }
     .bible-study-shell .bs-search-parts-close {
       position: absolute;
@@ -812,16 +797,22 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-disclosure {
+      position: relative;
+      background: #faf7ec;
+      border: 1px solid #e9dfc1;
+      border-radius: 6px;
       margin-bottom: 0.65rem;
+      padding: 0.65rem 0.75rem;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-toggle {
       align-items: center;
       cursor: pointer;
       display: flex;
+      flex-wrap: wrap;
       gap: 0.65rem;
       list-style: none;
-      width: fit-content;
+      width: 100%;
       max-width: 100%;
     }
 
@@ -829,9 +820,18 @@
       display: none;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-help {
-      color: #94612e;
-      font-size: 1rem;
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-toggle::before {
+      content: '+';
+      font-weight: bold;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-disclosure[open] > .bs-hebrew-study-toggle::before {
+      content: '-';
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-toggle .bs-original-detail-label {
+      flex: 1;
+      margin: 0;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-toggle:focus-visible {
@@ -847,24 +847,21 @@
       unicode-bidi: isolate;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-letter-info::after,
-    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-help::after {
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-letter-info::after {
       direction: ltr;
       font-family: Georgia, serif;
       width: 210px;
       max-width: min(230px, 75vw);
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-letter-info:focus::after,
-    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-study-help:focus::after {
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-letter-info:focus::after {
       opacity: 1;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-word-study {
-      background: #faf7ec;
-      border: 1px solid #e9dfc1;
-      border-radius: 6px;
-      padding: 0.65rem 0.75rem;
+      border-top: 1px solid #e9dfc1;
+      margin-top: 0.5rem;
+      padding-top: 0.65rem;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-components {
@@ -915,6 +912,19 @@
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-gematria {
       font-size: 0.86rem;
       margin-top: 0.45rem;
+      border-top: 1px solid #e9dfc1;
+      padding-top: 0.45rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology > summary,
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-gematria > summary {
+      cursor: pointer;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology > summary:focus-visible,
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-gematria > summary:focus-visible {
+      outline: 2px solid #94612e;
+      outline-offset: 3px;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology ul {
@@ -926,6 +936,7 @@
       direction: rtl;
       display: flex;
       flex-wrap: wrap;
+      justify-content: flex-end;
       gap: 0.35rem;
       margin: 0.3rem 0;
     }

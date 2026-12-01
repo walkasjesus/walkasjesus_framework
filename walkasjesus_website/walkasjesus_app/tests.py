@@ -37,11 +37,13 @@ from walkasjesus_app.models.media_review import MediaReviewRequest
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded, consume_bible_api_quota
 from walkasjesus_app.lib.strongs_service import (
     _candidate_payload,
+    _refine_kjv_assignments,
     _step_reference_to_display,
     _stepbible_rows_for_verse,
     english_alignment_payload,
     localized_original_text_payload,
     original_text_payload,
+    search_result_word_study,
 )
 from walkasjesus_app.context_processors import cache_settings
 from walkasjesus_app.lib.media_cache_version import MEDIA_CACHE_VERSION_KEY, get_media_cache_version
@@ -567,6 +569,76 @@ class EnglishWordAlignmentTestCase(TestCase):
                 return token['word_index']
         return None
 
+    def test_kjv_group_words_align_with_their_own_hebrew_words(self):
+        text = (
+            'And Leah conceived, and bare a son, and she called his name Reuben: '
+            'for she said, Surely the LORD hath looked upon my affliction; '
+            'now therefore my husband will love me.'
+        )
+        original = localized_original_text_payload('Genesis', 29, 32, 'en')
+        alignment = english_alignment_payload('Genesis', 29, 32, text, tagged_source='kjv')
+        items = [token for token in alignment['tokens'] if token['text'].strip()]
+        for token, code in [('And', 'H2029'), ('Leah', 'H3812'), ('now', 'H6258'), ('therefore', 'H3588')]:
+            with self.subTest(token=token):
+                mapped = next(item for item in items if item['text'] == token)
+                self.assertGreaterEqual(mapped['word_index'], 0)
+                word = original['words'][mapped['word_index']]
+                self.assertIn(code, [candidate['strongs_number'] for candidate in word['candidates']])
+                parts = word['display_gloss_parts']
+                self.assertTrue(any(part['text'].casefold() == token.casefold() for part in parts))
+        leah = original['words'][self._word_index_for(alignment['tokens'], 'leah')]
+        self.assertEqual([part['text'] for part in leah['display_gloss_parts']], ['Leah'])
+        now = next(word for word in original['words'] if any(
+            candidate['strongs_number'] == 'H6258' for candidate in word['candidates']))
+        self.assertEqual(now['display_gloss_parts'], [{'text': 'now', 'role': 'root', 'realigned': True}])
+
+    def test_kjv_group_can_split_an_exact_multiword_hebrew_gloss(self):
+        text = 'And God said, Let there be light: and there was light.'
+        original = localized_original_text_payload('Genesis', 1, 3, 'en')
+        alignment = english_alignment_payload('Genesis', 1, 3, text, tagged_source='kjv')
+        selected = [(token['text'], token['word_index']) for token in alignment['tokens'] if token['text'].isalpha()]
+        ending = selected[-4:]
+        self.assertEqual([text for text, _ in ending], ['and', 'there', 'was', 'light'])
+        self.assertEqual(len({index for _, index in ending[:3]}), 1)
+        self.assertNotEqual(ending[2][1], ending[3][1])
+        word = original['words'][ending[0][1]]
+        self.assertEqual([(part['text'], part['role']) for part in word['display_gloss_parts']], [
+            ('and', 'grammatical'), ('there', 'grammatical'), ('was', 'root'),
+        ])
+
+    def test_refined_kjv_links_are_used_in_reverse_search(self):
+        text = (
+            'And Leah conceived, and bare a son, and she called his name Reuben: '
+            'for she said, Surely the LORD hath looked upon my affliction; '
+            'now therefore my husband will love me.'
+        )
+        result = search_result_word_study([
+            {'book': 'Genesis', 'chapter': 29, 'verse': 32, 'reference': 'Gen.29:32', 'text': text},
+        ], 'now', tagged_source='kjv')
+        self.assertEqual([candidate['strongs_number'] for candidate in result['candidates']], ['H6258'])
+
+    def test_ambiguous_or_already_tagged_neighbors_are_not_reassigned(self):
+        root = {'role': 'root'}
+        waw = {'role': 'prefix', 'strongs_number': 'H9001'}
+        words = [
+            {'clickable': True, 'context_gloss': 'and he came', 'word_components': [waw, root]},
+            {'clickable': True, 'context_gloss': 'Leah', 'word_components': [root]},
+            {'clickable': True, 'context_gloss': 'and she spoke', 'word_components': [waw, root]},
+        ]
+        assignments = [(1, ['And', 'Leah']), (0, ['came']), (2, ['spoke'])]
+        refined = _refine_kjv_assignments(assignments, words)
+        self.assertEqual(refined, [(-1, ['And']), (1, ['Leah']), (0, ['came']), (2, ['spoke'])])
+        self.assertEqual(assignments[0], (1, ['And', 'Leah']))
+
+        words = [
+            {'clickable': True, 'context_gloss': 'now', 'word_components': [root]},
+            {'clickable': True, 'context_gloss': 'for', 'word_components': [root]},
+        ]
+        assignments = [(1, ['now', 'therefore']), (0, ['now'])]
+        self.assertEqual(_refine_kjv_assignments(assignments, words), [
+            (1, ['now']), (1, ['therefore']), (0, ['now']),
+        ])
+
     def test_hebrew_verse_aligns_kjv_words_to_original_tokens(self):
         payload = english_alignment_payload(
             'Exodus', 1, 1,
@@ -658,6 +730,21 @@ class EnglishWordAlignmentTestCase(TestCase):
     },
 })
 class DutchOriginalTextTestCase(TestCase):
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang: texts)
+    def test_localized_payload_uses_linked_openvertaling_without_replacing_concordance(self, translate):
+        payload = localized_original_text_payload('Genesis', 29, 32, 'nl')
+        word = next(word for word in payload['words'] if any(
+            candidate['strongs_number'] == 'H7121' for candidate in word['candidates']))
+        self.assertEqual(word['display_gloss_source'], 'OpenVertaling')
+        self.assertEqual([part['text'] for part in word['display_gloss_parts']], ['en', 'zij', 'noemde'])
+        self.assertTrue(word['local_gloss'])
+        self.assertTrue(word['candidates'][0]['local_usage'])
+        english = localized_original_text_payload('Genesis', 29, 32, 'en')
+        word = next(word for word in english['words'] if any(
+            candidate['strongs_number'] == 'H7121' for candidate in word['candidates']))
+        self.assertEqual(word['display_gloss_source'], 'KJV')
+        self.assertIn('called', [part['text'] for part in word['display_gloss_parts']])
+
     @patch('walkasjesus_app.lib.strongs_service.original_text_payload')
     @patch('walkasjesus_app.lib.strongs_service.cache')
     def test_localized_cache_hit_does_not_load_original_payload(self, mocked_cache, original):
@@ -1534,6 +1621,17 @@ class StrongsServiceFallbackTestCase(TestCase):
         self.assertGreater(len(hebrew_candidate['usage_outline']), 0)
         self.assertGreater(len(hebrew_candidate['references']), 0)
         self.assertTrue(any(reference.startswith('Gen.') for reference in hebrew_candidate['references']))
+
+    def test_hebrew_service_lemmas_omit_source_attachment_separators(self):
+        from walkasjesus_app.lib.strongs_service import strongs_word_detail
+
+        for code, lemma in [('H9001', 'וַ'), ('H9003', 'ב')]:
+            with self.subTest(code=code):
+                detail = strongs_word_detail(code)
+                word = detail['words'][0]
+                self.assertEqual(word['text'], lemma)
+                self.assertEqual(word['word_components'][0]['surface'], lemma)
+                self.assertEqual(word['candidates'][0]['lemma'], lemma)
 
     def test_candidate_payload_uses_nested_lexicon_outline_for_hebrew_examples(self):
         peace_candidate = _candidate_payload('H7965', 'hebrew', {})

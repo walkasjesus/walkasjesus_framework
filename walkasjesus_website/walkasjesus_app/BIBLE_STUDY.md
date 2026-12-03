@@ -18,12 +18,41 @@ text is linked word-by-word to the Hebrew/Greek.
 | Shared passage-preview dialog | [templates/bible_study/_study_reference_preview.html](templates/bible_study/_study_reference_preview.html) |
 | Shared commentary loading/rendering and detail-page adapters | [../static/js/customjs.js](../static/js/customjs.js) |
 | Bible Study and shared panel styling | [templates/bible_study/_bible_study_styles.html](templates/bible_study/_bible_study_styles.html) |
+| Bible Study-only visual style trial | [../static/css/bible-study.css](../static/css/bible-study.css) |
+| Selected public-page components | [../static/css/public-components.css](../static/css/public-components.css) |
 
 The page renders the first passage server-side, then everything else (changing passage,
 translations, toggles, panels) happens through AJAX so the API.Bible quota is only spent on
 verses that are actually shown. On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
+The Bible Study page currently trials the cream/gold Site Settings styling for
+controls, cards, search dialogs and passage previews. Its stylesheet loads only
+on this page. The Law of Messiah listing filter, Scripture action rows and
+commentator/verse-entry buttons on Law of Messiah and step details, and
+literal-application cards and their explanation
+retain the same styling through `public-components.css`, loaded only on those
+three page types. Other public components, shared study panels and site navigation
+keep their existing appearance. Error/warning states and original-language word
+markings retain their meaning. Hover darkens controls without adding a focus
+ring; keyboard focus and active selections remain distinct.
+Standard buttons, inputs, dropdowns and the current-passage label share a
+2.25rem minimum control height, scaling with the reading size. Buttons can
+grow taller when their text wraps. The retained Scripture and commentary
+buttons on detail pages are 6px shorter, with reduced vertical padding;
+Bible Study controls and listing filters keep their existing height.
+The retained filter submit button uses `.btn`; `.btnSaveLanguages` is a Site
+Settings click hook and must not be reused just for styling another form button.
+Per-verse reference labels use the same control height. Settings start expanded;
+their heading toggles the entire settings body, including the legend, without
+resetting form values. Search dialogs stay outside that collapse. Bible-text and
+Strong's dictionary results appear in their own cards directly below Settings
+and remain visible when Settings is collapsed. Empty results take up no space.
+Translation slots are counted by their own display state, not the visibility
+of the settings panel, so collapsing it preserves translations and chapter limits
+during navigation.
+Prefix, suffix and grammatical/service-word markings share a dark blue colour in
+the original text, glosses, word details and previews, also on selected words.
 Previous/next passage controls appear above and below the verses, including
 after AJAX updates and in combined and verse-by-verse modes. Navigating from
 the lower controls scrolls to the beginning of the newly selected passage.

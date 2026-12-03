@@ -24,6 +24,10 @@
 </script>
 {% endblock %}
 
+{% block extra_page_styles %}
+<link href="{% static 'css/public-components.css' %}" rel="stylesheet">
+{% endblock %}
+
 {% block content %}
 {% cache cache_timeout law_of_messiah_detail_v9 cache_on_language cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
 <nav class="floating-menu">

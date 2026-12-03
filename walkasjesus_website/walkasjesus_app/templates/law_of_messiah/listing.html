@@ -35,6 +35,10 @@
 </script>
 {% endblock %}
 
+{% block extra_page_styles %}
+<link href="{% static 'css/public-components.css' %}" rel="stylesheet">
+{% endblock %}
+
 {% block content %}
 <section class="ftco-daily-verse img bible-study-top-banner" style="background-image:url('{% static 'images/bg_2.jpg' %}');">
   <div class="overlay"></div>
@@ -181,7 +185,7 @@
                                     <!-- Action Row -->
                                     <div class="row mb-3 align-items-center law-filter-action-row">
                                         <div class="col-auto mb-2 mb-md-0">
-                                            <button id="law-filter-apply-btn" type="submit" class="btn btnSaveLanguages">
+                                            <button id="law-filter-apply-btn" type="submit" class="btn">
                                                 {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}Filter toepassen{% else %}Apply filter{% endif %}
                                             </button>
                                         </div>

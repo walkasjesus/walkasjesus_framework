@@ -71,6 +71,23 @@ The following extra information might be helpfull when helping to improve this a
 
 ### Feature documentation
 
+- **Site Settings / Site Instellingen** (top right): language, Bible translation,
+  children's mode and media languages, plus separate fonts for titles and text
+  and a reading size of 100-200%. Typography changes apply immediately and persist
+  in this browser's local storage, without an account. Reset restores the original
+  typography. OpenDyslexic is served locally in regular, bold and italic variants
+  under the bundled SIL Open Font License; Hebrew/Greek study fonts and icon fonts
+  are preserved. The dialog groups language/Bible settings first, then media and
+  children's mode, with typography last. Its preview uses the same handwritten
+  default font as step titles and Open Sans for body text. The navbar settings
+  button has a gear icon; its Kids Site switch shares its state with the switch
+  inside the dialog. The logo and slogan retain their original fonts, while
+  detail-page banner titles follow the title font. The settings button expands
+  to fit the selected text font. With a custom text font or enlarged reading
+  size, desktop navigation wraps onto its own row in a full-height dark header
+  above the page content, retaining its space when the compact scrolled bar appears.
+  Gizmo fills the Kids Site button's height without changing its aspect ratio.
+  The dialog has a single Apply settings button in its footer.
 - [Bible Study tool](walkasjesus_website/walkasjesus_app/BIBLE_STUDY.md) — data sources, the
   Strong's/original-language engine and the word-by-word link between a translation and the
   Hebrew/Greek.

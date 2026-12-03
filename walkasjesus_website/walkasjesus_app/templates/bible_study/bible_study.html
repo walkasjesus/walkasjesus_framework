@@ -8,6 +8,10 @@
 {% block meta_description %}{% trans 'Compare multiple Bible translations side by side, with verse commentary from David Stern, John Lightfoot, King, and Rabbinical Jewish Commentaries.' %}{% endblock %}
 {% block og_title %}{% trans 'Bible Study' %} | Walk as Jesus{% endblock %}
 
+{% block extra_page_styles %}
+<link href="{% static 'css/bible-study.css' %}" rel="stylesheet">
+{% endblock %}
+
 {% block content %}
 {{ psalm_english_references|json_script:"bs-psalm-english-references" }}
 {{ hebrew_reference_metadata|json_script:"bs-hebrew-reference-metadata" }}
@@ -15,7 +19,7 @@
   <div class="overlay"></div>
 </section>
 
-<div class="container mt-4 bible-study-shell"
+<div class="container mt-4 bible-study-shell" id="bible-study-page"
   data-bible-study-url="{% url 'commandments:bible_study' %}"
   data-commentary-language="{{ request.LANGUAGE_CODE|slice:':2' }}"
   data-commentary-translate-url="{% url 'commandments:commentary_translate' %}"
@@ -39,20 +43,30 @@
 
   <div class="our-services-wrapper mb-3 bible-study-settings-card">
     <div class="services-inner" style="padding:1rem 1.5rem;">
-      <div class="our-services-img" style="min-width:55px; width:55px;">
-        <img src="{% static 'images/bible.png' %}" width="55px" alt="">
+      <div class="our-services-img">
+        <span class="fas fa-sliders-h" aria-hidden="true"></span>
       </div>
       <div class="our-services-text" style="flex:1;">
         <div class="bs-settings-header">
-          <h4 class="mb-0">{% trans 'Bible Study - Settings' %}</h4>
+          <h4 class="mb-0" id="bs-settings-heading">
+            <button type="button" class="bs-settings-toggle" data-toggle="collapse" data-target="#bibleStudySettings"
+              aria-expanded="true" aria-controls="bibleStudySettings">
+              <span>{% trans 'Bible Study - Settings' %}</span>
+              <i class="fa fa-chevron-down" aria-hidden="true"></i>
+            </button>
+          </h4>
+        </div>
+
+        <div class="collapse show" id="bibleStudySettings">
+        <hr class="my-3">
+
+        <div class="d-flex justify-content-end mb-3">
           <button class="btn law-filter-legend-toggle law-filter-legend-btn btn-sm" type="button"
             data-toggle="collapse" data-target="#bibleStudyLegend" aria-expanded="false" aria-controls="bibleStudyLegend"
             title="{% trans 'Legend — how does this page work?' %}" aria-label="{% trans 'Legend — how does this page work?' %}">
             <span class="ion-ios-information-circle-outline mr-1" aria-hidden="true"></span> {% trans 'Legend' %} <span class="ion-ios-arrow-down ml-1" aria-hidden="true"></span>
           </button>
         </div>
-
-        <hr class="my-3">
 
         <form method="get" action="" id="bibleStudyForm" class="law-filter-form">
           {# Hidden state inputs — populated by the smart passage search field below #}
@@ -176,12 +190,6 @@
             {% if license_limited_names %}{% blocktrans with names=license_limited_names|join:", " limit=max_verses %}The license for {{ names }} allows at most {{ limit }} verses at a time.{% endblocktrans %}{% endif %}
           </div>
         </form>
-        <div id="bs-word-search-results" class="bs-word-search-results" aria-live="polite"></div>
-      </div>
-    </div>
-
-    {% include "bible_study/_search_options.html" with modal_id="bsWordSearchAdvancedModal" search_prefix="bs-search" strong_search=False %}
-    {% include "bible_study/_search_options.html" with modal_id="bsDictionarySearchAdvancedModal" search_prefix="bs-dictionary-search" strong_search=True %}
 
     <div class="collapse mt-3" id="bibleStudyLegend">
       <div class="card card-body bg-light border-0">
@@ -260,7 +268,15 @@
         </div>
       </div>
     </div>
+        </div>
+      </div>
+    </div>
+
+    {% include "bible_study/_search_options.html" with modal_id="bsWordSearchAdvancedModal" search_prefix="bs-search" strong_search=False %}
+    {% include "bible_study/_search_options.html" with modal_id="bsDictionarySearchAdvancedModal" search_prefix="bs-dictionary-search" strong_search=True %}
   </div>
+
+  <div id="bs-word-search-results" class="bs-word-search-results" aria-live="polite"></div>
 
   <div id="bs-results-region">
   {% if selected_bibles %}

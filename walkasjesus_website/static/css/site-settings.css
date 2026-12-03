@@ -1,0 +1,592 @@
+@font-face {
+    font-family: "OpenDyslexic";
+    src: url("../fonts/opendyslexic/OpenDyslexic-Regular.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "OpenDyslexic";
+    src: url("../fonts/opendyslexic/OpenDyslexic-Bold.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "OpenDyslexic";
+    src: url("../fonts/opendyslexic/OpenDyslexic-Italic.woff2") format("woff2");
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "OpenDyslexic";
+    src: url("../fonts/opendyslexic/OpenDyslexic-BoldItalic.woff2") format("woff2");
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
+}
+
+html[data-site-text-font] body,
+html[data-site-text-font] :where(button, input, select, textarea, .tooltip, .popover, .native-combo-input, .law-filter-select) {
+    font-family: var(--site-text-font);
+}
+
+html[data-site-title-font] body :is(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6, .daily-verse .subheading):not(.commandment_id *, .number-content *) {
+    font-family: var(--site-title-font);
+}
+
+.logodiv {
+    font-family: "Open Sans", Arial, sans-serif;
+}
+
+.btn-change-bible {
+    height: auto;
+    min-height: 38px;
+    min-width: 180px;
+    width: max-content;
+}
+
+html[data-site-font-size] {
+    font-size: calc(16px * var(--site-font-scale));
+}
+
+html[data-site-font-size] body {
+    font-size: 1rem;
+}
+
+html[data-site-font-size] #ftco-navbar .nav-link,
+html[data-site-font-size] #ftco-navbar .btn-change-bible {
+    font-size: 0.75rem;
+}
+
+html:is([data-site-text-font], [data-site-font-size]) #ftco-navbar .navbar-nav {
+    flex-wrap: wrap;
+}
+
+html[data-site-font-size] #ftco-navbar .btn-change-bible,
+html[data-site-font-size] #ftco-navbar .btn-nav-user-icon {
+    height: auto;
+    min-height: 2.375rem;
+}
+
+html[data-site-font-size] #ftco-navbar.scrolled .navbar-toggler {
+    font-size: 0.8125rem !important;
+}
+
+html:is([data-site-text-font], [data-site-font-size]) #ftco-navbar.scrolled {
+    max-height: 100vh;
+    max-height: 100dvh;
+    overflow-y: auto;
+}
+
+html[data-site-font-size] p {
+    font-size: 0.875rem;
+    line-height: 1.85;
+}
+
+html[data-site-font-size] .our-services-text h4 {
+    font-size: 1.125rem;
+}
+
+html[data-site-font-size] .heading-section h2 {
+    font-size: 2.5rem;
+}
+
+html:is([data-site-text-font], [data-site-title-font], [data-site-font-size]) body {
+    overflow-wrap: anywhere;
+}
+
+html:is([data-site-text-font], [data-site-font-size]) .badge {
+    white-space: normal;
+    text-align: start;
+}
+
+html:is([data-site-title-font], [data-site-font-size]) .sermon-wrap .img {
+    height: auto;
+    min-height: 450px;
+}
+
+html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .daily-verse .subheading):not(.commandment_id *, .number-content *) {
+    line-height: 1.8;
+}
+
+#changeLanguageModal .modal-dialog {
+    max-width: 860px;
+}
+
+#changeLanguageModal .modal-content {
+    background: #f8f6f0;
+    border: 1px solid #ded5be;
+    border-radius: 1rem;
+    box-shadow: 0 18px 60px rgba(34, 29, 17, 0.22);
+}
+
+#changeLanguageModal .modal-header,
+#changeLanguageModal .modal-footer {
+    background: #fff;
+    border-color: #e7dfcc;
+    padding: 1rem 1.25rem;
+}
+
+#changeLanguageModal .modal-header {
+    align-items: center;
+    border-radius: 1rem 1rem 0 0;
+}
+
+#changeLanguageModal .modal-footer {
+    border-radius: 0 0 1rem 1rem;
+}
+
+#changeLanguageModal .modal-title,
+#changeLanguageModal .site-settings-heading {
+    color: #493b20;
+    font-family: var(--site-text-font, "Open Sans", Arial, sans-serif);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.5;
+    margin: 0;
+}
+
+#changeLanguageModal .modal-title > span {
+    color: #927326;
+    margin-right: 0.5rem;
+}
+
+#changeLanguageModal .close {
+    color: #695b3f;
+    opacity: 1;
+}
+
+#changeLanguageModal .modal-body {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 1.25rem;
+}
+
+#changeLanguageModal .site-settings-card:first-child,
+#changeLanguageModal .site-typography-settings {
+    grid-column: 1 / -1;
+}
+
+#changeLanguageModal .site-settings-card {
+    background: #fff;
+    border: 1px solid #e0d5b8;
+    border-radius: 0.75rem;
+    box-shadow: 0 2px 6px rgba(67, 52, 18, 0.04);
+    min-width: 0;
+    padding: 1.1rem;
+}
+
+#changeLanguageModal .site-settings-card-header {
+    align-items: center;
+    border-bottom: 1px solid #eee7d6;
+    display: flex;
+    gap: 0.65rem;
+    margin-bottom: 1rem;
+    padding-bottom: 0.8rem;
+}
+
+#changeLanguageModal .site-settings-card-icon {
+    align-items: center;
+    background: #f5eedb;
+    border-radius: 0.6rem;
+    color: #896a20;
+    display: inline-flex;
+    flex: 0 0 2rem;
+    height: 2rem;
+    justify-content: center;
+}
+
+#changeLanguageModal .site-settings-field {
+    margin-bottom: 0.9rem;
+    min-width: 0;
+}
+
+#changeLanguageModal .site-settings-field > label {
+    color: #51472f;
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.5;
+    margin-bottom: 0.4rem;
+}
+
+#changeLanguageModal .site-settings-select {
+    background: #fff;
+    border: 1px solid #d5c59b;
+    border-radius: 0.5rem;
+    color: #493b20;
+    display: block;
+    font-family: inherit;
+    height: auto;
+    line-height: 1.5;
+    min-height: 2.75rem;
+    overflow: visible;
+    position: relative;
+    text-transform: none;
+}
+
+#changeLanguageModal .site-settings-select::after,
+#changeLanguageModal #frmLanguages .btn-group > .multiselect::after {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    color: #927326;
+    content: '\25BE';
+    display: flex;
+    font-size: 0.85rem;
+    height: 100%;
+    justify-content: center;
+    padding: 0;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 2.75rem;
+}
+
+#changeLanguageModal .site-settings-select:has(.bootstrap-select)::after {
+    display: none;
+}
+
+#changeLanguageModal .site-settings-select select,
+#changeLanguageModal .site-settings-select.native-combo-enabled .native-combo-input,
+#changeLanguageModal .site-settings-select .bootstrap-select > .dropdown-toggle,
+#changeLanguageModal #frmLanguages .btn-group > .multiselect {
+    background: transparent;
+    border: 0 !important;
+    border-radius: 0.5rem;
+    box-shadow: none;
+    box-sizing: border-box;
+    color: #332d21;
+    font-family: var(--site-text-font, "Open Sans", Arial, sans-serif);
+    font-size: 0.875rem;
+    height: 2.75rem;
+    line-height: 1.5;
+    margin: 0;
+    min-height: 2.75rem;
+    padding: 0.65rem 2.75rem 0.65rem 0.8rem;
+    text-align: left;
+    text-transform: none;
+    width: 100%;
+}
+
+#changeLanguageModal #frmLanguages .btn-group > .multiselect {
+    background: #fff;
+    border: 1px solid #d5c59b !important;
+}
+
+#changeLanguageModal .site-settings-select select,
+#changeLanguageModal .site-settings-select.native-combo-enabled .native-combo-input,
+#changeLanguageModal .site-settings-select .bootstrap-select > .dropdown-toggle {
+    height: calc(2.75rem - 2px);
+    min-height: calc(2.75rem - 2px);
+}
+
+#changeLanguageModal #frmLanguages .caret {
+    display: none;
+}
+
+#changeLanguageModal :is(.multiselect-search, .bs-searchbox input) {
+    background: #fff;
+    border: 1px solid #d5c59b;
+    border-radius: 0.5rem;
+    font-family: var(--site-text-font, "Open Sans", Arial, sans-serif);
+    font-size: 0.875rem;
+    height: 2.75rem !important;
+}
+
+#changeLanguageModal .site-settings-select:focus-within,
+#changeLanguageModal .site-settings-select:hover,
+#changeLanguageModal #frmLanguages .btn-group > .multiselect:focus,
+#changeLanguageModal #frmLanguages .btn-group > .multiselect:hover {
+    border-color: #ad8930 !important;
+    box-shadow: 0 0 0 3px rgba(173, 137, 48, 0.12);
+}
+
+#changeLanguageModal .site-settings-select .dropdown-toggle::after {
+    color: #927326;
+}
+
+#changeLanguageModal :is(.native-combo-menu, .bootstrap-select .dropdown-menu, .multiselect-container.dropdown-menu) {
+    background: #fffdf7;
+    border-color: #d5c59b;
+    border-radius: 0.5rem;
+    box-shadow: 0 8px 24px rgba(67, 52, 18, 0.14);
+}
+
+#changeLanguageModal :is(.native-combo-option, .bootstrap-select .dropdown-menu li a, .multiselect-container.dropdown-menu > li > a) {
+    background: #fffdf7;
+    color: #493b20;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    padding: 0.6rem 0.8rem;
+    white-space: normal;
+}
+
+#changeLanguageModal :is(.native-combo-option:hover, .native-combo-option.is-selected, .bootstrap-select .dropdown-menu li a:hover, .multiselect-container.dropdown-menu > li.active > a, .multiselect-container.dropdown-menu > li > a:hover) {
+    background: #f3e7c7;
+    color: #332d21;
+}
+
+#changeLanguageModal .site-settings-button {
+    background: #f6efdb;
+    border: 1px solid #d5c59b;
+    border-radius: 0.5rem;
+    box-shadow: none;
+    color: #59451a;
+    font-family: var(--site-text-font, "Open Sans", Arial, sans-serif);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.5;
+    min-height: 2.75rem;
+    padding: 0.65rem 1rem;
+    text-transform: none;
+    white-space: normal;
+}
+
+#changeLanguageModal .site-settings-button:hover,
+#changeLanguageModal .site-settings-button:focus-visible {
+    background: #e5d19c;
+    color: #332d21;
+}
+
+#changeLanguageModal .site-settings-button:focus-visible {
+    border-color: #ad8930;
+    outline: 2px solid #ad8930;
+    outline-offset: 2px;
+}
+
+#changeLanguageModal :is(.site-settings-description, .site-settings-help, .site-settings-help p) {
+    color: #6b6251;
+    font-size: 0.875rem;
+    line-height: 1.7;
+}
+
+#changeLanguageModal .site-settings-description {
+    margin-bottom: 1rem;
+}
+
+#changeLanguageModal .site-settings-card > p:last-child {
+    margin-bottom: 0;
+}
+
+#changeLanguageModal .site-settings-help summary {
+    color: #80621f;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#changeLanguageModal .site-settings-help[open] summary {
+    margin-bottom: 0.6rem;
+}
+
+#changeLanguageModal .site-settings-help p {
+    margin-bottom: 0;
+}
+
+#changeLanguageModal .site-settings-kids-toggle .custom-control-label {
+    align-items: center;
+    background: #faf8f1;
+    border: 1px solid #e0d5b8;
+    border-radius: 0.5rem;
+    color: #51472f;
+    cursor: pointer;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 0.875rem;
+    gap: 0.75rem;
+    line-height: 1.5;
+    margin-bottom: 0.75rem;
+    padding: 0.65rem 0.8rem;
+    width: 100%;
+}
+
+#changeLanguageModal .site-settings-kids-toggle label > span:not(.site-settings-switch) {
+    flex: 1;
+    min-width: 0;
+}
+
+.site-settings-kids-toggle .custom-control-label::before,
+.site-settings-kids-toggle .custom-control-label::after {
+    display: none;
+}
+
+#changeLanguageModal .site-settings-kids-toggle img {
+    height: 2.5rem;
+    max-width: 100%;
+    object-fit: contain;
+    width: auto;
+}
+
+.site-settings-switch {
+    background: #c4beaf;
+    border: 1px solid #aaa28e;
+    border-radius: 2rem;
+    flex: 0 0 2.5rem;
+    height: 1.5rem;
+    margin-left: auto;
+    position: relative;
+}
+
+.site-settings-switch::after {
+    background: #fff;
+    border-radius: 50%;
+    content: '';
+    height: 1.125rem;
+    left: 0.125rem;
+    position: absolute;
+    top: 0.125rem;
+    width: 1.125rem;
+}
+
+.site-settings-kids-toggle input:checked + label .site-settings-switch {
+    background: #947323;
+    border-color: #947323;
+}
+
+.site-settings-kids-toggle input:checked + label .site-settings-switch::after {
+    left: auto;
+    right: 0.125rem;
+}
+
+.site-settings-kids-toggle input:focus-visible + label {
+    outline: 2px solid #ad8930;
+    outline-offset: 2px;
+}
+
+.nav-item-mobile-utility .nav-link-mobile-utility {
+    justify-content: flex-start;
+}
+
+.navbar-kids-toggle {
+    height: 100%;
+    width: 100%;
+}
+
+.navbar-top-actions .btn-superbook {
+    height: 2.375rem;
+    padding-bottom: 1px;
+    padding-top: 1px;
+}
+
+.site-settings-kids-tooltip {
+    pointer-events: none;
+}
+
+.navbar-kids-toggle .custom-control-label {
+    align-items: center;
+    display: flex;
+    gap: 6px;
+    height: 100%;
+    margin: 0;
+    width: 100%;
+}
+
+.navbar-kids-toggle img {
+    flex-shrink: 0;
+    height: 100%;
+    object-fit: contain;
+    width: auto;
+}
+
+.navbar-kids-toggle .site-settings-switch {
+    flex-basis: 32px;
+    height: 20px;
+}
+
+.navbar-kids-toggle .site-settings-switch::after {
+    height: 14px;
+    left: 2px;
+    top: 2px;
+    width: 14px;
+}
+
+.navbar-kids-toggle input:checked + label .site-settings-switch::after {
+    right: 2px;
+}
+
+.site-typography-reset {
+    display: flex;
+    align-items: flex-end;
+}
+
+.site-typography-preview {
+    background: #faf7ed;
+    border: 1px dashed #d5c59b;
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+
+#changeLanguageModal .site-typography-preview h3 {
+    color: #493b20;
+    font-family: var(--site-title-font, "mufanpfs", cursive);
+    font-size: 1.75rem;
+    font-weight: 400;
+    line-height: 1.8;
+    margin-bottom: 0.5rem;
+}
+
+#changeLanguageModal .site-typography-preview p {
+    color: #51472f;
+    font-family: var(--site-text-font, "Open Sans", Arial, sans-serif);
+    font-size: 0.875rem;
+    line-height: 1.85;
+    margin-bottom: 0;
+}
+
+@media (min-width: 992px) {
+    html:is([data-site-text-font], [data-site-font-size]) body {
+        padding-top: var(--site-navbar-height, 0px);
+    }
+
+    html:is([data-site-text-font], [data-site-font-size]) #ftco-navbar:not(.scrolled) {
+        background: #000 !important;
+    }
+
+    html:is([data-site-text-font], [data-site-font-size]) #ftco-navbar:not(.scrolled) > .container {
+        flex-wrap: wrap;
+    }
+
+    html:is([data-site-text-font], [data-site-font-size]) #ftco-navbar:not(.scrolled) .navbar-collapse {
+        flex-basis: 100%;
+        order: 4;
+    }
+}
+
+@media (max-width: 767.98px) {
+    #changeLanguageModal .modal-body {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 0.75rem;
+    }
+
+    html[data-site-font-size] .heading-section h2 {
+        font-size: 1.75rem;
+    }
+
+    html:is([data-site-text-font], [data-site-font-size]) :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-component-row {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+}
+
+@media (max-width: 575.98px) {
+    .logodiv {
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .navbar-brand {
+        max-width: 100%;
+        margin-right: 0;
+        white-space: normal;
+    }
+
+    .logodiv-subtitle {
+        position: static;
+    }
+}

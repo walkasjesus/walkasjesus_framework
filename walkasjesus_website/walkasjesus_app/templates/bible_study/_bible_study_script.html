@@ -129,9 +129,16 @@
     return String($('.bible-study-shell').data('chapter-meta-url') || '').trim();
   }
 
+  function bsShownBibleSelectorColumns() {
+    // Collapsing Settings must not change which translation slots are in use.
+    return $('.bs-bible-selector-col').filter(function() {
+      return $(this).css('display') !== 'none';
+    });
+  }
+
   function bsMetaBibleId() {
     var selected = '';
-    $('.bs-bible-selector-col:visible .bs-bible-select').each(function() {
+    bsShownBibleSelectorColumns().find('.bs-bible-select').each(function() {
       var val = String($(this).val() || '').trim();
       if (val) {
         selected = val;
@@ -1241,7 +1248,7 @@
 
   function selectedBibleDescriptors() {
     var bibles = [];
-    $('.bs-bible-selector-col:visible .bs-bible-select').each(function() {
+    bsShownBibleSelectorColumns().find('.bs-bible-select').each(function() {
       var $select = $(this);
       var bibleId = String($select.val() || '').trim();
       if (!bibleId) {
@@ -2436,8 +2443,8 @@
     var $eligibleCols = $('.bs-bible-selector-col').filter(function() {
       return parseInt(String(this.id).replace('bs-col-', ''), 10) <= limit;
     });
-    var $visibleCols = $eligibleCols.filter(':visible');
-    var hasHiddenSlots = $eligibleCols.filter(':hidden').length > 0;
+    var $visibleCols = bsShownBibleSelectorColumns().filter($eligibleCols);
+    var hasHiddenSlots = $eligibleCols.length > $visibleCols.length;
 
     $('.bs-add-bible-inline').hide();
     if (hasHiddenSlots && $visibleCols.length) {
@@ -2696,7 +2703,7 @@
     var $col = $select.closest('.bs-bible-selector-col');
 
     cacheOriginalOptions($select);
-    if ($col.is(':hidden')) {
+    if ($col.css('display') === 'none') {
       $select.prop('disabled', true);
     }
     ensureSelectpicker($select);
@@ -2713,7 +2720,7 @@
   function setSelectorVisibility(slot, visible) {
     var $col = $('#bs-col-' + slot);
     var $select = $('#bs-bible-' + slot);
-    if (visible && $col.is(':visible')) {
+    if (visible && bsShownBibleSelectorColumns().is($col)) {
       return;
     }
 
@@ -2739,7 +2746,7 @@
     event.preventDefault();
     var $nextHidden = $('.bs-bible-selector-col').filter(function() {
       return parseInt(String(this.id).replace('bs-col-', ''), 10) <= effectiveMaxBibleSlots();
-    }).filter(':hidden').first();
+    }).not(bsShownBibleSelectorColumns()).first();
     if (!$nextHidden.length) {
       return;
     }
@@ -2758,7 +2765,7 @@
     if (!slot) {
       return;
     }
-    if ($('.bs-bible-selector-col:visible').length <= 1) {
+    if (bsShownBibleSelectorColumns().length <= 1) {
       return;
     }
     setSelectorVisibility(slot, false);

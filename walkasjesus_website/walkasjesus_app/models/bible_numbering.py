@@ -16,6 +16,7 @@ class BibleNumberingReview(models.Model):
     edition = models.CharField(_('Edition / source version'), max_length=200, blank=True)
     notes = models.TextField(_('Dossier notes'), blank=True)
     report = models.JSONField(default=dict, blank=True)
+    evidence = models.JSONField(default=dict, blank=True, editable=False)
     scanned_at = models.DateTimeField(null=True, blank=True)
     mapping_revision = models.CharField(max_length=64, blank=True)
     legacy_checks = models.JSONField(default=list, blank=True, editable=False)

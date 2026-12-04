@@ -18,7 +18,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from walkasjesus_app.lib.bible_numbering_checks import scan_numbering_cache
-from walkasjesus_app.lib.bible_numbering_fetch import NumberingSourceFetcher
+from walkasjesus_app.lib.bible_numbering_fetch import NumberingSourceError, NumberingSourceFetcher
+from walkasjesus_app.management.commands.check_bible_numbering import Command
 from walkasjesus_app.models.bible_numbering import BibleNumberingReview
 
 
@@ -40,6 +41,19 @@ class NumberingCacheTest(SimpleTestCase):
 
     def write_cache(self, entries):
         self.path.write_text(json.dumps(entries), encoding='utf-8')
+
+    def test_command_cache_path_matches_client_independently_of_base_dir(self):
+        project_dir = Path(__file__).resolve().parents[1]
+        with override_settings(BASE_DIR=project_dir / 'walkasjesus_website'):
+            parser = Command().create_parser('manage.py', 'check_bible_numbering')
+            self.assertEqual(
+                parser.parse_args([]).cache_path,
+                project_dir / 'bible_api_cache.json',
+            )
+            self.assertEqual(
+                parser.parse_args(['--cache-path', str(self.path)]).cache_path,
+                self.path,
+            )
 
     def test_invalid_cache_reports_path_without_modifying_it(self):
         for content, state in (('', 'empty'), ('{"truncated":', 'invalid JSON')):
@@ -121,7 +135,8 @@ class NumberingCacheTest(SimpleTestCase):
         code = (
             "import runpy,sys; from unittest.mock import patch; "
             f"sys.argv=['manage.py','check_bible_numbering','--cache-only','--no-save','--cache-path',{str(self.path)!r}]; "
-            "\nwith patch('requests.sessions.Session.request',side_effect=AssertionError('Network forbidden')) as network:\n"
+            "\nwith patch('requests.sessions.Session.request',side_effect=AssertionError('Network forbidden')) as network, "
+            "patch('django.db.models.manager.Manager.all',return_value=[]):\n"
             " runpy.run_path('manage.py',run_name='__main__')\n"
             " network.assert_not_called()\n"
         )
@@ -201,6 +216,80 @@ class NumberingAcquisitionTest(SimpleTestCase):
             self.assertTrue(result['budget_exhausted'])
         finally:
             second.close()
+
+    def test_chapter_catalogues_survive_cache_expiry_and_resume_all_books(self):
+        evidence = {}
+        self.fetcher.evidence_by_bible = evidence
+        self.fetcher.max_requests = 2
+
+        def provider(url, **kwargs):
+            if url.endswith('/books'):
+                data = [{'id': 'TIT'}]
+            elif url.endswith('/books/TIT/chapters'):
+                data = [{'id': 'TIT.1'}, {'id': 'TIT.2'}]
+            elif '/chapters/TIT.' in url:
+                chapter = url.split('/chapters/TIT.')[1].split('/')[0]
+                data = [{'id': f'TIT.{chapter}.1'}]
+            else:
+                raise AssertionError(url)
+            payload = {'data': data}
+            return Mock(status_code=200, text=json.dumps(payload), json=Mock(return_value=payload))
+
+        with patch.object(self.fetcher.session, 'get', side_effect=provider):
+            first = self.fetcher.acquire(['test'], ['Titus'], all_chapters=True)
+        self.assertTrue(first['budget_exhausted'])
+        self.assertEqual(first['requests'], 2)
+        self.path.write_text('{}', encoding='utf-8')
+        second = NumberingSourceFetcher(self.path, 'test-key', max_requests=2, sleep_seconds=0,
+                                        evidence_by_bible=evidence)
+        self.addCleanup(second.close)
+        with patch.object(second.session, 'get', side_effect=provider) as network:
+            result = second.acquire(['test'], ['Titus'], all_chapters=True)
+        self.assertFalse(result['budget_exhausted'])
+        self.assertEqual(network.call_count, 2)
+        report = scan_numbering_cache(self.path, {'test'}, books=['Titus'], evidence_by_bible=evidence)
+        scope = report['bibles'][0]['scopes']['titus']
+        self.assertEqual((scope['catalogued_chapters'], scope['expected_chapters']), (2, 2))
+        self.assertNotIn('content', json.dumps(evidence))
+
+    def test_bad_chapter_catalogue_does_not_block_other_chapters_or_become_evidence(self):
+        evidence = {}
+        self.fetcher.evidence_by_bible = evidence
+
+        def provider(url, **kwargs):
+            if url.endswith('/books'):
+                data = [{'id': 'TIT'}]
+            elif url.endswith('/books/TIT/chapters'):
+                data = [{'id': 'TIT.1'}, {'id': 'TIT.2'}]
+            elif url.endswith('/chapters/TIT.1/verses'):
+                data = [{'id': 'TIT.2.1'}]
+            elif url.endswith('/chapters/TIT.2/verses'):
+                data = [{'id': 'TIT.2.1'}]
+            else:
+                raise AssertionError(url)
+            payload = {'data': data}
+            return Mock(status_code=200, text=json.dumps(payload), json=Mock(return_value=payload))
+
+        with patch.object(self.fetcher.session, 'get', side_effect=provider):
+            result = self.fetcher.acquire(['test'], ['Titus'], all_chapters=True)
+        self.assertEqual(result['requests'], 4)
+        self.assertTrue(result['errors'])
+        self.assertNotIn('chapters/TIT.1/verses', evidence['test']['catalogues'])
+        self.assertIn('chapters/TIT.2/verses', evidence['test']['catalogues'])
+
+    def test_bad_passage_is_not_cached_and_can_be_retried(self):
+        bad = {'data': {'content': 'No verse markers'}}
+        good = {'data': {'content': '[1] Text.'}}
+        responses = [
+            Mock(status_code=200, text=json.dumps(payload), json=Mock(return_value=payload))
+            for payload in (bad, good)
+        ]
+        url = 'bibles/test/passages/TIT.1.1-TIT.1.1?content-type=text'
+        with patch.object(self.fetcher.session, 'get', side_effect=responses) as network:
+            with self.assertRaisesRegex(NumberingSourceError, 'No text verse markers'):
+                self.fetcher.get_data(url, dict)
+            self.assertEqual(self.fetcher.get_data(url, dict), good['data'])
+        self.assertEqual(network.call_count, 2)
 
     def test_numbers_acquires_only_risk_verses_within_budget(self):
         def provider(url, **kwargs):
@@ -284,7 +373,7 @@ class NumberingReportTest(TestCase):
     @patch('walkasjesus_app.management.commands.check_bible_numbering.scan_numbering_cache')
     def test_cache_error_after_acquisition_is_reported(self, scan, fetcher):
         scan.side_effect = [
-            {'bibles': [{'bible_id': 'test'}]},
+            {'bibles': [{'bible_id': 'test', 'evidence': {}}]},
             ValueError('invalid cache'),
         ]
         fetcher.return_value.acquire.return_value = {'requests': 0, 'errors': [], 'skipped': []}
@@ -299,6 +388,148 @@ class NumberingReportTest(TestCase):
         self.assertFalse(hasattr(review, 'checks'))
         self.assertEqual(review.report['acquisition']['requests'], 0)
         self.assertTrue(review.report['scopes'])
+
+    def test_evidence_survives_expired_cache_and_contains_no_bible_text(self):
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        first = BibleNumberingReview.objects.get(bible_id='test')
+        self.assertNotIn('Text.', json.dumps(first.evidence))
+        self.path.write_text('{}', encoding='utf-8')
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        first.refresh_from_db()
+        self.assertEqual(first.report['available_references'], 1)
+        self.assertEqual(first.evidence['observations'], [['TIT', 1, 1, 1, 1]])
+
+    @override_settings(BIBLE_API_KEY='test-key')
+    def test_daily_runs_resume_database_catalogues_after_cache_loss(self):
+        self.path.write_text('{}', encoding='utf-8')
+
+        def provider(url, **kwargs):
+            if url.endswith('/books'):
+                data = [{'id': 'TIT'}]
+            elif url.endswith('/books/TIT/chapters'):
+                data = [{'id': 'TIT.1'}, {'id': 'TIT.2'}]
+            elif '/chapters/TIT.' in url:
+                chapter = url.split('/chapters/TIT.')[1].split('/')[0]
+                data = [{'id': f'TIT.{chapter}.1'}]
+            else:
+                raise AssertionError(url)
+            payload = {'data': data}
+            return Mock(status_code=200, text=json.dumps(payload), json=Mock(return_value=payload))
+
+        arguments = {
+            'cache_path': self.path, 'bible_ids': ['test'], 'books': ['Titus'],
+            'max_requests': 2, 'sleep': 0, 'stdout': io.StringIO(),
+        }
+        with patch('requests.Session.get', side_effect=provider) as network:
+            call_command('check_bible_numbering', **arguments)
+            self.assertEqual(network.call_count, 2)
+            self.path.write_text('{}', encoding='utf-8')
+            call_command('check_bible_numbering', **arguments)
+            self.assertEqual(network.call_count, 4)
+            self.path.write_text('{}', encoding='utf-8')
+            call_command('check_bible_numbering', **arguments)
+            self.assertEqual(network.call_count, 4)
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        scope = review.report['scopes']['titus']
+        self.assertEqual((scope['catalogued_chapters'], scope['expected_chapters']), (2, 2))
+        self.assertEqual(review.report['acquisition']['requests'], 0)
+
+    @override_settings(BIBLE_API_KEY='test-key')
+    def test_rate_limit_reports_failure_but_saves_prior_progress(self):
+        self.path.write_text('{}', encoding='utf-8')
+        payload = {'data': [{'id': 'TIT'}]}
+        responses = [
+            Mock(status_code=200, text=json.dumps(payload), json=Mock(return_value=payload)),
+            Mock(status_code=429),
+        ]
+        with patch('requests.Session.get', side_effect=responses) as network:
+            with self.assertRaisesRegex(CommandError, 'Source acquisition was incomplete'):
+                call_command('check_bible_numbering', cache_path=self.path, bible_ids=['test'],
+                             books=['Titus'], sleep=0, stdout=io.StringIO(), stderr=io.StringIO())
+        self.assertEqual(network.call_count, 2)
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        self.assertEqual(review.evidence['catalogues']['books'], ['TIT'])
+        self.assertIn('HTTP 429', review.report['acquisition']['errors'][0])
+
+    def test_refresh_discards_old_evidence_and_resumes_without_reusing_old_cache(self):
+        self.path.write_text(json.dumps(dict([
+            passage_entry('TIT.1.1-TIT.1.1', '[1] Old text.', expiry=time.time() + 25 * 86400 - 10),
+        ])), encoding='utf-8')
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        self.assertEqual(BibleNumberingReview.objects.get(bible_id='test').report['available_references'], 1)
+        with patch('walkasjesus_app.management.commands.check_bible_numbering.NumberingSourceFetcher') as fetchers:
+            fetchers.return_value.acquire.return_value = {
+                'requests': 0, 'budget_exhausted': True, 'errors': [], 'skipped': [],
+            }
+            call_command('check_bible_numbering', cache_path=self.path, refresh=True, stdout=io.StringIO())
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        self.assertEqual(review.report['available_references'], 0)
+        self.assertGreater(review.evidence['ignore_cache_before'], 0)
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        review.refresh_from_db()
+        self.assertEqual(review.report['available_references'], 0)
+        self.assertEqual(review.report['entries']['before_refresh'], 1)
+
+    def test_refreshing_one_book_preserves_other_books_evidence(self):
+        self.path.write_text(json.dumps(dict([
+            passage_entry('TIT.1.1-TIT.1.1', '[1] Titus.'),
+            passage_entry('JOL.2.1-JOL.2.1', '[1] Joel.'),
+        ])), encoding='utf-8')
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        review.evidence['catalogues'] = {
+            'books': ['JOL', 'TIT'], 'books/TIT/chapters': ['TIT.1'],
+            'chapters/TIT.1/verses': ['TIT.1.1'],
+        }
+        review.evidence['findings'] = [{'kind': 'invalid_entry', 'reference': 'TIT.1.1', 'detail': 'Example'}]
+        review.save(update_fields=['evidence'])
+        with patch('walkasjesus_app.management.commands.check_bible_numbering.NumberingSourceFetcher') as fetchers:
+            fetchers.return_value.acquire.return_value = {
+                'requests': 0, 'budget_exhausted': True, 'errors': [], 'skipped': [],
+            }
+            call_command('check_bible_numbering', cache_path=self.path, books=['Joel'], refresh=True,
+                         stdout=io.StringIO())
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        self.assertEqual(review.evidence['observations'], [['TIT', 1, 1, 1, 1]])
+        self.assertIn('books/TIT/chapters', review.evidence['catalogues'])
+        self.assertIn('chapters/TIT.1/verses', review.evidence['catalogues'])
+        self.assertEqual(review.evidence['findings'][0]['reference'], 'TIT.1.1')
+
+    def test_refresh_preserves_licence_limited_translation_evidence(self):
+        call_command('check_bible_numbering', cache_path=self.path, cache_only=True, stdout=io.StringIO())
+        with patch('walkasjesus_app.management.commands.check_bible_numbering.max_verses_for_bible_id',
+                   return_value=5), \
+                patch('walkasjesus_app.management.commands.check_bible_numbering.NumberingSourceFetcher') as fetchers:
+            fetchers.return_value.acquire.return_value = {
+                'requests': 0, 'budget_exhausted': False, 'errors': [], 'skipped': [],
+            }
+            call_command('check_bible_numbering', cache_path=self.path, refresh=True, stdout=io.StringIO())
+        review = BibleNumberingReview.objects.get(bible_id='test')
+        self.assertEqual(review.evidence['observations'], [['TIT', 1, 1, 1, 1]])
+        self.assertEqual(review.evidence['ignore_cache_before'], 0)
+
+    def test_enabled_and_dutch_selection_includes_uncached_api_translations(self):
+        from bible_lib.bible_api.api_bible import ApiBible
+
+        dutch = ApiBible(api_key='test', bible_id='nl-test')
+        dutch.name, dutch.language = 'Dutch', 'nl'
+        english = ApiBible(api_key='test', bible_id='en-test')
+        english.name, english.language = 'English', 'en'
+        local = SimpleNamespace(id='local', name='Local', language='nl')
+        with patch('walkasjesus_app.management.commands.check_bible_numbering.BibleTranslation') as translations:
+            translations.return_value.all.return_value = [dutch, english, local]
+            translations.return_value.all_enabled.return_value = [dutch, english, local]
+            for selection, expected in (('enabled', {'nl-test', 'en-test'}), ('dutch', {'nl-test'})):
+                with self.subTest(selection=selection):
+                    output = io.StringIO()
+                    call_command('check_bible_numbering', cache_path=self.path, cache_only=True,
+                                 translations=selection, no_save=True, stdout=output)
+                    for bible_id in expected:
+                        self.assertIn(bible_id, output.getvalue())
+                    self.assertNotIn('local (', output.getvalue())
+                    self.assertNotIn('test (name unavailable', output.getvalue())
+                    if selection == 'dutch':
+                        self.assertNotIn('en-test', output.getvalue())
 
     def test_output_shows_translation_name_without_network_lookup(self):
         for bibles, expected in (

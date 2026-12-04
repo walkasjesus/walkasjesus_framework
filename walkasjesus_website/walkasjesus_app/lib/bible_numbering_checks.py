@@ -43,6 +43,7 @@ def numbering_mapping_revision():
     return digest.hexdigest()
 
 
+@lru_cache(maxsize=None)
 def _risk_cases(book):
     from walkasjesus_app.lib.strongs_service import _hebrew_verse_index, _STEPBIBLE_OT_FILES
 
@@ -89,7 +90,8 @@ def _expiry_status(entry, now, max_ttl_seconds):
 
 
 def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_seconds=25 * 86400,
-                         include_source_references=False, books=None):
+                         include_source_references=False, books=None, evidence_by_bible=None,
+                         include_evidence=False):
     now = time.time() if now is None else now
     with cache_path.open(encoding='utf-8') as handle:
         try:
@@ -108,7 +110,38 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
     boundaries = defaultdict(lambda: defaultdict(set))
     books_by_bible = {}
     chapters_by_bible = defaultdict(dict)
+    catalogues_by_bible = defaultdict(dict)
     cache_warnings = []
+    evidence_by_bible = evidence_by_bible or {}
+    for bible_id, evidence in evidence_by_bible.items():
+        if bible_ids is not None and bible_id not in bible_ids:
+            continue
+        if not isinstance(evidence, dict) or evidence.get('version', 1) != 1:
+            raise ValueError(f'Unsupported numbering evidence for {bible_id}.')
+        report = reports.setdefault(bible_id, {
+            'bible_id': bible_id, 'entries': Counter(), 'findings': [], 'merged_groups': set(),
+        })
+        try:
+            for code, chapter, verse, first, last in evidence.get('observations', []):
+                if (code not in _BOOK_CODES.values() or
+                        not all(isinstance(value, int) for value in (chapter, verse, first, last)) or
+                        not 1 <= chapter <= 200 or not 0 <= first <= verse <= last <= 1000):
+                    raise ValueError('Invalid verse boundary.')
+                boundaries[bible_id][(code, chapter, verse)].add((first, last))
+            report['findings'].extend(evidence.get('findings', []))
+            report['merged_groups'].update(evidence.get('merged_groups', []))
+            catalogues_by_bible[bible_id].update(evidence.get('catalogues', {}))
+            for relative_url, ids in catalogues_by_bible[bible_id].items():
+                match = re.fullmatch(r'books(?:/([A-Z0-9]+)/chapters)?', relative_url)
+                if match and match[1]:
+                    chapters_by_bible[bible_id][match[1]] = {
+                        int(item.split('.')[1]) for item in ids
+                        if re.fullmatch(re.escape(match[1]) + r'\.\d+', item)
+                    }
+                elif match:
+                    books_by_bible[bible_id] = set(ids)
+        except (TypeError, ValueError, AttributeError) as error:
+            raise ValueError(f'Invalid numbering evidence for {bible_id}: {error}') from error
     for key, entry in entries.items():
         url = urlsplit(str(key))
         if url.hostname not in {'api.scripture.api.bible', 'api.bible'}:
@@ -117,9 +150,12 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
         match = _CACHE_PATH.fullmatch(path)
         if not match:
             # Fresh book catalogues can establish that an OT check is inapplicable.
-            catalogue = re.fullmatch(r'/v1/bibles/([^/]+)/books(?:/([A-Z0-9]+)/chapters)?', path)
+            catalogue = re.fullmatch(
+                r'/v1/bibles/([^/]+)/(books(?:/([A-Z0-9]+)/chapters)?|chapters/([A-Z0-9]+)\.(\d+)/verses)', path)
             if catalogue and isinstance(entry, dict):
-                if _expiry_status(entry, now, max_ttl_seconds) == 'fresh':
+                if (_expiry_status(entry, now, max_ttl_seconds) == 'fresh' and
+                        entry['expires_at'] - max_ttl_seconds >=
+                        evidence_by_bible.get(catalogue[1], {}).get('ignore_cache_before', 0)):
                     try:
                         data = json.loads(entry['value'])['data']
                         if not isinstance(data, list) or not data:
@@ -127,18 +163,24 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
                         ids = [item['id'] for item in data]
                         if not all(isinstance(item, str) for item in ids):
                             raise ValueError('The cached catalogue contains invalid IDs.')
-                        if catalogue[2]:
+                        if catalogue[3]:
                             chapter_ids = set()
                             for item in ids:
-                                if item == f'{catalogue[2]}.intro':
+                                if item == f'{catalogue[3]}.intro':
                                     continue
                                 chapter_match = re.fullmatch(r'([A-Z0-9]+)\.(\d+)', item)
-                                if chapter_match is None or chapter_match[1] != catalogue[2]:
+                                if chapter_match is None or chapter_match[1] != catalogue[3]:
                                     raise ValueError('Invalid cached chapter ID.')
                                 chapter_ids.add(int(chapter_match[2]))
-                            chapters_by_bible[catalogue[1]][catalogue[2]] = chapter_ids
+                            chapters_by_bible[catalogue[1]][catalogue[3]] = chapter_ids
+                        elif catalogue[4]:
+                            for item in ids:
+                                start, end = _parse_range(item)
+                                if start[:2] != (catalogue[4], int(catalogue[5])) or end[:2] != start[:2]:
+                                    raise ValueError('Invalid cached verse ID.')
                         else:
                             books_by_bible[catalogue[1]] = set(ids)
+                        catalogues_by_bible[catalogue[1]][catalogue[2]] = sorted(ids)
                     except (KeyError, TypeError, ValueError) as error:
                         cache_warnings.append(f'Invalid cached catalogue for {catalogue[1]}: {error}')
             continue
@@ -151,6 +193,9 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
         expiry_status = _expiry_status(entry, now, max_ttl_seconds)
         if expiry_status != 'fresh':
             report['entries'][expiry_status] += 1
+            continue
+        if entry['expires_at'] - max_ttl_seconds < evidence_by_bible.get(bible_id, {}).get('ignore_cache_before', 0):
+            report['entries']['before_refresh'] += 1
             continue
         report['entries']['fresh'] += 1
         try:
@@ -224,6 +269,11 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
                 'kind': 'conflicting_cached_boundaries', 'reference': ref,
                 'detail': 'Overlapping cache entries give different verse boundaries; manual review is required.',
             })
+        unique_findings = {
+            (item['kind'], item['reference'], item['detail']): item
+            for item in report['findings']
+        }
+        report['findings'] = list(unique_findings.values())
         report['entries'] = dict(report['entries'])
         report['available_references'] = len(available)
         if include_source_references:
@@ -232,9 +282,14 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
         report['chapter_catalogue_coverage'] = []
         for book, expected in sorted(chapters_by_bible[bible_id].items()):
             observed_chapters = {ref[1] for ref in available if ref[0] == book}
+            catalogued_chapters = {
+                chapter for chapter in expected
+                if f'chapters/{book}.{chapter}/verses' in catalogues_by_bible[bible_id]
+            }
             report['chapter_catalogue_coverage'].append({
                 'book': book, 'expected': len(expected), 'cached': len(observed_chapters & expected),
                 'missing': sorted(expected - observed_chapters),
+                'catalogued': len(catalogued_chapters),
             })
             for chapter in sorted(observed_chapters - expected):
                 report['findings'].append({
@@ -258,6 +313,10 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
                 'cached_candidates': len(covered) if applicable else 0,
                 'missing_examples': missing[:30] if applicable else [],
                 'cached_examples': covered[:30] if applicable else [],
+                'catalogued_chapters': sum(
+                    1 for chapter in chapters_by_bible[bible_id].get(_BOOK_CODES[book], set())
+                    if f'chapters/{_BOOK_CODES[book]}.{chapter}/verses' in catalogues_by_bible[bible_id]),
+                'expected_chapters': len(chapters_by_bible[bible_id].get(_BOOK_CODES[book], set())),
             }
         report['scopes']['structure'] = {
             'state': ('findings' if report['findings'] else
@@ -269,6 +328,21 @@ def scan_numbering_cache(cache_path: Path, bible_ids=None, now=None, max_ttl_sec
                       'no_merged_groups_observed' if available else 'no_data'),
             'group_count': len(report['merged_groups']),
         }
+        if include_evidence:
+            previous = evidence_by_bible.get(bible_id, {})
+            report['evidence'] = {
+                'version': 1,
+                'ignore_cache_before': previous.get('ignore_cache_before', 0),
+                'catalogues': catalogues_by_bible[bible_id],
+                'observations': [
+                    [code, chapter, verse, first, last]
+                    for (code, chapter, verse), groups in sorted(available.items())
+                    for first, last in sorted(groups)
+                ],
+                'findings': [item for item in report['findings']
+                             if item['kind'] not in {'conflicting_cached_boundaries', 'chapter_not_in_cached_catalogue'}],
+                'merged_groups': report['merged_groups'],
+            }
     return {
         'api_requests': 0,
         'cache_path': str(cache_path.resolve()),

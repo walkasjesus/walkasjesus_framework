@@ -48,6 +48,10 @@ their heading toggles the entire settings body, including the legend, without
 resetting form values. Search dialogs stay outside that collapse. Bible-text and
 Strong's dictionary results appear in their own cards directly below Settings
 and remain visible when Settings is collapsed. Empty results take up no space.
+Selecting a search result scrolls to the passage beneath the navigation bar.
+If a translation reference cannot safely be mapped to Hebrew numbering, its
+source verse opens separately in that translation's numbering, without
+comparison or original-word study; the previous passage can be restored.
 Translation slots are counted by their own display state, not the visibility
 of the settings panel, so collapsing it preserves translations and chapter limits
 during navigation.
@@ -241,43 +245,78 @@ Console summaries show the translation ID and readable name from the already
 loaded catalogue, without extra API requests. Missing catalogue names are explicitly
 labelled as unavailable.
 
-The script checks fresh cache first and acquires missing risk passages directly
-using provider book, chapter and verse IDs. It does **not** use the study display
-mapping, so an unverified mapping cannot prevent acquiring its source evidence.
-Metadata resolves three-versus-four-chapter editions and prevents requesting
-nonexistent verse numbers. Only missing risk ranges are fetched, not whole Bibles.
+The script inventories provider book, chapter and verse IDs for every selected
+book, and acquires missing risk passages directly. It does **not** use the study
+display mapping, so an unverified mapping cannot prevent acquiring source
+evidence. Only missing risk passages are fetched, not whole Bibles. Metadata alone
+cannot establish that different translations' verses have the same meaning.
 
 ```bash
 cd walkasjesus_website
 ./check_bible_numbering.sh
-./check_bible_numbering.sh --language=nl
-./check_bible_numbering.sh --language=nl --books=all
-./check_bible_numbering.sh --language=nl --books='numbers'
+./check_bible_numbering.sh --translations=enabled
+./check_bible_numbering.sh --translations=dutch
+./check_bible_numbering.sh --books numbers
 ./check_bible_numbering.sh --bible-ids 89f6d2447cc48fbd-01 --books Joel
 ./check_bible_numbering.sh --max-requests 10
 ./check_bible_numbering.sh --cache-only --no-save --output /tmp/bible-numbering-report.json
+./check_bible_numbering.sh --bible-ids 89f6d2447cc48fbd-01 --refresh
 ```
 
 The default and maximum budget is **100 HTTP requests per run**, including
 catalogues and failed attempts. There are no automatic retries or redirects.
 Requests are spaced by 0.5 seconds (`--sleep` overrides). When the budget runs out,
-the script stops acquisition, writes its current report and resumes from fresh
-cache on the next run. Default acquisition order is Joel, Hosea, Psalms per
-translation. `--bible-ids` and `--books` narrow the work. Without explicit IDs, the
-script uses translations already present in the passage cache, including disabled
-translations previously cached. Licence-limited translations such as NBV21/BGT
-are **not automatically prefetched**; their existing cache is still checked.
+the script stores progress and resumes on the next run, including after cache
+expiry. The default is all books and translations present in the passage cache or
+previously saved evidence, including disabled cached translations.
+`--translations=enabled` selects all enabled API.Bible translations, and
+`--translations=dutch` only enabled Dutch API.Bible translations. Explicit
+`--bible-ids` select IDs outside the cache; combined with a non-default
+`--translations` selection they are restricted to that selection.
+Licence-limited translations such as NBV21/BGT are **not automatically
+prefetched**; fresh cache entries can still add evidence.
 `--language=nl` filters both reports and acquisition to Dutch translations from the
 already loaded catalogue, without a network lookup. It intersects with `--bible-ids`
 when both are given; absent catalogue languages cause an explicit error.
 Book names are case-insensitive canonical names (`numbers`, `ChroniclesFirstBook`,
-etc.); multiple names can follow `--books`. `--books=all` derives risk cases for all
-books from the local reference mappings, including Numbers, Chronicles and Malachi.
-Books without known mapping differences do not cause source acquisition. This does
-not prove they have no edition-specific merged/split verses; structural checks still
-inspect all fresh cached passages. Books without a local numbering mapping (the NT
-and deuterocanonical books) report `no_reference_mapping`, not successful verification.
-The default remains Joel, Hosea and Psalms.
+etc.); multiple names can follow `--books`. The local reference mappings supply risk
+cases for OT books including Numbers, Chronicles and Malachi. Books without a local
+mapping, including the NT, report `no_reference_mapping`, not successful verification;
+their provider chapter/verse catalogues are still inventoried.
+
+The database stores only provider IDs, verse-boundary observations and text-free
+findings, not scripture text. Back up the database and keep it across deployments:
+the separate API.Bible text cache retains its normal expiry and is not permanent.
+`--refresh` restarts evidence collection for the selected books and unrestricted
+translations; it ignores older cache entries and can span multiple runs. Run it
+**once**, then continue without `--refresh` so progress is not reset each day.
+Other books' saved evidence is retained. Restricted translations cannot be
+automatically refreshed. Back up before refreshing, since the selected evidence
+is reset before acquisition. `--refresh` requires saving and a positive budget.
+
+For example, after deploying, run migrations using the application's virtual
+environment:
+
+```bash
+cd /var/www/walkasjesus/current/walkasjesus_website/walkasjesus_website
+BIBLE_API_OFFLINE=1 ./venv/bin/python manage.py migrate
+```
+
+A daily cron job using the production paths from the deployment can then be
+configured as:
+
+```cron
+0 3 * * * /bin/bash /var/www/walkasjesus/current/walkasjesus_website/walkasjesus_website/check_bible_numbering.sh --cache-path /var/www/walkasjesus/current/walkasjesus_website/bible_api_cache.json --max-requests 100 >> /var/www/walkasjesus/current/walkasjesus_website/bible-numbering.log 2>&1
+```
+
+Ensure the cron user can read the application, use the virtual environment and
+write the database, cache directory and log. Adjust paths to the deployment.
+All numbering jobs using the same database must use the same cache path: the
+cache-specific lock rejects overlapping checks for that path. The budget is per run, not a
+shared daily quota: account separately for website requests and other cron jobs.
+The default SQLite database is `BASE_DIR/db.sqlite3`; if `BASE_DIR` changes per
+release, configure or link the database to persistent shared storage before
+running migrations and cron.
 
 The equivalent command is `python manage.py check_bible_numbering`. Both entry
 points keep ordinary API.Bible access disabled **before Django starts**, including
@@ -285,8 +324,8 @@ catalogue loading by model imports. Only the dedicated, counted acquisition clie
 can make requests after startup. `--cache-only` or `--max-requests 0` guarantees zero
 requests. `--no-save` skips database report writes, not source acquisition.
 
-The command reads `bible_api_cache.json`; acquired source responses are stored there
-with the configured 25-day TTL. `--cache-path` selects another existing file.
+The command defaults to the API.Bible client's cache path; `--cache-path` selects
+another existing file. Acquired text responses retain the configured 25-day TTL.
 If the file is empty or contains invalid JSON, the check stops without modifying it.
 Inspect the reported path and its size, stop any old cache-writing processes before
 rechecking, and restore a valid backup if the file is damaged. Do not clear the cache
@@ -295,17 +334,19 @@ current version so they use the same locking and atomic-write mechanism.
 Only fresh, expiry-bearing text-passage entries are examined; expired
 entries, legacy entries without a usable expiry, unsupported content formats and
 entries whose remaining TTL exceeds the configured 25-day lifetime are excluded.
-Missing data remains incomplete when the budget or licence prevents acquisition. The
+`untrusted_ttl` counts cache entries whose remaining lifetime exceeds that TTL;
+it does not itself mean a numbering error. Missing data remains incomplete when
+the budget or licence prevents acquisition. The
 command does not inspect Django's derived text cache because it often lacks the
 original provider verse markers.
 
 Reports identify missing requested verses, malformed/overlapping verse markers,
-empty verse text, conflicting cached boundaries and merged ranges. Fresh provider
-chapter catalogues supply chapter coverage counts where available; missing cached
-chapters are not treated as missing chapters in the translation. For selected OT books the
+empty verse text, conflicting boundaries and merged ranges. Provider chapter/verse
+catalogues supply chapter inventory counts; a missing cached chapter is not treated
+as missing from the translation. For selected OT books the
 local STEPBible mapping supplies expected risk cases; cached Hebrew or English
 references are only **available source evidence**, not proof of correct
-translation boundaries. Fresh book catalogues can mark OT checks inapplicable to
+translation boundaries. Book catalogues can mark OT checks inapplicable to
 NT-only editions. Equal counts do not prove equal verse boundaries.
 
 By default the latest text-free report is stored in the read-only admin overview.

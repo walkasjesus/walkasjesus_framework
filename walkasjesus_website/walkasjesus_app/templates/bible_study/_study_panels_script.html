@@ -1235,7 +1235,11 @@
           '1Pe': 'PeterFirstBook', '2Pe': 'PeterSecondBook', '1Jn': 'JohnFirstBook', '2Jn': 'JohnSecondBook',
           '3Jn': 'JohnThirdBook', 'Jud': 'Jude', 'Ju': 'Jude', 'Rev': 'Revelation'
         };
-        var book = lookup[match[1]] || lookup[String(match[1] || '').replace(/\.$/, '')] || '';
+        var bookKey = String(match[1] || '').replace(/\.$/, '');
+        var matchingKey = Object.keys(lookup).filter(function(key) {
+          return key.toLowerCase() === bookKey.toLowerCase();
+        })[0];
+        var book = lookup[bookKey] || lookup[matchingKey] || '';
         if (!book) {
           return null;
         }

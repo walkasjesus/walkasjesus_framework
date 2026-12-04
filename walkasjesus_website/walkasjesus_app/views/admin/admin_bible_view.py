@@ -67,6 +67,7 @@ class AdminBibleView(View):
         numbering_profiles = {
             'sv': _('KJV storage references; embedded Dutch references. Psalm titles are separated.'),
             'hsv': _('Uses SV references outside Psalms (not independently verified); Hebrew numbering in Psalms.'),
+            'openvertaling': _('Uses SV references outside Psalms (not independently verified); Hebrew numbering in Psalms.'),
             'kjv': _('KJV reference profile; Hebrew references are converted using STEPBible.'),
             'naardense': _('Hebrew numbering in Psalms, Hosea and Joel; other numbering differences are not verified.'),
             'cjb': _('Hebrew numbering in Hosea; other numbering differences are not verified.'),
@@ -74,7 +75,7 @@ class AdminBibleView(View):
         }
         reviews = {
             review.bible_id: review
-            for review in BibleNumberingReview.objects.all()
+            for review in BibleNumberingReview.objects.only('id', 'bible_id', 'scanned_at')
         }
 
         for bible in bibles:

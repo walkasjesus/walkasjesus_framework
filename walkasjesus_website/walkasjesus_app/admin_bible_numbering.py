@@ -31,7 +31,7 @@ class BibleNumberingReviewAdmin(admin.ModelAdmin):
             return _('No scan yet. Run check_bible_numbering.sh.')
         lines = [
             str(_('This is a structural report, not proof of correct verse boundaries.')),
-            str(_('Fresh cached references at scan time: %(count)s')) % {'count': obj.report.get('available_references', 0)},
+            str(_('Available source references, including saved evidence: %(count)s')) % {'count': obj.report.get('available_references', 0)},
             str(_('Cache entries: %(entries)s')) % {'entries': obj.report.get('entries', {})},
         ]
         acquisition = obj.report.get('acquisition', {})
@@ -45,14 +45,17 @@ class BibleNumberingReviewAdmin(admin.ModelAdmin):
             lines.append(str(_('The mapping changed since this scan; run the cache-only checks again.')))
         for coverage in obj.report.get('chapter_catalogue_coverage', []):
             lines.append(str(_('Chapter coverage: %(book)s %(cached)s / %(expected)s')) % coverage)
+            lines.append(str(_('Catalogued chapters: %(book)s %(catalogued)s / %(expected)s')) % {
+                **coverage, 'catalogued': coverage.get('catalogued', 0),
+            })
         states = {
-            'no_data': _('No fresh cache data'),
-            'incomplete': _('Incomplete cache coverage'),
+            'no_data': _('No saved or fresh source evidence'),
+            'incomplete': _('Incomplete source evidence'),
             'cached_candidates_available': _('Source references available; no automatic mapping approval'),
             'not_applicable': _('Not applicable to this edition'),
             'findings': _('Structural findings require review'),
-            'no_structural_issues_detected': _('No structural issues detected in cached passages'),
-            'no_merged_groups_observed': _('No merged ranges observed in cached passages'),
+            'no_structural_issues_detected': _('No structural issues detected in source evidence'),
+            'no_merged_groups_observed': _('No merged ranges observed in source evidence'),
             'no_known_numbering_differences': _('No numbering differences in the local reference mapping'),
             'no_reference_mapping': _('No local numbering reference mapping available'),
         }
@@ -60,7 +63,7 @@ class BibleNumberingReviewAdmin(admin.ModelAdmin):
         for scope, result in obj.report.get('scopes', {}).items():
             lines.append(f"{labels.get(scope, scope)}: {states.get(result['state'], result['state'])}")
             if 'expected_cases' in result:
-                lines.append(str(_('Cached candidate references: %(cached)s / %(expected)s')) % {
+                lines.append(str(_('Available candidate references: %(cached)s / %(expected)s')) % {
                     'cached': result['cached_candidates'], 'expected': result['expected_cases'],
                 })
                 lines.append(str(_('Missing examples: %(references)s')) % {

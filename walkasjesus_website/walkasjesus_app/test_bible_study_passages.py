@@ -33,7 +33,7 @@ from walkasjesus_app.lib.strongs_service import (
     psalm_hebrew_reference,
     psalm_verse_mapping,
 )
-from walkasjesus_app.models.bibles import LocalStatenvertalingBible
+from walkasjesus_app.models.bibles import LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
 
 
@@ -46,6 +46,8 @@ class BibleNumberingAdminTest(TestCase):
         bibles = [
             SimpleNamespace(id='unknown', name='Unknown translation', abbreviation='UNK', language='en'),
             SimpleNamespace(id='hsv', name='Herziene Statenvertaling', abbreviation='HSV', language='nl'),
+            LocalOpenVertalingBible('openvertaling'),
+            LocalOpenVertalingBible('openvertaling-parafrase'),
         ]
         translations.return_value.all.return_value = bibles
         metadata.objects.filter.return_value.exists.return_value = True
@@ -59,7 +61,8 @@ class BibleNumberingAdminTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Verse numbering profile and limitations')
         self.assertContains(response, 'Verse numbering for this translation has not been verified.')
-        self.assertContains(response, 'not independently verified')
+        self.assertContains(response, 'not independently verified', count=3)
+        self.assertContains(response, 'OpenVertaling Paraphrase')
         request.user.is_staff = False
         self.assertEqual(AdminBibleView.as_view()(request).status_code, 302)
 
@@ -465,6 +468,20 @@ class BibleStudyPassagesTest(TestCase):
         self.assertIn('Choose another translation', response.json()['verse_warnings']['3'])
         self.assertNotIn('not verified', response.json()['verse_warnings']['3'])
         verses.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_unmapped_search_result_can_load_translation_numbering(self, translations, quota):
+        translations.return_value.get.return_value = self.bible
+        with patch.object(self.bible, 'verses', return_value='Source verse.') as verses:
+            response = self.client.post(reverse('commandments:bible_study_verses'), {
+                'bible_id': 'bgt', 'book': 'Hosea', 'chapter': 2,
+                'start_verse': 3, 'end_verse': 3, 'reference_system': 'translation',
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['verses'], {'3': 'Source verse.'})
+        self.assertEqual(response.json()['verse_references'], {'3': '2:3'})
+        verses.assert_called_once_with(BibleLibBibleBooks.Hosea, 2, 3, 2, 3, include_titles=False)
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')

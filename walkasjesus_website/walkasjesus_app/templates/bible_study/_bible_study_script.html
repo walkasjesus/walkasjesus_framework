@@ -34,7 +34,10 @@
 
   function mapOriginalReference(parsed, referenceSystem) {
     var mappings = englishToHebrew;
-    if (referenceSystem === 'translation') {
+    if (referenceSystem === 'openvertaling') {
+      if (parsed.book === 'Psalms') { return parsed; }
+      mappings = dutchToHebrew;
+    } else if (referenceSystem === 'translation') {
       var bible = (currentBibleStudyState().bibles || [])[0] || {};
       var isOpenVertaling = bible.id === 'openvertaling' || bible.id === 'openvertaling-parafrase';
       if ((isOpenVertaling || /herziene statenvertaling|\bhsv\b/i.test(bible.displayName || '')) && parsed.book !== 'Psalms') {
@@ -53,25 +56,13 @@
     } else if (referenceSystem !== 'english') {
       return parsed;
     }
-    var references = mappings[parsed.book] || {};
-    if (references[parsed.chapter + ':' + parsed.startVerse] === null ||
-        references[parsed.chapter + ':' + parsed.endVerse] === null) {
-      return null;
-    }
-    var startMatches = references[parsed.chapter + ':' + parsed.startVerse] || [];
-    var endMatches = references[parsed.chapter + ':' + parsed.endVerse] || [];
-    var start = startMatches[0] || [Number(parsed.chapter), Number(parsed.startVerse)];
-    var end = endMatches[endMatches.length - 1] || [Number(parsed.chapter), Number(parsed.endVerse)];
-    return $.extend({}, parsed, {
-      chapter: String(start[0]),
-      startVerse: String(start[1]),
-      endVerse: String(end[0] === start[0] ? end[1] : start[1]),
-      crossChapterMapping: end[0] !== start[0]
-    });
+    return window.WAJBibleStudyPanels.mapHebrewReference(parsed, mappings);
   }
 
   var originalPanels = window.WAJBibleStudyPanels.create($('.bible-study-shell'), {
     referenceSystem: 'hebrew',
+    exploreMeanings: true,
+    initMeaningSelect: function($select) { ensureSelectpicker($select, true); },
     mapReference: mapOriginalReference,
     getState: currentBibleStudyState,
     bookLabel: bibleStudyBookLabel,
@@ -2519,7 +2510,7 @@
     });
   }
 
-  function ensureSelectpicker($select) {
+  function ensureSelectpicker($select, meaningSearch) {
     if ($select.length && $.fn.selectpicker) {
       $select.closest('.bible-study-select-wrap').removeClass('native-combo-enabled');
       $select.siblings('.native-combo-input, .native-combo-datalist, .bs-native-combo-menu').remove();
@@ -2577,7 +2568,9 @@
       $menu.empty();
 
       if (!items.length) {
-        $menu.append('<div class="bs-native-combo-empty">{% trans "No matching translation found." %}</div>');
+        $menu.append('<div class="bs-native-combo-empty">' + (meaningSearch
+          ? '{% trans "No matching meaning found." %}'
+          : '{% trans "No matching translation found." %}') + '</div>');
         return;
       }
 
@@ -2636,6 +2629,9 @@
       $input = $('<input type="search" class="native-combo-input" autocomplete="off">')
         .attr('data-select-id', selectId)
         .insertAfter($select);
+      if ($select.attr('aria-label')) {
+        $input.attr('aria-label', $select.attr('aria-label'));
+      }
 
       $input.on('focus click', function() {
         openNativeComboMenu();
@@ -2644,10 +2640,20 @@
       $input.on('keydown', function(event) {
         if (event.key === 'Escape') {
           closeNativeComboMenu();
+        } else if (meaningSearch && event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (!$wrap.hasClass('native-combo-open')) { openNativeComboMenu(); }
+          $menu.find('.bs-native-combo-option').first().focus();
         }
       });
 
       $input.on('input change', function() {
+        if (meaningSearch) {
+          refreshNativeComboMenu();
+          $wrap.addClass('native-combo-open');
+          $menu.addClass('is-open');
+          return;
+        }
         var typed = $.trim(String($input.val() || '')).toLowerCase();
         var selectedValue = '';
         $select.find('option').each(function() {
@@ -2677,12 +2683,33 @@
       $menu.on('mousedown', '.bs-native-combo-option', function(event) {
         event.preventDefault();
         var value = String($(this).attr('data-value') || '');
+        if (meaningSearch) {
+          $select.val(value).trigger('change');
+          return;
+        }
         setPickerValue($select, value);
         var selectedLabel = $.trim($select.find('option:selected').text());
         $input.val(selectedLabel);
         closeNativeComboMenu();
         queueBibleStudyAutoApply(0);
       });
+      if (meaningSearch) {
+        $menu.on('keydown', '.bs-native-combo-option', function(event) {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            $select.val(String($(this).attr('data-value') || '')).trigger('change');
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            closeNativeComboMenu();
+            $input.focus();
+            closeNativeComboMenu();
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            var $next = event.key === 'ArrowDown' ? $(this).next('.bs-native-combo-option') : $(this).prev('.bs-native-combo-option');
+            if ($next.length) { $next.focus(); }
+          }
+        });
+      }
     }
 
     syncNativeComboInput();
@@ -3449,7 +3476,6 @@
   syncBibleStudyOriginalToggleButtons();
   updateBibleStudyScripturaVisibility();
   ensureBibleStudyCopyButtons(currentBibleStudyState());
-  bsInitPassageInput();
   bsInitSearchScopePicker();
   bsSyncAdvancedSearchControls();
   bsSyncAdvancedSearchControls('bs-dictionary-search');

@@ -15,6 +15,23 @@
     }
   });
   window.WAJBibleStudyPanels = {
+    mapHebrewReference: function(parsed, mappings) {
+      var references = mappings[parsed.book] || {};
+      if (references[parsed.chapter + ':' + parsed.startVerse] === null ||
+          references[parsed.chapter + ':' + parsed.endVerse] === null) {
+        return null;
+      }
+      var startMatches = references[parsed.chapter + ':' + parsed.startVerse] || [];
+      var endMatches = references[parsed.chapter + ':' + parsed.endVerse] || [];
+      var start = startMatches[0] || [Number(parsed.chapter), Number(parsed.startVerse)];
+      var end = endMatches[endMatches.length - 1] || [Number(parsed.chapter), Number(parsed.endVerse)];
+      return $.extend({}, parsed, {
+        chapter: String(start[0]),
+        startVerse: String(start[1]),
+        endVerse: String(end[0] === start[0] ? end[1] : start[1]),
+        crossChapterMapping: end[0] !== start[0]
+      });
+    },
     create: function($root, options) {
       var $preview = $($('#waj-reference-preview-template').html()).appendTo('body');
       var previewTitleId = 'waj-reference-preview-title-' + (++previewSequence);
@@ -26,6 +43,7 @@
       var bsReferencePreviewToken = 0;
       var bsStrongsTranslationActive = false;
       var bsStrongsTranslationRequestVersion = 0;
+      var meaningExperiments = {};
       var BS_OCCURRENCE_CHUNK_SIZE = 25;
 
       function originalTextShared() { return window.WAJOriginalTextShared; }
@@ -45,7 +63,7 @@
         return '<i class="fa fa-spinner fa-spin verse-loading-spinner verse-loading-spinner-' + (source === 'cache' ? 'cache' : 'api') + '"></i>';
       }
       function bibleStudyOriginalRangeKey(state) {
-        return ['original', options.referenceSystem || 'english', String(state.book || ''), String(state.chapter || ''), String(state.startVerse || ''), String(state.endVerse || '')].join('|');
+        return ['original', options.referenceSystem || 'english', options.includeReferenceMetadata ? 'metadata' : '', String(state.book || ''), String(state.chapter || ''), String(state.startVerse || ''), String(state.endVerse || '')].join('|');
       }
 
       function bibleStudyOriginalPanelsHtml(state, verseNumber) {
@@ -56,7 +74,7 @@
         }));
         var spinnerSource = bibleStudyOriginalCache[rangeKey] || bibleStudyOriginalCache[verseKey] ? 'cache' : 'api';
         var uiLang = String($root.data('commentary-language') || '').slice(0, 2);
-        var translateBtnHtml = (uiLang && uiLang !== 'en')
+        var translateBtnHtml = (uiLang && uiLang !== 'en' && uiLang !== 'nl')
           ? '<button type="button" class="btn btn-sm btn-outline-secondary bs-strongs-translate-btn mt-1 mb-1" data-verse="' + escapeHtml(String(verseNumber)) + '" title="{% trans "Auto-translate definitions to your language" %}">' +
             '<i class="fa fa-language mr-1"></i><span class="bs-translate-btn-label">{% trans "Translate" %}</span>' +
             '</button>'
@@ -67,6 +85,8 @@
           '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border">{% trans "Hover / click words" %}</span></div>' +
           '<div class="bs-original-sentence">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-original-word-cloud">' + verseSpinnerHtml(spinnerSource) + '</div>' +
+          (options.exploreMeanings ? '<details class="bs-meaning-experiment"><summary>{% trans "Explore word meanings" %}</summary>' +
+          '<div class="bs-meaning-experiment-content">' + verseSpinnerHtml(spinnerSource) + '</div></details>' : '') +
           '</div></div>' +
           '<div class="col-lg-6 mb-2">' +
           '<div class="bible-study-original-card bible-study-original-detail-card" data-verse="' + escapeHtml(String(verseNumber)) + '" data-range-key="' + escapeHtml(rangeKey) + '">' +
@@ -98,7 +118,8 @@
           return;
         }
 
-        var $elements = $card.find('.bs-translatable-text');
+        var $elements = $card.find(targetLanguage === 'nl'
+          ? '.bs-original-english-section .bs-translatable-text' : '.bs-translatable-text');
         var needed = [];
         $elements.each(function() {
           var $el = $(this);
@@ -145,6 +166,10 @@
             });
           },
           error: function(xhr) {
+            if (!bsStrongsTranslationActive || requestVersion !== bsStrongsTranslationRequestVersion ||
+                !$.contains(document, $card[0])) {
+              return;
+            }
             console.error("Failed to translate Strong's details:", xhr.status, xhr.responseText);
             $card.find('.bs-translation-error').remove();
             $card.find('.bs-original-word-detail').prepend(
@@ -155,7 +180,8 @@
       }
 
       function revertStrongsTranslation($card) {
-        $card.find('.bs-translatable-text').each(function() {
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        $card.find(isDutch ? '.bs-original-english-section .bs-translatable-text' : '.bs-translatable-text').each(function() {
           var $el = $(this);
           var original = $el.data('originalText');
           if (original) { $el.html(originalTextShared().hebrewStemLabelHtml(original)); }
@@ -568,13 +594,15 @@
             '<div class="bs-original-root-head">' +
               (detailUrl ? '<a class="bs-original-strong-link" href="' + escapeHtml(detailUrl) + '"><strong>' + escapeHtml(strongsNumber) + '</strong></a>' : '<strong>' + escapeHtml(strongsNumber) + '</strong>') +
               ((item && item.lemma) ? '<span class="bs-unique-hebrew-css ' + originalTextShared().hebrewLemmaClass(item) + '">' + escapeHtml(item.lemma) + '</span>' : '') +
-              ((item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
+              ((!options.isRoot && item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
               (metaBits.length ? '<span class="bs-original-count-badge">' + metaBits.join(' · ') + '</span>' : '') +
               bibleStudyExternalLexiconLinksHtml(item, strongsNumber) +
             '</div>' +
-            definitionHtml +
-            meaningsHtml +
-            usageOutlineHtml +
+            (options.isRoot && item.transliteration ? '<p class="mb-1"><small>{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</small></p>' : '') +
+            (options.isRoot && item.pronunciation ? '<p class="mb-1"><small>{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</small></p>' : '') +
+            (options.isRoot && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+              ? bibleStudyDutchSourcesHtml(item) + bibleStudyEnglishSectionHtml(item, meaningsHtml)
+              : definitionHtml + meaningsHtml + usageOutlineHtml) +
           '</div>';
       }
 
@@ -593,7 +621,7 @@
 
       function bibleStudyRootWordsHtml(rootWords) {
         return (rootWords || []).map(function(rootWord) {
-          return bibleStudyRelatedWordCardHtml(rootWord, { showCountMeta: false });
+          return bibleStudyRelatedWordCardHtml(rootWord, { showCountMeta: false, isRoot: true });
         }).join('');
       }
 
@@ -708,8 +736,8 @@
           '<p class="mb-0 bs-translatable-text">' + escapeHtml(kjvDefinition) + '</p></div>';
       }
 
-      function bibleStudyLocalUsageHtml(candidate, sourceName) {
-        var usage = (candidate && candidate.local_usage) || [];
+      function bibleStudyLocalUsageHtml(candidate, sourceName, openvertaling, expanded) {
+        var usage = (candidate && candidate[openvertaling ? 'openvertaling_usage' : 'local_usage']) || [];
         if (!usage.length || !sourceName) {
           return '';
         }
@@ -717,17 +745,47 @@
           var label = String((item && item.label) || '').trim();
           var count = parseInt((item && item.count) || 0, 10) || 0;
           var refs = (item && item.references) || [];
-          var btn = count ? bibleStudyOccurrenceButtonHtml(label, count, refs) : '';
+          var previewRefs = openvertaling ? refs.map(function(reference) {
+            return {label: reference, reference: reference, reference_system: 'openvertaling'};
+          }) : refs;
+          var btn = count && (!openvertaling || options.mapReference)
+            ? bibleStudyOccurrenceButtonHtml(label, count, previewRefs) : '';
+          var plainRefs = openvertaling && !options.mapReference && (count || refs.length)
+            ? '<small> (' + (count ? escapeHtml(String(count)) + 'x' : '') +
+              (count && refs.length ? ': ' : '') + escapeHtml(refs.slice(0, 3).join(', ')) +
+              (refs.length > 3 ? ' …' : '') + ')</small>' : '';
           return '<li><div class="bs-original-usage-item">' +
             '<div class="bs-original-usage-copy">' +
               '<span>' + escapeHtml(label) + '</span>' +
-              (btn ? ' ' + btn : '') +
+              (btn ? ' ' + btn : plainRefs) +
             '</div>' +
           '</div></li>';
         }).join('');
-        return '<div class="bs-original-detail-section"><span class="bs-original-detail-label">' +
-          escapeHtml(String(sourceName)) + '</span>' +
-          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items + '</ol></div>';
+        return '<details class="bs-original-detail-section bs-original-source-section"' + (expanded ? ' open' : '') +
+          '><summary>' + escapeHtml(String(sourceName)) + '</summary>' +
+          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items + '</ol></details>';
+      }
+
+      function bibleStudyDutchSourcesHtml(candidate) {
+        var firstBible = (currentBibleStudyState().bibles || [])[0] || {};
+        var name = String(firstBible.displayName || '');
+        var firstIsSV = firstBible.id === 'svv-statenvertaling' ||
+          (/statenvertaling/i.test(name) && !/herziene/i.test(name));
+        var sv = bibleStudyLocalUsageHtml(candidate, '{% trans "Statenvertaling meanings" %}', false, firstIsSV);
+        var ov = bibleStudyLocalUsageHtml(candidate, '{% trans "OpenVertaling meanings" %}', true, !firstIsSV);
+        return firstIsSV ? sv + ov : ov + sv;
+      }
+
+      function bibleStudyEnglishSectionHtml(candidate, extraHtml) {
+        var content = bibleStudyUsageSectionHtml(candidate || {}) + bibleStudyKjvUsageHtml(candidate || {}) +
+          ((candidate && candidate.definition)
+            ? '<div class="bs-original-detail-section"><span class="bs-original-detail-label">{% trans "Strongs Definitions" %}</span><p class="mb-0 bs-translatable-text">' +
+                escapeHtml(candidate.definition) + '</p></div>' : '') + (extraHtml || '');
+        return content ? '<details class="bs-original-english-section"><summary>{% trans "Outline of Biblical Usage in English" %}</summary>' +
+          '<button type="button" class="btn btn-sm btn-outline-secondary bs-strongs-translate-btn mt-1 mb-1' +
+          (bsStrongsTranslationActive ? ' active' : '') + '"><i class="fa fa-language mr-1"></i><span class="bs-translate-btn-label">' +
+          (bsStrongsTranslationActive ? '{% trans "Show original" %}' : '{% trans "Translate" %}') + '</span></button>' +
+          content + '</details>' : '';
       }
 
       function closeBibleStudyReferencePreview() {
@@ -804,6 +862,7 @@
           chapter: parseInt(parsed.chapter, 10) || 1,
           startVerse: parseInt(parsed.startVerse, 10) || 1,
           endVerse: parseInt(parsed.endVerse, 10) || parseInt(parsed.startVerse, 10) || 1,
+          referenceSystem: parsed.referenceSystem || options.referenceSystem || 'english',
           bibles: [bible]
         };
         var previewCacheKey = bibleStudyPreviewCacheKey(bible.id, (referenceSystem || 'english') + '|' + reference);
@@ -864,6 +923,142 @@
         $shell.find('.bs-original-word-btn[data-word-index="' + wordIndex + '"]').toggleClass('is-hovered', !!hovering);
         $shell.find('.bs-original-word-translation[data-word-index="' + wordIndex + '"]').toggleClass('is-hovered', !!hovering);
         syncBibleStudyAlignedHover(String($shell.data('verse') || ''), wordIndex, hovering);
+      }
+
+      function meaningExperimentKey(state, verse) {
+        return [options.referenceSystem || 'english', state.book, state.chapter, verse].join('|');
+      }
+
+      function meaningExperimentParts(word) {
+        var candidates = word.candidates || [];
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var components = (word.word_components || []).filter(function(component) {
+          return component.role && !/^H90(1[4-9])/.test(String(component.strongs_number || ''));
+        });
+        if (!components.length) {
+          components = [{surface: word.text, role: 'word', display_gloss_parts: word.display_gloss_parts}];
+        }
+        return components.map(function(component) {
+          var componentCode = normalizeBibleStudyStrongsCode(component.strongs_number || '').replace(/[A-Z]+$/, '');
+          var matching = componentCode ? candidates.filter(function(candidate) {
+            return normalizeBibleStudyStrongsCode(candidate.strongs_number) === componentCode;
+          }) : candidates;
+          var choices = [];
+          function add(label) {
+            label = String(label || '').trim();
+            if (!label) { return; }
+            var existing = choices.find(function(choice) { return choice.label.toLowerCase() === label.toLowerCase(); });
+            if (!existing) { choices.push({label: label}); }
+          }
+          var contextual = (component.display_gloss_parts || []).map(function(part) { return part.text; }).join(' ').trim();
+          add(contextual || component.local_gloss || (component.role === 'word' ? word.local_gloss : ''));
+          var possible = (component.possible_meanings || {})[isDutch ? 'nl' : 'en'];
+          String(possible || '').split(',').forEach(function(meaning) {
+            add(meaning);
+          });
+          matching.forEach(function(candidate) {
+            (candidate.local_usage || []).forEach(function(usage) {
+              add(usage.label);
+            });
+            (candidate.openvertaling_usage || []).forEach(function(usage) {
+              add(usage.label);
+            });
+            if (!isDutch) {
+              (candidate.possible_translations || []).forEach(function(meaning) {
+                add(meaning);
+              });
+            }
+          });
+          if (!choices.length) {
+            add('[{% trans "No meaning available" %}]');
+          }
+          return {surface: component.surface || word.text, choices: choices};
+        });
+      }
+
+      function renderMeaningExperiment($shell, state, verseNumber, versePayload) {
+        var words = versePayload.words || [];
+        var key = meaningExperimentKey(state, verseNumber);
+        var experiment = meaningExperiments[key] || {order: [], choices: {}, partsEnabled: {}};
+        meaningExperiments[key] = experiment;
+        var $content = $shell.find('.bs-meaning-experiment-content');
+        var rows = words.map(function(word, index) {
+          if (!word || !word.clickable) { return ''; }
+          var parts = meaningExperimentParts(word);
+          if (!parts.length) { return ''; }
+          var fullRendering = meaningCurrentRendering(word);
+          var useParts = meaningUsesParts(experiment, index, parts, fullRendering);
+          var controls = parts.map(function(part, partIndex) {
+            var choiceKey = index + ':' + partIndex;
+            var selected = experiment.choices[choiceKey] || 0;
+            if (selected >= part.choices.length) { selected = 0; }
+            var selectId = 'bs-meaning-' + previewTitleId + '-' + verseNumber + '-' + index + '-' + partIndex;
+            var select = '<label for="' + escapeHtml(selectId) + '">' + escapeHtml(String(part.surface || '')) + '</label>' +
+              '<div class="select bible-study-select-wrap bs-meaning-select-wrap"><select id="' + escapeHtml(selectId) +
+              '" class="bs-meaning-select" aria-label="' + escapeHtml(String(part.surface || '')) + '" data-word-index="' + index +
+              '" data-part-index="' + partIndex + '">' + part.choices.map(function(choice, choiceIndex) {
+                return '<option value="' + choiceIndex + '"' + (choiceIndex === selected ? ' selected' : '') + '>' +
+                  escapeHtml(choice.label) + '</option>';
+              }).join('') + '</select></div>';
+            return '<div class="bs-meaning-part">' + select +
+              '<button type="button" class="bs-meaning-cycle" data-direction="-1" aria-label="{% trans "Previous meaning" %}: ' + escapeHtml(String(part.surface || '')) + '"' +
+              (selected === 0 ? ' disabled' : '') + '>‹</button>' +
+              '<button type="button" class="bs-meaning-cycle" data-direction="1" aria-label="{% trans "Next meaning" %}: ' + escapeHtml(String(part.surface || '')) + '"' +
+              (selected === part.choices.length - 1 ? ' disabled' : '') + '>›</button></div>';
+          }).join('');
+          return '<div class="bs-meaning-word"><label class="bs-meaning-word-label"><input type="checkbox" class="bs-meaning-include" data-word-index="' +
+            index + '"' + (experiment.order.indexOf(index) >= 0 ? ' checked' : '') + '> <span dir="auto">' +
+            escapeHtml(String(word.text || '')) + '</span></label>' +
+            (parts.length > 1 && fullRendering ? '<label class="bs-meaning-mode"><input type="checkbox" class="bs-meaning-use-parts" data-word-index="' +
+              index + '"' + (useParts ? ' checked' : '') + '> {% trans "Combine word parts instead of the current rendering" %}</label>' : '') +
+            '<div class="bs-meaning-parts">' + controls + '</div></div>';
+        }).join('');
+        var selectedWords = experiment.order.map(function(index, position) {
+          var word = words[index];
+          if (!word) { return ''; }
+          var parts = meaningExperimentParts(word);
+          var fullRendering = meaningCurrentRendering(word);
+          var label = meaningUsesParts(experiment, index, parts, fullRendering)
+            ? parts.map(function(part, partIndex) {
+                return part.choices[experiment.choices[index + ':' + partIndex] || 0].label;
+              }).join(' ') : fullRendering;
+          return '<span class="bs-meaning-chip"><span>' + escapeHtml(label) + '</span>' +
+            '<button type="button" class="bs-meaning-move" data-position="' + position + '" data-direction="-1" aria-label="{% trans "Move word left" %}"' +
+            (position === 0 ? ' disabled' : '') + '>←</button>' +
+            '<button type="button" class="bs-meaning-move" data-position="' + position + '" data-direction="1" aria-label="{% trans "Move word right" %}"' +
+            (position === experiment.order.length - 1 ? ' disabled' : '') + '>→</button></span>';
+        }).join('');
+        $content.data('experimentKey', key);
+        $content.html(
+          '<p class="small">{% trans "Choose meanings or select words to build a phrase. Changing a meaning adds its word; reorder selected words with the arrows." %}</p>' +
+          '<p class="small text-muted">{% trans "A meaning used elsewhere does not automatically fit this context or grammatical form. This is an exploration, not a Bible translation. Choices last only while this page is open." %}</p>' +
+          (versePayload.openvertaling_usage_unavailable ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
+          '<p class="small text-muted">{% trans "Combining word parts can omit unlinked words such as articles; no words are added automatically." %}</p>' +
+          '<div class="bs-meaning-result" aria-live="polite">' +
+          (selectedWords || '<span class="text-muted">{% trans "Select words below to start." %}</span>') + '</div>' +
+          '<button type="button" class="bs-meaning-reset">{% trans "Reset exploration" %}</button>' +
+          '<div class="bs-meaning-words">' + (rows || '<p>{% trans "No word meanings available for this verse." %}</p>') + '</div>');
+        if (options.initMeaningSelect) {
+          $content.find('.bs-meaning-select').each(function() { options.initMeaningSelect($(this)); });
+        }
+      }
+
+      function meaningCurrentRendering(word) {
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        return (word.display_gloss_parts || []).map(function(part) { return part.text; }).join(' ').trim() ||
+          String(word.local_gloss || (isDutch ? '' : word.context_gloss || word.translation_label) || '').trim();
+      }
+
+      function meaningUsesParts(experiment, index, parts, fullRendering) {
+        if (Object.prototype.hasOwnProperty.call(experiment.partsEnabled, index)) {
+          return experiment.partsEnabled[index];
+        }
+        return parts.length <= 1 || !fullRendering;
+      }
+
+      function updateMeaningExperiment($content) {
+        var $shell = $content.closest('.bible-study-original-shell');
+        renderMeaningExperiment($shell, $shell.data('experimentState'), String($shell.data('verse')), $shell.data('versePayload'));
       }
 
       function selectBibleStudyOriginalWord(verseNumber, wordIndex) {
@@ -927,7 +1122,11 @@
         }
 
         $.each(selectedWord.candidates || [], function(_, candidate) {
-          var usageHtml = bibleStudyUsageSectionHtml(candidate || {});
+          var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+          var englishHtml = !isDutch ? bibleStudyUsageSectionHtml(candidate || {}) + bibleStudyKjvUsageHtml(candidate || {}) +
+            ((candidate && candidate.definition)
+              ? '<div class="bs-original-detail-section"><span class="bs-original-detail-label">{% trans "Strongs Definitions" %}</span><p class="mb-0 bs-translatable-text">' +
+                  escapeHtml(candidate.definition) + '</p></div>' : '') : '';
           var candidateReference = firstBibleStudyReferenceForCandidate(candidate || {});
           var strongDetailUrl = bibleStudyStrongDetailUrl(
             (candidate && candidate.strongs_number) || '',
@@ -985,20 +1184,15 @@
                 '</small></p>'
               : '') +
 
-            usageHtml +
+            (isDutch ? bibleStudyDutchSourcesHtml(candidate || {}) : '') +
+            (versePayload && versePayload.openvertaling_usage_unavailable
+              ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
+            (!isDutch ? englishHtml : '') +
 
-            bibleStudyLocalUsageHtml(candidate || {}, String((versePayload && versePayload.local_source_name) || '')) +
-
-            bibleStudyKjvUsageHtml(candidate || {}) +
-
-            ((candidate && candidate.definition)
-              ? '<div class="bs-original-detail-section"><span class="bs-original-detail-label">{% trans "Strongs Definitions" %}</span><p class="mb-0 bs-translatable-text">' +
-                  escapeHtml(candidate.definition) +
-                '</p></div>'
-              : '') +
+            (isDutch ? bibleStudyEnglishSectionHtml(candidate || {}) : '') +
 
             ((rootWordsHtml || (candidate && candidate.derivation))
-              ? '<div class="bs-original-detail-section"><span class="bs-original-detail-label">{% trans "Root Word" %}</span>' +
+              ? '<div class="bs-original-detail-section bs-original-root-section"><span class="bs-original-detail-label">{% trans "Root Word" %}</span>' +
                   rootWordsHtml +
                   ((candidate && candidate.derivation && !rootWordsHtml)
                     ? '<p class="mb-0 bs-translatable-text">' +
@@ -1054,12 +1248,21 @@
           var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
 
           $shell.data('versePayload', versePayload || {});
+          $shell.data('experimentState', $.extend({}, state));
+          $shell.find('.bs-meaning-experiment').off('toggle.meaning').on('toggle.meaning', function() {
+            if (this.open) {
+              renderMeaningExperiment($shell, $shell.data('experimentState'), String($shell.data('verse')), $shell.data('versePayload'));
+            }
+          });
           $shell.find('.bs-original-sentence').attr('class', sentenceClass).html(
             '<div class="bs-original-source-badge">' + escapeHtml(String((versePayload && versePayload.source_bible_name) || '')) + '</div>' +
             (languageCode === 'hbo' ? '<div class="bs-hebrew-color-legend"><span class="bs-hebrew-part-root">{% trans "Root word" %}</span> / <span class="bs-hebrew-part-prefix">{% trans "Prefix / service word" %} · {% trans "Suffix" %} · {% trans "Grammatical element" %}</span></div>' : '') +
             buildOriginalSentenceHtml(words, languageCode)
           );
           $shell.find('.bs-original-word-cloud').html(wordButtonsHtml || '<p class="bs-original-detail-empty mb-0">{% trans "No original-language word data found for this verse." %}</p>');
+          if ($shell.find('.bs-meaning-experiment').prop('open')) {
+            renderMeaningExperiment($shell, state, verseNumber, versePayload || {});
+          }
 
           renderOriginalWordDetail($detailCard, versePayload || {}, firstSelectableOriginalWordIndex(words));
           syncOriginalSentenceSelection($shell, firstSelectableOriginalWordIndex(words));
@@ -1148,6 +1351,7 @@
               start_verse: startVerse,
               end_verse: state.endVerse,
               compact_references: '1',
+              include_reference_metadata: options.includeReferenceMetadata ? '1' : '0',
               reference_system: options.referenceSystem || 'english'
             },
             success: function(payload) {
@@ -1159,6 +1363,14 @@
                 return;
               }
               var verses = payload && payload.verses;
+              if (options.includeReferenceMetadata && (!payload.dutch_to_hebrew || typeof payload.dutch_to_hebrew !== 'object')) {
+                console.error('Missing OpenVertaling reference metadata');
+                finish(null, '{% trans "Could not load text at the moment." %}');
+                return;
+              }
+              if (options.includeReferenceMetadata) {
+                merged.dutch_to_hebrew = payload.dutch_to_hebrew;
+              }
               if (!verses || !Object.prototype.hasOwnProperty.call(verses, String(startVerse))) {
                 console.error('Missing original-text verse in response:', state.book, state.chapter, startVerse);
                 finish(null, '{% trans "No original-language word data found for this verse." %}');
@@ -1226,7 +1438,7 @@
           'Ezr': 'Ezra', 'Neh': 'Nehemiah', 'Est': 'Esther', 'Psa': 'Psalms', 'Pro': 'Proverbs', 'Ecc': 'Ecclesiastes',
           'Sng': 'SongOfSolomon', 'Sos': 'SongOfSolomon', 'Isa': 'Isaiah', 'Jer': 'Jeremiah', 'Lam': 'Lamentations',
           'Ezk': 'Ezekiel', 'Dan': 'Daniel', 'Hos': 'Hosea', 'Jol': 'Joel', 'Amo': 'Amos', 'Oba': 'Obadiah',
-          'Obd': 'Obadiah', 'Jon': 'Jonah', 'Mic': 'Micah', 'Nah': 'Nahum', 'Hab': 'Habakkuk', 'Zep': 'Zephaniah',
+          'Obd': 'Obadiah', 'Jon': 'Jonah', 'Mic': 'Micah', 'Nah': 'Nahum', 'Nam': 'Nahum', 'Hab': 'Habakkuk', 'Zep': 'Zephaniah',
           'Hag': 'Haggai', 'Zec': 'Zechariah', 'Mal': 'Malachi', 'Mat': 'Matthew', 'Mrk': 'Mark', 'Luk': 'Luke',
           'Jhn': 'John', 'Joh': 'John', 'Act': 'Acts', 'Rom': 'Romans', '1Co': 'CorinthiansFirstBook',
           '2Co': 'CorinthiansSecondBook', 'Gal': 'Galatians', 'Eph': 'Ephesians', 'Php': 'Philippians', 'Col': 'Colossians',
@@ -1266,7 +1478,7 @@
         var inactiveLabel = '{% trans "Translate" %}';
         $root.find('.bs-translate-btn-label').text(bsStrongsTranslationActive ? activeLabel : inactiveLabel);
         $root.find('.bs-strongs-translate-btn').toggleClass('active', bsStrongsTranslationActive);
-        $root.find('.bible-study-original-detail-card').each(function() {
+        $root.find('.bible-study-original-detail-card, .bs-search-study-detail').each(function() {
           if (bsStrongsTranslationActive) {
             applyStrongsTranslation($(this));
           } else {
@@ -1401,6 +1613,81 @@
       $events.on('click', '.bs-original-word-btn', function(event) {
         event.preventDefault();
         selectBibleStudyOriginalWord(String($(this).data('verse') || ''), parseInt($(this).data('word-index'), 10));
+      });
+
+      $events.on('change', '.bs-meaning-include', function() {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        var experiment = meaningExperiments[$content.data('experimentKey')];
+        var index = parseInt($(this).attr('data-word-index'), 10);
+        if (this.checked && experiment.order.indexOf(index) < 0) { experiment.order.push(index); }
+        if (!this.checked) { experiment.order = experiment.order.filter(function(item) { return item !== index; }); }
+        updateMeaningExperiment($content);
+        $content.find('.bs-meaning-include[data-word-index="' + index + '"]').focus();
+      });
+
+      $events.on('change', '.bs-meaning-select', function(event, fromCycle) {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        var wordIndex = $(this).attr('data-word-index');
+        var partIndex = $(this).attr('data-part-index');
+        var experiment = meaningExperiments[$content.data('experimentKey')];
+        experiment.choices[wordIndex + ':' + partIndex] = parseInt(this.value, 10);
+        experiment.partsEnabled[wordIndex] = true;
+        if (experiment.order.indexOf(parseInt(wordIndex, 10)) < 0) {
+          experiment.order.push(parseInt(wordIndex, 10));
+        }
+        updateMeaningExperiment($content);
+        if (fromCycle) { return; }
+        var $newSelect = $content.find('.bs-meaning-select[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"]');
+        var $input = $newSelect.siblings('.native-combo-input');
+        if ($input.length) {
+          $input.focus();
+          $input.closest('.bible-study-select-wrap').removeClass('native-combo-open').find('.bs-native-combo-menu').removeClass('is-open');
+        } else if ($newSelect.closest('.bootstrap-select').length) {
+          $newSelect.closest('.bootstrap-select').find('.dropdown-toggle').first().focus();
+        } else {
+          $newSelect.focus();
+        }
+      });
+
+      $events.on('click', '.bs-meaning-cycle', function() {
+        var $button = $(this);
+        var $content = $button.closest('.bs-meaning-experiment-content');
+        var $select = $button.siblings('.bs-meaning-select-wrap').find('.bs-meaning-select');
+        var wordIndex = $select.attr('data-word-index');
+        var partIndex = $select.attr('data-part-index');
+        var direction = parseInt($button.attr('data-direction'), 10);
+        $select.val(String(parseInt($select.val(), 10) + direction)).trigger('change', [true]);
+        var $part = $content.find('.bs-meaning-select[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"]').closest('.bs-meaning-part');
+        var $nextButton = $part.find('.bs-meaning-cycle[data-direction="' + direction + '"]:not(:disabled)');
+        ($nextButton.length ? $nextButton : $part.find('.native-combo-input, .bootstrap-select .dropdown-toggle, .bs-meaning-select:visible').first()).focus();
+      });
+
+      $events.on('change', '.bs-meaning-use-parts', function() {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        var wordIndex = $(this).attr('data-word-index');
+        meaningExperiments[$content.data('experimentKey')].partsEnabled[wordIndex] = this.checked;
+        updateMeaningExperiment($content);
+        $content.find('.bs-meaning-use-parts[data-word-index="' + wordIndex + '"]').focus();
+      });
+
+      $events.on('click', '.bs-meaning-move', function() {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        var order = meaningExperiments[$content.data('experimentKey')].order;
+        var position = parseInt($(this).attr('data-position'), 10);
+        var target = position + parseInt($(this).attr('data-direction'), 10);
+        if (target < 0 || target >= order.length) { return; }
+        var word = order[position];
+        order[position] = order[target];
+        order[target] = word;
+        updateMeaningExperiment($content);
+        $content.find('.bs-meaning-move[data-position="' + target + '"]:not(:disabled)').first().focus();
+      });
+
+      $events.on('click', '.bs-meaning-reset', function() {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        meaningExperiments[$content.data('experimentKey')] = {order: [], choices: {}, partsEnabled: {}};
+        updateMeaningExperiment($content);
+        $content.find('.bs-meaning-reset').focus();
       });
 
       $events.on('click', '.bs-search-parts-close', function(event) {

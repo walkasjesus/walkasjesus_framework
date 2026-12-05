@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import html
 import json
+import logging
 import re
 import unicodedata
 from collections import Counter
@@ -1956,7 +1957,10 @@ def _related_root_words(derivation, language, exclude_code):
             'first_reference': related.get('first_reference') or _first_usage_reference(related['strongs_number'], language),
             'lemma': related['lemma'],
             'transliteration': related['transliteration'],
+            'pronunciation': related['pronunciation'],
             'definition': related['definition'],
+            'kjv_definition': related['kjv_definition'],
+            'usage_outline': _candidate_usage_outline(related),
             'possible_meanings': _candidate_outline_meanings(
                 related.get('structured_definitions') or [],
                 related.get('possible_translations') or [],
@@ -2502,7 +2506,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v46:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v47:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -3563,6 +3567,57 @@ def _local_usage_entries(usage_index, code):
     ]
 
 
+@lru_cache(maxsize=1)
+def _load_openvertaling_usage_index():
+    path = Path(__file__).resolve().parents[2] / 'data' / 'local_bibles' / 'openvertaling' / 'woordkoppelingen' / '_usage.json.gz'
+    with gzip.open(path, 'rt', encoding='utf-8') as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict) or any(
+        not isinstance(entries, list) or any(
+            not isinstance(entry, list) or len(entry) != 3 or
+            not isinstance(entry[0], str) or not isinstance(entry[1], int) or
+            not isinstance(entry[2], list) or not all(isinstance(ref, str) for ref in entry[2])
+            for entry in entries)
+        for entries in data.values()
+    ):
+        raise ValueError(f'Invalid OpenVertaling usage index: {path}')
+    return data
+
+
+def _openvertaling_usage_index():
+    try:
+        return _load_openvertaling_usage_index(), False
+    except (OSError, ValueError, TypeError):
+        logging.getLogger(__name__).exception('Cannot load OpenVertaling word usage index.')
+        return {}, True
+
+
+def _add_openvertaling_usage(payload):
+    index, unavailable = _openvertaling_usage_index()
+    sv_index = _tagged_usage_index('svv')
+
+    def enrich_candidate(candidate):
+        result = dict(candidate)
+        code = _normalize_strongs_base_code(candidate.get('strongs_number'))
+        result['openvertaling_usage'] = _local_usage_entries(index, code)
+        result['root_words'] = [
+            {**root, 'local_usage': _local_usage_entries(sv_index, root.get('strongs_number')),
+             'openvertaling_usage': _local_usage_entries(index, root.get('strongs_number'))}
+            for root in candidate.get('root_words') or []
+        ]
+        return result
+
+    result = dict(payload)
+    result['openvertaling_usage_unavailable'] = unavailable
+    result['words'] = []
+    for word in payload.get('words') or []:
+        enriched = dict(word)
+        enriched['candidates'] = [enrich_candidate(candidate) for candidate in word.get('candidates') or []]
+        result['words'].append(enriched)
+    result['selected_word'] = next((word for word in result['words'] if word.get('clickable')), None)
+    return result
+
+
 def _local_source_name(language_code):
     source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code or '').strip().lower()[:2])
     return TAGGED_BIBLE_SOURCES[source]['label'] if source else ''
@@ -3612,7 +3667,7 @@ def strongs_word_detail(code, language_code='en'):
             'role': 'grammatical' if service else 'root',
             'gloss': summary['gloss'], 'local_gloss': summary['local_gloss'], 'letters': letters,
         }]
-    return {
+    result = {
         'detail_kind': 'lemma',
         'language_code': 'hbo' if language == 'hebrew' else 'grc',
         'language_label': summary['language'],
@@ -3624,6 +3679,7 @@ def strongs_word_detail(code, language_code='en'):
             'gematria_value': sum(letter['value'] for letter in letters),
         }],
     }
+    return _add_openvertaling_usage(result) if str(language_code or '').strip().lower()[:2] == 'nl' else result
 
 
 def strongs_occurrence_word_detail(code, book, chapter, verse, word_index, language_code='en'):
@@ -3641,6 +3697,7 @@ def strongs_occurrence_word_detail(code, book, chapter, verse, word_index, langu
     }:
         raise ValueError('Original word occurrence does not match the Strong\'s number.')
     word = _token_payload_from_step_row(row, language)
+    localized = {}
     if str(language_code or '').strip().lower()[:2] in {*GLOSS_SOURCE_BY_LANGUAGE, 'en'}:
         localized = localized_original_text_payload(book, chapter, verse, language_code)
         localized_words = localized.get('words') or []
@@ -3654,6 +3711,7 @@ def strongs_occurrence_word_detail(code, book, chapter, verse, word_index, langu
         'language_label': summary['language'],
         'words': [word],
         'local_source_name': _local_source_name(language_code),
+        'openvertaling_usage_unavailable': localized.get('openvertaling_usage_unavailable', False),
     }
 
 
@@ -3817,7 +3875,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v42:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v44:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -3831,7 +3889,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
         if reference_system == 'hebrew' else (chapter, verse)
     )
     if not tagged_reference:
-        return _original_display_glosses(payload, book_name, chapter, verse, 'nl', reference_system)
+        return _add_openvertaling_usage(_original_display_glosses(payload, book_name, chapter, verse, 'nl', reference_system))
     tagged_chapter, tagged_verse = tagged_reference
     tagged_segments = _tagged_segments(source, book_name, tagged_chapter, tagged_verse)
     assignments = _tagged_run_assignments(source, book_name, tagged_chapter, tagged_verse, words)
@@ -3938,5 +3996,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
                     )
     enriched['selected_word'] = next((word for word in enriched['words'] if word['clickable']), None)
     enriched = _original_display_glosses(enriched, book_name, chapter, verse, 'nl', reference_system)
-    cache.set(cache_key, enriched, ORIGINAL_TEXT_CACHE_TIMEOUT)
+    enriched = _add_openvertaling_usage(enriched)
+    if not enriched['openvertaling_usage_unavailable']:
+        cache.set(cache_key, enriched, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return enriched

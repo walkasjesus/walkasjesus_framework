@@ -912,6 +912,17 @@
       font-size: 0.78rem;
     }
 
+    :is(.bible-study-shell, .waj-study-panels, .bs-reference-preview-overlay)
+    :is(.bs-hebrew-part-prefix, .bs-hebrew-part-suffix, .bs-hebrew-part-grammatical) {
+      color: var(--study-service-text, #b95151);
+    }
+
+    :is(.bible-study-shell, .waj-study-panels, .bs-reference-preview-overlay)
+    .bs-hebrew-component-row:is(.bs-hebrew-part-prefix, .bs-hebrew-part-suffix, .bs-hebrew-part-grammatical)
+    :is(.bs-hebrew-component-role, .bs-hebrew-component-link, code) {
+      color: inherit;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology,
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-gematria {
       font-size: 0.86rem;
@@ -985,6 +996,109 @@
       padding: 0.75rem 0.85rem;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-experiment {
+      border: 1px solid #e1d5b6;
+      border-radius: 8px;
+      margin-top: 0.8rem;
+      padding: 0.65rem 0.75rem;
+      background: #fdfbf5;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-experiment summary {
+      color: #59461b;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-experiment-content {
+      margin-top: 0.7rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-result {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      background: #f1ead8;
+      border-radius: 6px;
+      min-height: 2.5rem;
+      padding: 0.5rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip {
+      align-items: center;
+      background: white;
+      border: 1px solid #d5c6a2;
+      border-radius: 6px;
+      display: inline-flex;
+      gap: 0.25rem;
+      padding: 0.25rem 0.35rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip button,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset {
+      background: #e8dfc8;
+      border: 0;
+      border-radius: 4px;
+      color: #40320f;
+      padding: 0.2rem 0.5rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip button:disabled {
+      opacity: 0.4;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset {
+      margin: 0.5rem 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-word {
+      border-top: 1px solid #e9e0ca;
+      padding: 0.6rem 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-word-label {
+      font-weight: 600;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-mode {
+      display: block;
+      font-size: 0.85rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part {
+      align-items: center;
+      display: grid;
+      gap: 0.4rem;
+      grid-template-columns: minmax(0, 4.5rem) minmax(0, 1fr) auto auto;
+      margin: 0.35rem 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part label {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-select {
+      flex: 1 1 12rem;
+      max-width: 100%;
+      min-width: 0;
+      padding: 0.35rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-select-wrap {
+      min-width: 0;
+    }
+
+    @media (max-width: 575.98px) {
+      :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+      }
+
+      :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part label {
+        grid-column: 1 / -1;
+      }
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-original-candidate:last-child {
       margin-bottom: 0;
     }
@@ -1029,6 +1143,17 @@
       margin-top: 0.55rem;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) :is(.bs-original-source-section, .bs-original-english-section, .bs-original-root-section) {
+      border-top: 1px solid #eee7d6;
+      margin-top: 0.75rem;
+      padding-top: 0.6rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) :is(.bs-original-source-section, .bs-original-english-section) > summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-original-detail-label {
       color: #6a5520;
       display: block;
@@ -1037,6 +1162,11 @@
       letter-spacing: 0.03em;
       margin-bottom: 0.25rem;
       text-transform: uppercase;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-meaning-list,
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-meaning-list li {
+      list-style-image: none;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-original-meaning-list {

@@ -1226,13 +1226,16 @@ class BibleStudyView(View):
             getattr(request, 'LANGUAGE_CODE', None) or translation.get_language(),
         )
 
-        book = request.GET.get('book', 'JohnFirstBook')
-        if book not in _VALID_BOOK_NAMES:
-            book = 'JohnFirstBook'
-
-        chapter = _safe_int(request.GET.get('chapter'), 2)
-        start_verse = _safe_int(request.GET.get('start_verse'), 3)
-        end_verse = _safe_int(request.GET.get('end_verse'), 6)
+        if not any(key in request.GET for key in ('book', 'chapter', 'start_verse', 'end_verse')):
+            book, chapter, start_verse = 'Genesis', 1, 1
+            end_verse = max(verse for source_chapter, verse in _hebrew_verse_index(book)[0] if source_chapter == chapter)
+        else:
+            book = request.GET.get('book', 'JohnFirstBook')
+            if book not in _VALID_BOOK_NAMES:
+                book = 'JohnFirstBook'
+            chapter = _safe_int(request.GET.get('chapter'), 2)
+            start_verse = _safe_int(request.GET.get('start_verse'), 3)
+            end_verse = _safe_int(request.GET.get('end_verse'), 6)
         end_verse = max(start_verse, end_verse)
 
         bible_ids = request.GET.getlist('bible_id')
@@ -1995,9 +1998,10 @@ class BibleStudyOriginalTextView(View):
                 reference_system='hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english',
             )
 
-        if request.POST.get('compact_references') == '1':
-            return JsonResponse(_compact_original_references(verses))
-        return JsonResponse({'verses': verses})
+        payload = _compact_original_references(verses) if request.POST.get('compact_references') == '1' else {'verses': verses}
+        if request.POST.get('include_reference_metadata') == '1':
+            payload['dutch_to_hebrew'] = _study_reference_metadata()['dutch_to_hebrew']
+        return JsonResponse(payload)
 
 
 class BibleStudyWordAlignmentView(View):

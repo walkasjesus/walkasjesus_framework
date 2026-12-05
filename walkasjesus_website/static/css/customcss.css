@@ -42,6 +42,12 @@
     padding: 0;
 }
 
+@media (min-width: 992px) {
+    html:not([data-site-text-font]):not([data-site-font-size]) .bible-study-top-banner {
+        min-height: max(96px, var(--site-navbar-height, 96px));
+    }
+}
+
 @media (max-width: 991.98px) {
     .bible-study-top-banner {
         min-height: 72px;
@@ -1220,6 +1226,24 @@ p {
 .navbar-top-actions {
   order: 3;
   margin-left: auto;
+}
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    #ftco-navbar:not(.scrolled) .navbar-top-actions {
+        margin-right: calc(488px - 50vw);
+    }
+
+    #ftco-navbar:not(.scrolled) .navbar-nav > .nav-item > .nav-link {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+}
+
+@media (min-width: 992px) and (max-width: 1149.98px) {
+    #ftco-navbar:not(.scrolled) .navbar-nav > .nav-item > .nav-link {
+        padding-left: 9px;
+        padding-right: 9px;
+    }
 }
 
 @media (max-width: 991.98px) {

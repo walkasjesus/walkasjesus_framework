@@ -23,7 +23,9 @@ text is linked word-by-word to the Hebrew/Greek.
 
 The page renders the first passage server-side, then everything else (changing passage,
 translations, toggles, panels) happens through AJAX so the API.Bible quota is only spent on
-verses that are actually shown. On desktop (992px and wider), the study container
+verses that are actually shown. Without a passage in the URL, Genesis 1 opens by
+default, limited by the selected translations' licences. The passage search starts
+empty; the current passage remains visible above the verses. On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
 The Bible Study page currently trials the cream/gold Site Settings styling for
@@ -55,8 +57,32 @@ comparison or original-word study; the previous passage can be restored.
 Translation slots are counted by their own display state, not the visibility
 of the settings panel, so collapsing it preserves translations and chapter limits
 during navigation.
-Prefix, suffix and grammatical/service-word markings share a dark blue colour in
+Prefix, suffix and grammatical/service-word markings share a muted red colour in
 the original text, glosses, word details and previews, also on selected words.
+The original-text card's optional word-meaning explorer combines selected words
+and lets users reorder them. Word-part choices come from the current rendering,
+grammar and concordances. In Dutch the explorer uses only Dutch choices, with
+separate Statenvertaling and OpenVertaling word-link sources; English lexicon
+meanings remain available in English. The searchable meaning list combines
+identical meanings without adding source labels or counts. Choosing a meaning also selects the word, and arrows cycle
+through meanings. In Strong details the first selected Statenvertaling makes
+its meanings the first, open section; otherwise OpenVertaling comes first and
+starts open. Root-word cards follow the same layout. Concordance references in
+Strong details open the usual preview in the selected Bible translation. OpenVertaling references
+use its Dutch source numbering, including Psalm superscriptions, and are mapped
+before previewing on both Bible Study and shared detail pages. The original-text
+endpoint supplies the required mapping metadata to detail-page controllers.
+The Dutch Strong details place English usage, KJV wording and Strong's definition
+in a collapsed section, with the translation button inside it.
+The result is an exploration, not a contextually verified translation: a meaning
+found elsewhere may not fit the verse or grammatical form. Choices remain in
+memory only while the page is open, including when a panel is closed and reopened.
+The current full word rendering is retained by default; combining word parts can
+omit unlinked words such as articles and does not add words automatically.
+OpenVertaling's concordance counts reviewed or high-confidence publisher links
+to individual words that match the bundled verse text; these are not independently
+verified ground-text alignments. See the local Bible data README for regeneration.
+Deploy the updated local Bible data and translations submodules alongside the app.
 Previous/next passage controls appear above and below the verses, including
 after AJAX updates and in combined and verse-by-verse modes. Navigating from
 the lower controls scrolls to the beginning of the newly selected passage.

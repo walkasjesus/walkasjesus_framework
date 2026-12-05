@@ -12,8 +12,10 @@ from walkasjesus_app.models.bible_books import BibleBooks as CanonicalBibleBooks
 from walkasjesus_app.models.bibles import BibleTranslation, LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.lib.strongs_service import (
     _normalize_strongs_base_code, _openvertaling_alignment_book, _openvertaling_gloss_reference,
-    _original_display_glosses, english_alignment_payload, original_text_payload,
+    _original_display_glosses, _add_openvertaling_usage, english_alignment_payload, original_text_payload,
+    localized_original_text_payload, strongs_word_detail, strongs_word_summary, strongs_occurrence_word_detail,
 )
+from walkasjesus_app.management.commands.build_openvertaling_usage import accepted_links
 from walkasjesus_app.views.bible_study_view import (
     _api_bible_search_payload, _study_verse_text, _study_section_headings, _study_cross_references,
     _api_cross_reference_notes, BibleStudyWordAlignmentView,
@@ -22,6 +24,52 @@ from walkasjesus_app.views.user_preferences import ScripturaCommentaryProxyView
 
 
 class OpenVertalingTest(SimpleTestCase):
+    def test_usage_index_accepts_only_unambiguous_separate_reviewed_words(self):
+        data = {'text': 'begin begin JAHWEH', 'links': [
+            {'tekst': 'begin', 'voorkomen': 1, 'strongs': ['H7225'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'begin', 'voorkomen': 1, 'strongs': ['H7225'], 'reviewstatus': 'automatisch_hoog_vertrouwen'},
+            {'tekst': 'begin', 'voorkomen': 2, 'strongs': ['H7225'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'begin', 'voorkomen': 2, 'strongs': ['H1234'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'JAHWEH', 'voorkomen': 1, 'strongs': ['H3068'], 'reviewstatus': 'automatisch_hoog_vertrouwen'},
+            {'tekst': 'begin', 'voorkomen': 1, 'strongs': ['H1234'], 'reviewstatus': 'niet_gecontroleerd'},
+            {'tekst': 'begin', 'voorkomen': True, 'strongs': ['H1234'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'begin begin', 'voorkomen': 1, 'strongs': ['H1234'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'begin', 'voorkomen': 3, 'strongs': ['H1234'], 'reviewstatus': 'handmatig_gecontroleerd'},
+            {'tekst': 'begin', 'voorkomen': 1, 'strongs': ['H1234', 'H7225'], 'reviewstatus': 'handmatig_gecontroleerd'},
+        ]}
+        self.assertEqual(accepted_links(data, 'begin begin YHWH'), [('begin', 'H7225'), ('jahweh', 'H3068')])
+        self.assertEqual(accepted_links(data, 'ander begin YHWH'), [])
+
+    def test_usage_sources_are_separate_and_include_source_references(self):
+        payload = localized_original_text_payload('Genesis', 1, 1, 'nl', 'hebrew')
+        index, word = next((index, word) for index, word in enumerate(payload['words']) if any(
+            candidate['strongs_number'] == 'H7225' for candidate in word['candidates']))
+        candidate = next(candidate for candidate in word['candidates'] if candidate['strongs_number'] == 'H7225')
+        self.assertTrue(any(item['label'] == 'eersteling' for item in candidate['local_usage']))
+        firstfruits = next(item for item in candidate['openvertaling_usage'] if item['label'] == 'eerstelingen')
+        self.assertIn('Lev.23:10', firstfruits['references'])
+        self.assertNotIn('words', strongs_word_summary('H7225', 'nl'))
+        lemma = strongs_word_detail('H7225', 'nl')
+        self.assertTrue(lemma['words'][0]['candidates'][0]['openvertaling_usage'])
+        root = next(item for item in lemma['words'][0]['candidates'][0]['root_words']
+                    if item['strongs_number'] == 'H7218')
+        self.assertTrue(root['transliteration'])
+        self.assertTrue(root['pronunciation'])
+        self.assertTrue(root['usage_outline'])
+        self.assertTrue(root['local_usage'])
+        self.assertTrue(root['openvertaling_usage'])
+        occurrence = strongs_occurrence_word_detail('H7225', 'Genesis', 1, 1, index, 'nl')
+        self.assertTrue(occurrence['words'][0]['candidates'][0]['openvertaling_usage'])
+
+    def test_missing_usage_index_is_reported_without_mutating_payload(self):
+        payload = {'words': [{'clickable': True, 'candidates': [{'strongs_number': 'H7225'}]}]}
+        before = copy.deepcopy(payload)
+        with patch('walkasjesus_app.lib.strongs_service._load_openvertaling_usage_index',
+                   side_effect=OSError('missing')), self.assertLogs('walkasjesus_app.lib.strongs_service', level='ERROR'):
+            result = _add_openvertaling_usage(payload)
+        self.assertTrue(result['openvertaling_usage_unavailable'])
+        self.assertEqual(payload, before)
+
     def test_contextual_glosses_and_hebrew_verb_agreement(self):
         for verse in (32, 33, 34):
             original = original_text_payload('Genesis', 29, verse)

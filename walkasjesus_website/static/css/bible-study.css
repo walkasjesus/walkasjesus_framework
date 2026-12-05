@@ -14,7 +14,7 @@
     --study-muted: #6b6251;
     --study-shadow: 0 2px 6px rgba(67, 52, 18, 0.04);
     --study-control-height: 2.25rem;
-    --study-service-text: #315f78;
+    --study-service-text: #b95151;
     color: var(--study-text);
 }
 
@@ -346,6 +346,45 @@
     line-height: 1.5;
     min-height: var(--study-control-height) !important;
     padding: 0.35rem 0.8rem;
+}
+
+#bible-study-page .bs-meaning-select-wrap {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+#bible-study-page .bs-meaning-select-wrap:hover {
+    background: var(--study-hover);
+}
+
+#bible-study-page .bs-meaning-cycle {
+    background: var(--study-soft);
+    border: 1px solid var(--study-control-line);
+    border-radius: 0.5rem;
+    color: var(--study-text);
+    font-size: 1.2rem;
+    min-height: var(--study-control-height);
+    min-width: var(--study-control-height);
+}
+
+#bible-study-page .bs-meaning-cycle:hover:not(:disabled) {
+    background: var(--study-hover);
+}
+
+#bible-study-page .bs-meaning-cycle:disabled {
+    opacity: 0.45;
+}
+
+#bible-study-page :is(.bs-original-source-section, .bs-original-english-section, .bs-original-root-section) {
+    border-top: 1px solid var(--study-divider);
+    margin-top: 0.75rem;
+    padding-top: 0.6rem;
+}
+
+#bible-study-page :is(.bs-original-english-section, .bs-original-source-section) summary {
+    color: var(--study-text);
+    cursor: pointer;
+    font-weight: 600;
 }
 
 #bible-study-page .select :is(select, .native-combo-input, .bootstrap-select > .dropdown-toggle) {

@@ -870,9 +870,11 @@ $(document).ready(function(){
     params.set('chapter', String(details.chapter || 1));
     params.set('start_verse', String(details.startVerse || 1));
     params.set('end_verse', String(details.endVerse || details.startVerse || 1));
-    if (details.book === 'Psalms') {
+    if (details.referenceSystem === 'english') {
+      params.set('reference_system', 'english');
+    } else if (details.book === 'Psalms' && !details.referenceSystem) {
       var selectedBible = $('#drpBibleTranslation option:selected');
-      if (details.referenceSystem === 'english' || selectedBible.val() === 'svv-statenvertaling' ||
+      if (selectedBible.val() === 'svv-statenvertaling' ||
           /king james|kjv/i.test(selectedBible.text())) {
         params.set('reference_system', 'english');
       }
@@ -2524,8 +2526,17 @@ $(document).ready(function(){
       return {
         getState: function() { return state; },
         bookLabel: scripturaBookLabelFromKey,
+        includeReferenceMetadata: true,
+        mapReference: function(parsed, referenceSystem) {
+          if (referenceSystem !== 'openvertaling') {
+            return parsed;
+          }
+          var mapped = parsed.book === 'Psalms' ? parsed
+            : window.WAJBibleStudyPanels.mapHebrewReference(parsed, state.dutchToHebrew);
+          return mapped ? $.extend({}, mapped, {referenceSystem: 'hebrew'}) : null;
+        },
         jumpReference: function(parsed) {
-          window.location.href = buildBibleStudyUrl($.extend({}, parsed, {referenceSystem: 'english'}));
+          window.location.href = buildBibleStudyUrl($.extend({}, parsed, {referenceSystem: parsed.referenceSystem || 'english'}));
         },
         fetchVerses: function(previewState, bible, onDone) {
           $.ajax({
@@ -2538,7 +2549,8 @@ $(document).ready(function(){
               book: previewState.book,
               chapter: previewState.chapter,
               start_verse: previewState.startVerse,
-              end_verse: previewState.endVerse
+              end_verse: previewState.endVerse,
+              reference_system: previewState.referenceSystem
             },
             success: onDone,
             error: function(xhr) {
@@ -2590,6 +2602,7 @@ $(document).ready(function(){
               $chapter.empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
               return;
             }
+            state.dutchToHebrew = payload.dutch_to_hebrew;
             controller.applyBibleStudyOriginalPayloadToDom(state, payload);
             if (chapter < endChapter) {
               loadChapter(chapter + 1);

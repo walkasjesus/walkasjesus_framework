@@ -329,6 +329,39 @@ class BibleStudyPassagesTest(TestCase):
         self.cross_reference_metadata = cross_references.start()
         self.addCleanup(cross_references.stop)
 
+    @override_settings(
+        BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5},
+        BIBLE_STUDY_DEFAULT_BIBLE_IDS_BY_LANGUAGE={'nl': ['openvertaling']},
+    )
+    @patch('walkasjesus_app.views.bible_study_view._study_section_headings', return_value=([], ''))
+    @patch('walkasjesus_app.views.bible_study_view._fetch_chapter_verse_texts')
+    @patch('walkasjesus_app.views.bible_study_view._fetch_licensed_passage')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_default_genesis_chapter_respects_limits_and_explicit_passages(
+            self, translations, licensed, chapter_texts, _sections):
+        open_bible = LocalOpenVertalingBible('openvertaling')
+        bibles = {'openvertaling': open_bible, 'bgt': self.bible}
+        translations.return_value.all_in_supported_languages.return_value = list(bibles.values())
+        translations.return_value.get.side_effect = bibles.get
+        texts = {verse: 'Verse text.' for verse in range(1, 32)}
+        licensed.return_value = (texts, {}, {})
+        chapter_texts.return_value = texts
+        url = reverse('commandments:bible_study')
+
+        for parameters, expected in (
+            ({}, ('Genesis', 1, 1, 31)),
+            ({'bible_id': 'openvertaling'}, ('Genesis', 1, 1, 31)),
+            ({'bible_id': 'bgt'}, ('Genesis', 1, 1, 5)),
+            ({'bible_id': 'openvertaling', 'book': 'Titus', 'chapter': 1,
+              'start_verse': 4, 'end_verse': 6}, ('Titus', 1, 4, 6)),
+        ):
+            with self.subTest(parameters=parameters):
+                response = self.client.get(url, parameters)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(tuple(response.context[key] for key in (
+                    'selected_book', 'selected_chapter', 'selected_start_verse', 'selected_end_verse',
+                )), expected)
+
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
     def test_cross_references_are_in_page_and_ajax_and_failures_preserve_text(self, translations):
         translations.return_value.get.return_value = self.bible
@@ -562,6 +595,19 @@ class BibleStudyPassagesTest(TestCase):
         self.assertEqual(word['reference_groups'], {'$refs': 0, 'groups': [2, 3, 4, 3]})
         self.assertEqual(compact['verses']['1']['selected_word']['references'], {'$refs': 0})
         self.assertEqual(legacy['verses']['1'], original.return_value)
+
+    @patch('walkasjesus_app.views.bible_study_view.localized_original_text_payload')
+    def test_original_endpoint_supplies_dutch_numbering_metadata_on_request(self, original):
+        original.return_value = {'words': []}
+        url = reverse('commandments:bible_study_original_text')
+        data = {'book': 'Genesis', 'chapter': 1, 'start_verse': 1, 'end_verse': 1}
+        self.assertNotIn('dutch_to_hebrew', self.client.post(url, data).json())
+        payload = self.client.post(url, {
+            **data, 'compact_references': '1', 'include_reference_metadata': '1',
+        }).json()
+        self.assertEqual(payload['dutch_to_hebrew']['Hosea']['1:12'], [[2, 3]])
+        self.assertEqual(payload['dutch_to_hebrew']['Joel']['2:28'], [[3, 1]])
+        self.assertNotIn('Psalms', payload['dutch_to_hebrew'])
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')

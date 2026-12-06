@@ -1518,6 +1518,7 @@
           return;
         }
         var expanded = !$extra.attr('hidden');
+        $button.attr('aria-expanded', String(!expanded));
         if (expanded) {
           $extra.attr('hidden', true);
           $button.text(String($button.data('expand-label') || '{% trans "See more" %}'));
@@ -1792,6 +1793,12 @@
         syncOriginalSentenceHover: syncOriginalSentenceHover,
         normalizeBibleStudyStrongsCode: normalizeBibleStudyStrongsCode,
         parseBibleStudyDeeplinkReference: parseBibleStudyDeeplinkReference,
+        openReferencePreview: function(reference, referenceSystem, label, opener) {
+          $preview.data('previewOpener', opener);
+          $preview.find('.bs-reference-preview-title').text('{% trans "Passage preview" %}');
+          $preview.find('.bs-reference-preview-occurrences').attr('hidden', true);
+          loadBibleStudyReferenceIntoPreview(reference, referenceSystem, label);
+        },
         destroy: function() {
           closeBibleStudyReferencePreview();
           $events.off();

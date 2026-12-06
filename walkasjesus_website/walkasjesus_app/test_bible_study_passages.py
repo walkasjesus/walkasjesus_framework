@@ -1,4 +1,5 @@
 import json
+import gzip
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -15,6 +16,9 @@ from django.test import RequestFactory, SimpleTestCase, TestCase, override_setti
 from django.urls import reverse
 
 from walkasjesus_app.views.bible_study_view import (
+    BibleStudyNaslagView,
+    _study_naslag_index,
+    _study_naslag_index_for_file,
     _CANONICAL_CHAPTER_COUNTS,
     _load_chapter_index,
     _primary_chapter_index_bible_id,
@@ -35,6 +39,106 @@ from walkasjesus_app.lib.strongs_service import (
 )
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
+
+
+class BibleStudyNaslagTest(SimpleTestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / 'articles.json.gz'
+        self.path_patch = patch('walkasjesus_app.views.bible_study_view._OGW_REFERENCE_PATH', self.path)
+        self.path_patch.start()
+        self.addCleanup(self.path_patch.stop)
+        _study_naslag_index_for_file.cache_clear()
+        self.addCleanup(_study_naslag_index_for_file.cache_clear)
+
+    def write_articles(self, articles):
+        with gzip.open(self.path, 'wt', encoding='utf-8') as handle:
+            json.dump({'articles': articles}, handle)
+
+    def test_reference_mapping_and_unsupported_references(self):
+        article = {
+            'id': 'urn:ogw:personen:test', 'title': 'Test', 'category': 'personen',
+            'text': 'Test text', 'url': 'https://opengodsword.com/test.html',
+            'human_reviewed': False,
+            'references': [{'ref': value} for value in [
+                'hosea 1:12', 'psalmen 34:1', 'genesis 1:2-3',
+                'henoch 1:1', 'hosea 1:13',
+            ]],
+        }
+        self.write_articles([article])
+        mapping = {'Hosea': {'1:12': [(2, 1)], '1:13': None}}
+        with patch('walkasjesus_app.views.bible_study_view._study_reference_metadata',
+                   return_value={'dutch_to_hebrew': mapping}):
+            index, entries = _study_naslag_index()
+        self.assertIn(article['id'], index[('Hosea', 2, 1)])
+        self.assertIn(article['id'], index[('Psalms', 34, 1)])
+        self.assertIn(article['id'], index[('Genesis', 1, 2)])
+        self.assertIn(article['id'], index[('Genesis', 1, 3)])
+        self.assertNotIn(('Hosea', 1, 13), index)
+        refs = entries[article['id']]['references']
+        self.assertEqual(refs[0]['reference'], 'Hos.2:1')
+        self.assertEqual(refs[1]['reference'], 'Psa.34:1')
+        self.assertEqual(refs[2]['reference'], 'Gen.1:2-3')
+        self.assertIsNone(refs[3]['reference'])
+        self.assertIsNone(refs[4]['reference'])
+
+    def test_view_returns_place_and_surfaces_missing_data(self):
+        self.write_articles([{
+            'id': 'urn:ogw:plaatsen:test', 'title': 'Testplaats', 'category': 'plaatsen',
+            'text': 'Onzekere locatie', 'url': 'https://opengodsword.com/test.html',
+            'human_reviewed': False, 'source': {'item_id': 'geo-test'},
+            'details': {'kaartPrecisie': {'type': 'point'}, 'bron': {'url': 'https://www.openbible.info/geo/'}},
+            'references': [{'ref': 'genesis 1:1'}],
+        }])
+        request = RequestFactory().get('/', {'book': 'Genesis', 'chapter': 1, 'start_verse': 1, 'end_verse': 2})
+        with patch('walkasjesus_app.views.bible_study_view._study_reference_metadata',
+                   return_value={'dutch_to_hebrew': {}}):
+            response = BibleStudyNaslagView.as_view()(request)
+        body = json.loads(response.content)
+        self.assertEqual(body['verses']['1'], ['urn:ogw:plaatsen:test'])
+        self.assertEqual(body['verses']['2'], [])
+        self.assertEqual(body['articles']['urn:ogw:plaatsen:test']['place_id'], 'geo-test')
+        self.path.unlink()
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            response = BibleStudyNaslagView.as_view()(request)
+        self.assertEqual(response.status_code, 503)
+        self.assertTrue(json.loads(response.content)['error'])
+
+    def test_replaced_dataset_is_reloaded_without_restarting(self):
+        article = {
+            'id': 'urn:ogw:personen:test', 'title': 'Test', 'category': 'personen',
+            'text': 'Before', 'url': 'https://opengodsword.com/test.html',
+            'human_reviewed': False, 'references': [{'ref': 'genesis 1:1'}],
+        }
+        self.write_articles([article])
+        request = RequestFactory().get('/', {'book': 'Genesis', 'chapter': 1, 'start_verse': 1, 'end_verse': 1})
+        with patch('walkasjesus_app.views.bible_study_view._study_reference_metadata',
+                   return_value={'dutch_to_hebrew': {}}):
+            before = json.loads(BibleStudyNaslagView.as_view()(request).content)
+            replacement = self.path.with_suffix('.pending')
+            with gzip.open(replacement, 'wt', encoding='utf-8') as handle:
+                json.dump({'articles': [{**article, 'text': 'After', 'human_reviewed': True}]}, handle)
+            replacement.replace(self.path)
+            after = json.loads(BibleStudyNaslagView.as_view()(request).content)
+        self.assertFalse(before['articles'][article['id']]['human_reviewed'])
+        self.assertTrue(after['articles'][article['id']]['human_reviewed'])
+        self.assertEqual(after['articles'][article['id']]['text'], 'After')
+
+
+class BundledBibleStudyNaslagTest(SimpleTestCase):
+    def test_real_articles_and_place_links(self):
+        index, entries = _study_naslag_index()
+        adam_ids = index[('Genesis', 1, 27)]
+        self.assertIn('urn:ogw:personen:adam', adam_ids)
+        place_ids = index[('KingsSecondBook', 5, 12)]
+        abana = entries['urn:ogw:plaatsen:geo-abana-ea17b7']
+        self.assertIn(abana['id'], place_ids)
+        self.assertEqual(abana['place_id'], 'geo-abana-ea17b7')
+        self.assertFalse(abana['human_reviewed'])
+        unknown = entries['urn:ogw:plaatsen:geo-dibon-2-3d1c99']
+        self.assertNotIn('place_id', unknown)
+        self.assertIn('niet vastgesteld', unknown['text'])
 
 
 class BibleNumberingAdminTest(TestCase):

@@ -1213,13 +1213,13 @@
       padding: 0.1rem 0.5rem;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item.bible-study-deeplink {
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item:is(.bible-study-deeplink, .bs-naslag-reference) {
       cursor: pointer;
       text-decoration: none;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item.bible-study-deeplink:hover,
-    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item.bible-study-deeplink:focus {
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item:is(.bible-study-deeplink, .bs-naslag-reference):hover,
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-reference-item:is(.bible-study-deeplink, .bs-naslag-reference):focus {
       background: #e9ddb9;
       color: #4d3d16;
       text-decoration: none;
@@ -1338,6 +1338,33 @@
       display: none;
     }
 
+    .bible-study-shell .bs-naslag-overlay {
+      align-items: center;
+      background: rgba(27, 22, 11, 0.54);
+      display: flex;
+      inset: 0;
+      justify-content: center;
+      padding: 1rem;
+      position: fixed;
+      z-index: 1075;
+    }
+
+    .bible-study-shell .bs-naslag-overlay[hidden] { display: none; }
+    .bible-study-shell .bs-naslag-item {
+      background: none;
+      border: 0;
+      color: #54431b;
+      cursor: pointer;
+      display: block;
+      padding: 0.3rem 0;
+      text-align: left;
+      width: 100%;
+    }
+    .bible-study-shell .bs-naslag-item:hover,
+    .bible-study-shell .bs-naslag-item:focus-visible { text-decoration: underline; }
+    .bible-study-shell .bs-naslag-category { color: #6a624f; font-size: 0.82em; }
+    .bible-study-shell .bs-naslag-references { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .bible-study-shell .bs-original-reference-extra .bs-naslag-references { margin-top: 0.35rem; }
     :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-dialog {
       background: #fffdf7;
       border: 1px solid #e0d5b0;

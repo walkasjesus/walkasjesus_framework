@@ -1,5 +1,6 @@
 import logging
 import hashlib
+import gzip
 import json
 import os
 import re
@@ -601,6 +602,104 @@ def _study_reference_metadata():
             if targets is None or targets != {tuple(map(int, label.split(':')))}
         }
     return {**metadata, 'dutch_to_hebrew': dutch}
+
+
+_OGW_REFERENCE_PATH = Path(__file__).resolve().parents[2] / 'data' / 'ogw_reference' / 'articles.json.gz'
+_OGW_REFERENCE_RE = re.compile(r'^([a-z0-9]+)\s+(\d+):(\d+)(?:[-–](\d+))?$', re.IGNORECASE)
+
+
+def _study_naslag_index():
+    stat = _OGW_REFERENCE_PATH.stat()
+    version = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return _study_naslag_index_for_file(_OGW_REFERENCE_PATH, version)
+
+
+@lru_cache(maxsize=1)
+def _study_naslag_index_for_file(path, _version):
+    """Index source references only when their Dutch-to-Hebrew mapping is unambiguous."""
+    with gzip.open(path, 'rt', encoding='utf-8') as handle:
+        payload = json.load(handle)
+    articles = payload['articles']
+    if not isinstance(articles, list):
+        raise ValueError('Invalid Open Gods Word article list')
+    mappings = _study_reference_metadata()['dutch_to_hebrew']
+    index = {}
+    entries = {}
+    for article in articles:
+        article_id = article['id']
+        if article_id in entries:
+            raise ValueError(f'Duplicate Open Gods Word article: {article_id}')
+        references = []
+        positions = set()
+        for reference in article['references']:
+            label = reference['ref']
+            match = _OGW_REFERENCE_RE.fullmatch(label.strip())
+            book = LocalOpenVertalingBible.BOOK_SLUGS.get(match[1].lower()) if match else None
+            target = None
+            if book:
+                chapter, first = int(match[2]), int(match[3])
+                last = int(match[4] or first)
+                if 1 <= chapter <= _CANONICAL_CHAPTER_COUNTS[book] and 1 <= first <= last <= 200:
+                    mapped = []
+                    for verse in range(first, last + 1):
+                        source = (chapter, verse)
+                        targets = mappings.get(book, {}).get(f'{chapter}:{verse}', [source])
+                        if targets and len(targets) == 1:
+                            mapped.append(tuple(targets[0]))
+                            positions.add((book, *targets[0]))
+                        else:
+                            mapped.append(None)
+                    if all(mapped) and len({item[0] for item in mapped}) == 1 and all(
+                        mapped[i][1] == mapped[0][1] + i for i in range(len(mapped))
+                    ):
+                        target = f'{_stepbible_book_code(book)}.{mapped[0][0]}:{mapped[0][1]}'
+                        if len(mapped) > 1:
+                            target += f'-{mapped[-1][1]}'
+            references.append({'label': label, 'reference': target, 'reference_system': 'hebrew'})
+        entry = {
+            'id': article_id,
+            'title': article['title'],
+            'category': article['category'],
+            'text': article['text'],
+            'url': article['url'],
+            'human_reviewed': article['human_reviewed'],
+            'references': references,
+        }
+        if article['category'] == 'plaatsen':
+            if article['details']['kaartPrecisie']['type'] != 'onbekend':
+                entry['place_id'] = article['source']['item_id']
+            entry['place_source_url'] = article['details']['bron']['url']
+        entries[article_id] = entry
+        for position in positions:
+            index.setdefault(position, []).append(article_id)
+    return index, entries
+
+
+class BibleStudyNaslagView(View):
+    def get(self, request):
+        book = request.GET.get('book', '')
+        try:
+            chapter = int(request.GET.get('chapter', ''))
+            start = int(request.GET.get('start_verse', ''))
+            end = int(request.GET.get('end_verse', ''))
+        except ValueError:
+            return HttpResponseBadRequest(_('Invalid Bible passage.'))
+        if (book not in _CANONICAL_CHAPTER_COUNTS or chapter < 1
+                or chapter > _CANONICAL_CHAPTER_COUNTS[book]
+                or start < 1 or end < start or end > 200):
+            return HttpResponseBadRequest(_('Invalid Bible passage.'))
+        try:
+            index, entries = _study_naslag_index()
+            verses = {
+                str(verse): index.get((book, chapter, verse), [])
+                for verse in range(start, end + 1)
+            }
+            ids = {article_id for verse_ids in verses.values() for article_id in verse_ids}
+            return JsonResponse({'verses': verses, 'articles': {article_id: entries[article_id] for article_id in ids}})
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.exception('Could not load Open Gods Word reference data')
+            return JsonResponse({'error': _('Reference information could not be loaded.')}, status=503)
+
 
 VERSE_CACHE_TIMEOUT = int(getattr(settings, 'BIBLE_API_CACHE_TIMEOUT_SECONDS', 60 * 60 * 24 * 30 * 6))
 BIBLE_SEARCH_CACHE_TIMEOUT = int(getattr(settings, 'BIBLE_STUDY_SEARCH_CACHE_TIMEOUT_SECONDS', 60 * 60 * 24 * 7))

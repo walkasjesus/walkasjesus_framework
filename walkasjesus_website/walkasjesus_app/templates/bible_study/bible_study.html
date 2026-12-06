@@ -370,11 +370,23 @@
   {% endif %}
   </div>
 
+  <div class="bs-naslag-overlay" id="bs-naslag-dialog" hidden>
+    <div class="bs-reference-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="bs-naslag-title">
+      <button type="button" class="bs-reference-preview-close bs-naslag-close" aria-label="{% trans 'Close reference information' %}">&times;</button>
+      <div class="bs-reference-preview-body">
+        <span class="bible-study-translation-title">{% trans 'Reference information' %}</span>
+        <h5 id="bs-naslag-title"></h5>
+        <div class="bs-naslag-content"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="bible-study-sources-card">
     <span class="bible-study-translation-title">{% trans 'Sources & licenses' %}</span>
     <p class="small mb-2">{% trans 'Original-language verse text is loaded from the installed Hebrew and Greek Bible sources in this app. The active source edition is shown above each original-text sentence.' %}</p>
     <p class="small mb-2">{% trans "Verse-aligned original-word tags, glosses, Strong's links, and grammar now come from the local STEPBible dataset submodule" %}: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener noreferrer">STEPBible/STEPBible-Data</a>. {% trans 'The TAGNT and TAHOT source files in that repository are published as CC BY 4.0.' %}</p>
     <p class="small mb-2">{% trans 'Additional OpenVertaling word links (CC0 1.0) come from' %} <a href="https://github.com/William-Carey-Missions/website-open-bijbelvertaling/tree/4c81705660adeec2b9150a89c003fe87f76ea69c/data" target="_blank" rel="noopener noreferrer">Open Vertaling — William Carey Missions</a>.</p>
+    <p class="small mb-2">{% trans 'Reference information comes from' %} <a href="https://opengodsword.com/" target="_blank" rel="noopener noreferrer">Open Gods Word</a>. {% trans 'Place information includes adapted data from' %} <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).</p>
     <p class="small mb-0">{% trans "Expanded Strong's-style meaning lists and derivation notes are supplemented from the local Open Scriptures Strong's dataset already present in this project. That supplemental dataset remains useful as long as these richer meaning lists stay enabled." %}</p>
   </div>
 </div>

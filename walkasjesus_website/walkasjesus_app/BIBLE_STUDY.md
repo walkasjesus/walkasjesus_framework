@@ -87,6 +87,19 @@ Previous/next passage controls appear above and below the verses, including
 after AJAX updates and in combined and verse-by-verse modes. Navigating from
 the lower controls scrolls to the beginning of the newly selected passage.
 
+The Bible Study page also shows a reference-information icon for verses listed
+in the bundled Open Gods Word articles. The list opens short source articles,
+their review status and passage previews; place articles link to the source map
+using its place ID. Article references beyond the first 20 are expandable.
+Articles are indexed using Dutch reference numbering, mapped
+to the study's Hebrew numbering only where unambiguous. Unsupported references
+remain visible but cannot open an incorrect passage. The data import, sources
+and licence information are documented in
+[`data/ogw_reference/README.md`](../data/ogw_reference/README.md).
+The import supports a manual preview and update; workers automatically reload a
+replaced local dataset. The source's place-identification certainty is not a
+human review of the article.
+
 ### Shared panels on other pages
 
 Maimonides, steps, Law of Messiah and lessons use the same commentary handlers and
@@ -113,6 +126,7 @@ the Bible Study page keeps its existing in-page passage navigation.
 | `bible_study_original_text` | Original-language words + Strong's candidates for a verse range |
 | `bible_study_word_alignment` | Maps the words of a translated verse onto original-language word indexes |
 | `bible_study_search` | Full-text search with reverse word study, or local Strong's dictionary/occurrence search |
+| `bible_study_reference` | Local Open Gods Word reference articles associated with the selected verse range |
 
 ### Section headings in combined text
 

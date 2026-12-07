@@ -6,7 +6,8 @@ import json
 import logging
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
@@ -702,6 +703,66 @@ def _stepbible_usage_index(language):
         'exact': {code: _dedupe_preserve_order(refs) for code, refs in exact_usage.items()},
         'base': {code: _dedupe_preserve_order(refs) for code, refs in base_usage.items()},
     }
+
+
+@lru_cache(maxsize=2)
+def _stepbible_occurrence_index(language):
+    file_map = _STEPBIBLE_OT_FILES if language == 'hebrew' else _STEPBIBLE_NT_FILES
+    occurrences = defaultdict(Counter)
+    for filename in dict.fromkeys(file_map.values()):
+        path = _stepbible_root() / 'Translators Amalgamated OT+NT' / filename
+        previous_reference = ''
+        continued = set()
+        with path.open('r', encoding='utf-8') as handle:
+            for line in handle:
+                columns = line.rstrip('\n').split('\t')
+                match = re.match(r'^([^.]+\.\d+\.\d+)(?:\([^)]*\))?(?:\[[^]]*\])?(?:\{[^}]*\})?#\d+=([^\t]+)', columns[0])
+                if not match:
+                    continue
+                reference, text_type = match.groups()
+                if language == 'hebrew':
+                    if len(columns) < 5 or text_type.startswith('X'):
+                        continue
+                    tags = columns[4]
+                else:
+                    if len(columns) < 6 or not re.search(r'\bNA28\b', columns[5]):
+                        continue
+                    tags = columns[3].partition('=')[0]
+                codes = {_normalize_strongs_base_code(code) for code in _extract_step_codes(tags)}
+                if reference != previous_reference:
+                    continued = set()
+                for code in codes - continued:
+                    occurrences[code][reference] += 1
+                continued = {
+                    _normalize_strongs_base_code(code)
+                    for code in re.findall(r'([HG]\d+[A-Za-z]*)\}?\+', tags)
+                }
+                previous_reference = reference
+    return occurrences
+
+
+@lru_cache(maxsize=2)
+def _stepbible_occurrence_totals(language):
+    return {
+        code: {'count': sum(verses.values()), 'verse_count': len(verses)}
+        for code, verses in _stepbible_occurrence_index(language).items()
+    }
+
+
+def ground_text_occurrences(code):
+    code = _normalize_strongs_base_code(code)
+    if not re.fullmatch(r'[HG]\d+', code):
+        raise ValueError("Invalid Strong's number.")
+    language = 'hebrew' if code.startswith('H') else 'greek'
+    verses = _stepbible_occurrence_index(language).get(code, {})
+    return [
+        {
+            'label': _step_reference_to_display(reference) + (f' ({count}x)' if count > 1 else ''),
+            'reference': _step_reference_to_display(reference),
+            'reference_system': 'english',
+        }
+        for reference, count in verses.items()
+    ]
 
 
 def _clean_hebrew_surface(value):
@@ -2104,6 +2165,8 @@ def _attach_hebrew_outline_counts(outline, translation_counts):
 
 def _candidate_payload(strongs_number, language, row_data, primary=False):
     candidate = _candidate_core_payload(strongs_number, language, row_data, primary=primary)
+    candidate['original_occurrences'] = _stepbible_occurrence_totals(language).get(
+        _normalize_strongs_base_code(strongs_number), {'count': 0, 'verse_count': 0})
     candidate['source_strongs_number'] = _normalize_step_code(strongs_number)
     candidate['outline_meanings'] = _candidate_outline_meanings(
         candidate.get('structured_definitions') or [],
@@ -2506,7 +2569,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v47:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v48:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2548,6 +2611,107 @@ def original_text_payload(book_name, chapter, verse, reference_system='english')
 # Splits a translated verse into alternating filler / word tokens so the original spacing and
 # punctuation can be re-rendered verbatim around the clickable words.
 _WORD_SPLIT_RE = re.compile(r"([^\W\d_]+(?:[\u2019']?[^\W\d_]+)*)", re.UNICODE)
+
+
+def _openvertaling_token_positions(source_text, local_text):
+    source = _WORD_SPLIT_RE.findall(source_text)
+    target = _WORD_SPLIT_RE.findall(local_text)
+    def key(token):
+        value = token.casefold()
+        return 'yhwh' if value == 'jahweh' else value
+    source_keys = [key(token) for token in source]
+    target_keys = [key(token) for token in target]
+    if source_keys == target_keys:
+        return source, target, dict(enumerate(range(len(source))))
+    source_counts, target_counts = Counter(source_keys), Counter(target_keys)
+    positions = {}
+    for block in SequenceMatcher(None, source_keys, target_keys, autojunk=False).get_matching_blocks():
+        if block.size < 3:
+            continue
+        for offset in range(block.size):
+            source_index, target_index = block.a + offset, block.b + offset
+            token = source_keys[source_index]
+            if source_counts[token] == target_counts[token] == 1:
+                positions[source_index] = target_index
+    return source, target, positions
+
+
+def _openvertaling_link_positions(data, local_text):
+    source, target, positions = _openvertaling_token_positions(data['text'], local_text)
+    source_positions = {match.start(): index for index, match in enumerate(_WORD_SPLIT_RE.finditer(data['text']))}
+    candidates = defaultdict(set)
+    for link in data['links']:
+        if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
+            continue
+        text, occurrence, codes = link.get('tekst'), link.get('voorkomen'), link.get('strongs')
+        if (not isinstance(text, str) or not isinstance(occurrence, int) or isinstance(occurrence, bool)
+                or occurrence < 1 or not isinstance(codes, list) or not codes
+                or not all(isinstance(code, str) for code in codes)):
+            continue
+        phrase = _WORD_SPLIT_RE.findall(text)
+        if not phrase or ' '.join(phrase).casefold() != ' '.join(text.split()).casefold():
+            continue
+        normalized_codes = frozenset(_normalize_strongs_base_code(code) for code in codes)
+        if not all(re.fullmatch(r'[HG]\d+', code) for code in normalized_codes):
+            continue
+        pattern = r'(?<!\w)' + r'\s+'.join(re.escape(token) for token in phrase) + r'(?!\w)'
+        starts = [source_positions[match.start()]
+                  for match in re.finditer(pattern, data['text'], flags=re.IGNORECASE)
+                  if match.start() in source_positions]
+        if occurrence > len(starts):
+            continue
+        start = starts[occurrence - 1]
+        mapped = [positions.get(i) for i in range(start, start + len(phrase))]
+        if any(position is None for position in mapped) or mapped != list(range(mapped[0], mapped[0] + len(mapped))):
+            continue
+        candidates[tuple(mapped)].add(normalized_codes)
+    return target, [(positions, next(iter(code_sets))) for positions, code_sets in candidates.items() if len(code_sets) == 1]
+
+
+def translation_strongs_marker_tokens(book, chapter, verse, text, code, source, source_reference,
+                                      reference_system='english', tagged_source='', anchor_language=''):
+    """Return exact translation text fragments with markers at available word links."""
+    code = _normalize_strongs_base_code(code)
+    if not re.fullmatch(r'[HG]\d+', code):
+        raise ValueError("Invalid Strong's number.")
+    display_words = _WORD_SPLIT_RE.findall(text)
+    marked = set()
+    if source == 'openvertaling':
+        data = _openvertaling_alignment_book(book).get(str(source_reference[0]), {}).get(str(source_reference[1]))
+        if data:
+            _, links = _openvertaling_link_positions(data, text)
+            marked.update(positions[-1] for positions, codes in links if code in codes)
+    elif source in TAGGED_BIBLE_SOURCES:
+        segments = _tagged_segments(source, book, *source_reference)
+        source_words = [word for _, words in segments for word in words]
+        if [word.casefold() for word in source_words] == [word.casefold() for word in display_words]:
+            position = 0
+            for codes, words in segments:
+                position += len(words)
+                if words and code in {_normalize_strongs_base_code(value) for value in codes.split()}:
+                    marked.add(position - 1)
+    elif source == 'alignment':
+        alignment = english_alignment_payload(
+            book, chapter, verse, text, tagged_source=tagged_source, allow_scoring=False,
+            reference_system=reference_system, anchor_language=anchor_language,
+        )
+        aligned_words = [token for token in alignment['tokens'] if _WORD_SPLIT_RE.fullmatch(token['text'])]
+        if [token['text'] for token in aligned_words] == display_words:
+            original = original_text_payload(book, chapter, verse, reference_system)
+            words = (original or {}).get('words') or []
+            indexes = [token['word_index'] for token in aligned_words]
+            for position, index in enumerate(indexes):
+                if (0 <= index < len(words)
+                        and any(_normalize_strongs_base_code(candidate.get('strongs_number')) == code
+                                for candidate in words[index].get('candidates') or [])
+                        and (position + 1 == len(indexes) or indexes[position + 1] != index)):
+                    marked.add(position)
+    if not marked:
+        return []
+    parts = _WORD_SPLIT_RE.split(text)
+    return [{'text': part, 'marked': index % 2 == 1 and index // 2 in marked,
+             **({'inferred': True} if source == 'alignment' and index % 2 == 1 and index // 2 in marked else {})}
+            for index, part in enumerate(parts) if part]
 
 # Words that occur in almost every Strong's KJV definition list; matching on them via the
 # lexicon produces noise, so they may only align through the contextual STEPBible gloss.
@@ -2725,7 +2889,7 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
     tagged_source = str(tagged_source or '').strip().lower()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
     source_key = ':'.join(str(value) for value in openvertaling_reference) if openvertaling_reference else ''
-    cache_key = f'bible_study:alignment:v13:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
+    cache_key = f'bible_study:alignment:v14:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2857,9 +3021,8 @@ def _openvertaling_mapping(book_name, chapter, verse, text, display_words, words
     verse_data = _openvertaling_alignment_book(book_name).get(str(chapter), {}).get(str(verse))
     if not verse_data:
         return None
-    source_text = re.sub(r'\s+', ' ', verse_data['text']).strip()
-    substitute_name = source_text != text and re.sub(r'\bJAHWEH\b', 'YHWH', source_text) == text
-    if source_text != text and not substitute_name:
+    source_tokens, local_tokens, positions = _openvertaling_token_positions(verse_data['text'], text)
+    if not positions or [token.casefold() for token in local_tokens] != [token.casefold() for token in display_words]:
         return None
     occurrences = _original_token_indexes_by_code(words)
     candidates = {}
@@ -2867,19 +3030,19 @@ def _openvertaling_mapping(book_name, chapter, verse, text, display_words, words
         if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
             continue
         anchor = link.get('tekst', '')
-        if substitute_name and anchor == 'JAHWEH':
-            anchor = 'YHWH'
         occurrence = link.get('voorkomen')
         codes = link.get('strongs')
         if (not isinstance(anchor, str) or not _WORD_SPLIT_RE.fullmatch(anchor)
-                or not isinstance(occurrence, int) or occurrence < 1
+                or not isinstance(occurrence, int) or isinstance(occurrence, bool) or occurrence < 1
                 or not isinstance(codes, list) or len(codes) != 1):
             continue
-        positions = [index for index, word in enumerate(display_words) if word.casefold() == anchor.casefold()]
+        source_positions = [index for index, word in enumerate(source_tokens) if word.casefold() == anchor.casefold()]
         targets = occurrences.get(_normalize_strongs_base_code(codes[0]), [])
-        if len(positions) < occurrence or len(targets) != 1 or not words[targets[0]].get('clickable'):
+        if len(source_positions) < occurrence or len(targets) != 1 or not words[targets[0]].get('clickable'):
             continue
-        candidates.setdefault(positions[occurrence - 1], set()).add(targets[0])
+        target_position = positions.get(source_positions[occurrence - 1])
+        if target_position is not None:
+            candidates.setdefault(target_position, set()).add(targets[0])
     mapping = [-1] * len(display_words)
     for position, targets in candidates.items():
         if len(targets) == 1:
@@ -3562,7 +3725,7 @@ def _local_usage_entries(usage_index, code):
             'count': int(entry[1]),
             'references': list(entry[2]) if len(entry) > 2 and isinstance(entry[2], list) else [],
         }
-        for entry in (usage_index.get(_normalize_strongs_base_code(code)) or [])[:12]
+        for entry in (usage_index.get(_normalize_strongs_base_code(code)) or [])
         if isinstance(entry, (list, tuple)) and len(entry) >= 2
     ]
 
@@ -3875,7 +4038,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v44:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v46:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

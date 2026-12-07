@@ -7,14 +7,73 @@
   var bibleStudyOriginalPending = {};
   var bsTranslateCache = {};
   var previewSequence = 0;
+  function positionNumberingNote($note) {
+    window.requestAnimationFrame(function() {
+      if (!$note.is('[open]')) { return; }
+      var popup = $note.find('.bs-numbering-note-popup')[0];
+      popup.style.transform = '';
+      popup.style.top = '100%';
+      popup.style.bottom = 'auto';
+      var rect = popup.getBoundingClientRect();
+      var shift = Math.min(0, window.innerWidth - 8 - rect.right) + Math.max(0, 8 - rect.left);
+      popup.style.transform = 'translateX(' + shift + 'px)';
+      if (rect.bottom > window.innerHeight - 8 && rect.height < $note[0].getBoundingClientRect().top - 8) {
+        popup.style.top = 'auto';
+        popup.style.bottom = '100%';
+      }
+    });
+  }
+  $(document).on('mouseenter', '.bs-numbering-note', function() {
+    if (window.matchMedia('(hover: hover)').matches && !this.open) {
+      $(this).data('openedOnHover', true).prop('open', true);
+      positionNumberingNote($(this));
+    }
+  }).on('mouseleave', '.bs-numbering-note', function() {
+    if ($(this).data('openedOnHover')) {
+      $(this).removeData('openedOnHover').prop('open', false);
+    }
+  });
+  $(document).on('mouseenter focusin', '.bs-usage-note', function() {
+    var tooltip = window.getComputedStyle(this, '::after');
+    var width = parseFloat(tooltip.width);
+    if (tooltip.boxSizing !== 'border-box') {
+      width += parseFloat(tooltip.paddingLeft) + parseFloat(tooltip.paddingRight);
+    }
+    var rect = this.getBoundingClientRect();
+    var left = rect.left + rect.width / 2 - width / 2;
+    var shift = Math.max(8 - left, 0) + Math.min(window.innerWidth - 8 - left - width, 0);
+    this.style.setProperty('--bs-usage-shift', shift + 'px');
+  });
+  $(document).on('click', function(event) {
+    var $note = $(event.target).closest('.bs-numbering-note');
+    $('.bs-numbering-note[open]').not($note).removeAttr('open');
+    if ($(event.target).is('.bs-numbering-note summary')) {
+      if ($note.data('openedOnHover')) {
+        event.preventDefault();
+        $note.removeData('openedOnHover');
+      }
+      positionNumberingNote($note);
+    }
+  });
   $(document).on('keydown', function(event) {
     if (event.key === 'Escape') {
+      var $note = $('.bs-numbering-note[open]');
+      if ($note.length) {
+        $note.removeAttr('open').find('summary').first().trigger('focus');
+        event.stopImmediatePropagation();
+        return;
+      }
       $('.bs-reference-preview-overlay:visible').each(function() {
         $(this).data('closeStudyPreview')();
       });
     }
   });
   window.WAJBibleStudyPanels = {
+    numberingNoteHtml: function() {
+      var note = '{% trans "Text in this translation’s own numbering. Its correspondence to the selected Hebrew verse is uncertain; comparison and word links are unavailable." as bs_fallback_note %}{{ bs_fallback_note|escapejs }}';
+      return '<details class="bs-numbering-note"><summary aria-label="{% trans "About verse numbering" %}">*</summary><span class="bs-numbering-note-popup">' +
+        $('<div></div>').text(note).html() + '</span></details>';
+    },
     mapHebrewReference: function(parsed, mappings) {
       var references = mappings[parsed.book] || {};
       if (references[parsed.chapter + ':' + parsed.startVerse] === null ||
@@ -421,7 +480,7 @@
         return html;
       }
 
-      function bibleStudyOccurrenceButtonHtml(label, count, references) {
+      function bibleStudyOccurrenceButtonHtml(label, count, references, strongsNumber) {
         var safeReferences = (references || []).filter(function(reference) {
           return String(reference || '').trim();
         });
@@ -431,7 +490,8 @@
         var displayCount = count || safeReferences.length;
         return '<button type="button" class="bs-original-occurrence-button" data-occurrences-title="' +
           escapeHtml(String(label || '{% trans "Occurrences" %}')) + '" data-occurrences-count="' +
-          escapeHtml(String(displayCount)) + '" data-occurrences-references="' +
+          escapeHtml(String(displayCount)) + '" data-strongs="' + escapeHtml(String(strongsNumber || '')) +
+          '" data-occurrences-references="' +
           escapeHtml(encodeURIComponent(JSON.stringify(safeReferences))) + '">(' +
           escapeHtml(String(displayCount)) + 'x)</button>';
       }
@@ -459,7 +519,7 @@
         $preview.removeAttr('hidden');
       }
 
-      function showBibleStudyOccurrenceViewer(title, count, references, crossReferences, selectedIndex) {
+      function showBibleStudyOccurrenceViewer(title, count, references, crossReferences, selectedIndex, strongsNumber) {
         var safeReferences = (references || []).map(function(item) {
           return typeof item === 'string'
             ? { label: item, reference: item, referenceSystem: 'english' }
@@ -477,6 +537,7 @@
         });
         var activeChunkIndex = activeIndex < 0 ? 0 : Math.floor(activeIndex / BS_OCCURRENCE_CHUNK_SIZE);
         $preview.data('occurrenceReferences', safeReferences);
+        $preview.data('occurrenceStrongs', strongsNumber || '');
         $preview.data('occurrenceCount', count || safeReferences.length);
         $preview.data('activeChunkIndex', activeChunkIndex);
         $preview.data('activeRef', activeIndex);
@@ -588,7 +649,7 @@
               }).join('') + '</ul>'
             : '';
           var usageOutlineHtml = usageOutline.length
-            ? '<div class="bs-original-detail-section mb-0"><span class="bs-original-detail-label">{% trans "Outline of Biblical Usage" %}</span>' + bibleStudyUsageOutlineItemsHtml(usageOutline) + '</div>'
+            ? '<div class="bs-original-detail-section mb-0"><span class="bs-original-detail-label">{% trans "Outline of Biblical Usage" %}</span>' + bibleStudyUsageOutlineItemsHtml(usageOutline, strongsNumber) + '</div>'
             : '';
           return '<div class="bs-original-root-word">' +
             '<div class="bs-original-root-head">' +
@@ -598,8 +659,8 @@
               (metaBits.length ? '<span class="bs-original-count-badge">' + metaBits.join(' · ') + '</span>' : '') +
               bibleStudyExternalLexiconLinksHtml(item, strongsNumber) +
             '</div>' +
-            (options.isRoot && item.transliteration ? '<p class="mb-1"><small>{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</small></p>' : '') +
-            (options.isRoot && item.pronunciation ? '<p class="mb-1"><small>{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</small></p>' : '') +
+            (options.isRoot && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
+            (options.isRoot && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
             (options.isRoot && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
               ? bibleStudyDutchSourcesHtml(item) + bibleStudyEnglishSectionHtml(item, meaningsHtml)
               : definitionHtml + meaningsHtml + usageOutlineHtml) +
@@ -631,11 +692,7 @@
         }).join('');
       }
 
-      function bibleStudyUsageOutlineCount(items) {
-        return originalTextShared().usageOutlineCount(items);
-      }
-
-      function bibleStudyUsageOutlineItemsHtml(items) {
+      function bibleStudyUsageOutlineItemsHtml(items, strongsNumber) {
         items = (items || []).filter(function(item) {
           return item && (String(item.label || '').trim() || String(item.summary || '').trim() || ((item.children || []).length > 0) || ((item.reference_groups || []).length > 0));
         });
@@ -648,12 +705,12 @@
           var label = String((item && item.label) || '').trim();
           var summary = String((item && item.summary) || '').trim();
           var grammar = String((item && item.grammar_label) || '').trim();
-          var childrenHtml = bibleStudyUsageOutlineItemsHtml((item && item.children) || []);
+          var childrenHtml = bibleStudyUsageOutlineItemsHtml((item && item.children) || [], strongsNumber);
           var refs = (item && item.references && item.references.length) ? item.references : bibleStudyFlattenReferences((item && item.reference_groups) || []);
           var hasReferences = refs.some(function(reference) {
             return String(reference || '').trim();
           });
-          var btn = count && hasReferences ? bibleStudyOccurrenceButtonHtml(label || '{% trans "Occurrences" %}', count, refs) : '';
+          var btn = count && hasReferences ? bibleStudyOccurrenceButtonHtml(label || '{% trans "Occurrences" %}', count, refs, strongsNumber) : '';
           return '<li><div class="bs-original-usage-item">' +
             '<div class="bs-original-usage-copy">' +
               (grammar ? '<div class="bs-original-usage-grammar">' + originalTextShared().hebrewStemLabelHtml(grammar) + '</div>' : '') +
@@ -679,38 +736,17 @@
           return '';
         }
 
-        var totalCount = 0;
-        if (usageOutline.length) {
-          totalCount = bibleStudyUsageOutlineCount(usageOutline);
-        } else if (translationCounts.length) {
-          translationCounts.forEach(function(item) {
-            totalCount += parseInt((item && item.count) || 0, 10) || 0;
-          });
-        } else {
-          referenceGroups.forEach(function(group) {
-            totalCount += (group || []).length;
-          });
-        }
-
         var heading = '{% trans "Outline of Biblical Usage" %}';
-        var sectionBtn = bibleStudyOccurrenceButtonHtml(
-          '{% trans "Outline of Biblical Usage" %}',
-          totalCount,
-          bibleStudyFlattenReferences(referenceGroups)
-        );
-        if (sectionBtn) {
-          heading += ' ' + sectionBtn;
-        }
         var contentHtml = '';
 
         if (usageOutline.length) {
-          contentHtml = bibleStudyUsageOutlineItemsHtml(usageOutline);
+          contentHtml = bibleStudyUsageOutlineItemsHtml(usageOutline, candidate && (candidate.strongs_number || candidate.strong));
         } else if (translationCounts.length) {
           contentHtml = '<ol class="bs-original-meaning-list">' + translationCounts.map(function(item) {
             var count = parseInt((item && item.count) || 0, 10) || 0;
             var label = String((item && item.label) || '').trim() || String((candidate && candidate.definition) || '').trim();
             var refs = (item && item.references && item.references.length) ? item.references : bibleStudyFlattenReferences((item && item.reference_groups) || []);
-            var btn = count ? bibleStudyOccurrenceButtonHtml(label || '{% trans "Occurrences" %}', count, refs) : '';
+            var btn = count ? bibleStudyOccurrenceButtonHtml(label || '{% trans "Occurrences" %}', count, refs, candidate && (candidate.strongs_number || candidate.strong)) : '';
             return '<li><div class="bs-original-usage-item">' +
               '<div class="bs-original-usage-copy">' +
                 (label ? '<span class="bs-translatable-text">' + escapeHtml(label) + '</span>' : '<span>{% trans "Occurrences" %}</span>') +
@@ -724,7 +760,9 @@
           }).join('') + '</ol>';
         }
 
-        return '<div class="bs-original-detail-section"><span class="bs-original-detail-label">' + heading + '</span>' + contentHtml + '</div>';
+        return '<div class="bs-original-detail-section"><span class="bs-original-detail-label">' + heading + '</span>' +
+          '<p class="small text-muted mb-1">{% trans "These source-specific counts may overlap or count verses rather than words; they are not the ground-text total." %}</p>' +
+          contentHtml + '</div>';
       }
 
       function bibleStudyKjvUsageHtml(candidate) {
@@ -749,7 +787,7 @@
             return {label: reference, reference: reference, reference_system: 'openvertaling'};
           }) : refs;
           var btn = count && (!openvertaling || options.mapReference)
-            ? bibleStudyOccurrenceButtonHtml(label, count, previewRefs) : '';
+            ? bibleStudyOccurrenceButtonHtml(sourceName + ' — ' + label, count, previewRefs, candidate && (candidate.strongs_number || candidate.strong)) : '';
           var plainRefs = openvertaling && !options.mapReference && (count || refs.length)
             ? '<small> (' + (count ? escapeHtml(String(count)) + 'x' : '') +
               (count && refs.length ? ': ' : '') + escapeHtml(refs.slice(0, 3).join(', ')) +
@@ -760,10 +798,30 @@
               (btn ? ' ' + btn : plainRefs) +
             '</div>' +
           '</div></li>';
-        }).join('');
+        });
+        var explanation = '{% trans "Counts are linked translation words or word groups, not ground-text totals; links may be incomplete." as bs_usage_explanation %}{{ bs_usage_explanation|escapejs }}';
         return '<details class="bs-original-detail-section bs-original-source-section"' + (expanded ? ' open' : '') +
-          '><summary>' + escapeHtml(String(sourceName)) + '</summary>' +
-          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items + '</ol></details>';
+          '><summary>' + escapeHtml(String(sourceName)) +
+          ' <span class="bs-usage-note jc-tooltip-host jc-tooltip-immediate" tabindex="0" data-jc-tooltip="' + escapeHtml(explanation) + '" aria-label="' + escapeHtml(explanation) + '">*</span></summary>' +
+          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items.slice(0, 12).join('') + '</ol>' +
+          (items.length > 12 ? '<details><summary>{% trans "See more" %}</summary><ol class="bs-original-meaning-list bs-original-local-usage-list">' + items.slice(12).join('') + '</ol></details>' : '') +
+          '</details>';
+      }
+
+      function bibleStudyGroundOccurrencesHtml(candidate, languageCode) {
+        var occurrences = candidate && candidate.original_occurrences;
+        if (!occurrences) { return ''; }
+        var source = languageCode === 'hbo' ? 'TAHOT' : 'TAGNT NA28';
+        var text = '{% trans "in __VERSES__ verses" %}'
+          .replace('__VERSES__', String(occurrences.verse_count));
+        var code = String(candidate.strongs_number || '');
+        var count = Number(occurrences.count) || 0;
+        var button = count && code
+          ? '<button type="button" class="bs-original-occurrence-button bs-ground-occurrence-button" data-strongs="' +
+            escapeHtml(code) + '" data-occurrences-count="' + count + '">(' + count + 'x)</button>'
+          : escapeHtml(String(count)) + 'x';
+        return '<p class="small mb-1 bs-original-ground-count">{% trans "Ground text" %}: ' + button + ' ' + escapeHtml(text) +
+          ' <span class="text-muted">(STEPBible ' + source + ')</span></p>';
       }
 
       function bibleStudyDutchSourcesHtml(candidate) {
@@ -809,22 +867,80 @@
           verseNumbers.push(verseNumber);
         }
 
+        var renderedFallbacks = {};
         var contentHtml = verseNumbers.map(function(verseNumber) {
-          var source = ((payload && payload.verse_references) || {})[String(verseNumber)] || '';
+          var fallback = ((payload && payload.verse_fallbacks) || {})[String(verseNumber)];
+          if (fallback) {
+            var fallbackKey = fallback.reference + '|' + fallback.text;
+            if (renderedFallbacks[fallbackKey]) { return ''; }
+            renderedFallbacks[fallbackKey] = true;
+          }
+          var source = fallback ? fallback.reference : (((payload && payload.verse_references) || {})[String(verseNumber)] || '');
           var warning = ((payload && payload.verse_warnings) || {})[String(verseNumber)] || '';
-          return '<p class="bs-reference-preview-verse">' +
+          return '<div class="bs-reference-preview-verse">' +
             '<span class="bs-reference-preview-verse-num">' + escapeHtml(String(verseNumber)) + '</span>' +
-            (source && source !== String(previewState.chapter) + ':' + String(verseNumber) ? '<small class="bs-source-reference">' + escapeHtml(source) + '</small> ' : '') +
-            bibleStudyVerseTextHtml(verses[String(verseNumber)] || '—') +
+            (source && source !== '—' && source !== String(previewState.chapter) + ':' + String(verseNumber) ? '<small class="bs-source-reference">' + escapeHtml(source) + '</small> ' : '') +
+            '<span class="bs-reference-preview-verse-text" data-verse="' + escapeHtml(String(verseNumber)) + '">' +
+            bibleStudyVerseTextHtml(fallback ? fallback.text : verses[String(verseNumber)] || '—') + '</span>' +
             (warning ? '<small class="bs-verse-numbering-warning d-block text-muted">' + escapeHtml(warning) + '</small>' : '') +
-          '</p>';
+          '</div>';
         }).join('');
+
+        if (Object.keys((payload && payload.verse_fallbacks) || {}).length) {
+          contentHtml += '<div class="bs-translation-footer">';
+          if (payload.copyright) {
+            contentHtml += '<p class="bible-study-copyright mb-0"><small>' + escapeHtml(payload.copyright) + '</small></p>';
+          }
+          contentHtml += window.WAJBibleStudyPanels.numberingNoteHtml() + '</div>';
+        }
+        if (payload && payload.fallback_error) {
+          contentHtml += '<p class="small text-danger" role="alert">' + escapeHtml(payload.fallback_error) + '</p>';
+        }
 
         $preview.find('.bs-reference-preview-reference').text(reference || '');
         $preview.find('.bs-reference-preview-translation').text((payload && payload.bible_display_name) || (bible && bible.displayName) || '');
         $preview.find('.bs-reference-preview-content').html(contentHtml || '<p class="mb-0 text-muted">{% trans "No passage text available for this reference in the selected translation." %}</p>');
         $preview.find('.bible-study-preview-study-btn').attr('data-bible-study-reference', reference || '');
         $preview.removeAttr('hidden');
+        loadPreviewStrongsMarkers(previewState, bible, payload, bsReferencePreviewToken);
+      }
+
+      function loadPreviewStrongsMarkers(previewState, bible, payload, token) {
+        var code = String($preview.data('occurrenceStrongs') || '');
+        var verses = {};
+        $.each((payload && payload.verses) || {}, function(number, text) {
+          if (text && !((payload.verse_fallbacks || {})[number]) && !((payload.verse_warnings || {})[number])) {
+            verses[number] = text;
+          }
+        });
+        if (!code || !Object.keys(verses).length) { return; }
+        $.ajax({
+          type: 'POST',
+          url: '{% url "commandments:bible_study_word_alignment" %}',
+          dataType: 'json',
+          data: {
+            csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
+            bible_id: bible.id, book: previewState.book, chapter: previewState.chapter,
+            reference_system: previewState.referenceSystem, mark_strongs: code, verses: JSON.stringify(verses)
+          }
+        }).done(function(result) {
+          if (token !== bsReferencePreviewToken || $preview.is('[hidden]')) { return; }
+          $.each((result && result.verses) || {}, function(number, alignment) {
+            var parts = (alignment && alignment.tokens) || [];
+            if (!parts.length || parts.map(function(part) { return part.text; }).join('') !== verses[number]) { return; }
+            var html = parts.map(function(part) {
+              return bibleStudyVerseTextHtml(part.text) +
+                (part.marked ? '<sup class="bs-preview-strongs"' + (part.inferred
+                  ? ' title="{% trans "Word link derived from another translation; not a verified source link." %}"' : '') +
+                  '>' + escapeHtml(code) + '</sup>' : '');
+            }).join('');
+            $preview.find('.bs-reference-preview-verse-text').filter(function() {
+              return String($(this).attr('data-verse')) === String(number);
+            }).html(html);
+          });
+        }).fail(function(_xhr, status) {
+          console.warn('Strong number markers could not be loaded:', status);
+        });
       }
 
       function loadBibleStudyReferenceIntoPreview(reference, referenceSystem, label) {
@@ -887,7 +1003,9 @@
             );
             return;
           }
-          bsReferencePreviewCache[previewCacheKey] = payload || {};
+          if (!payload.fallback_error) {
+            bsReferencePreviewCache[previewCacheKey] = payload || {};
+          }
           renderBibleStudyReferencePreview(label || reference, previewState, bible, payload || {});
         });
       }
@@ -895,6 +1013,7 @@
       function showBibleStudyReferencePreview(reference) {
         $preview.find('.bs-reference-preview-title').text('{% trans "Passage preview" %}');
         $preview.find('.bs-reference-preview-occurrences').attr('hidden', true);
+        $preview.removeData('occurrenceStrongs');
         loadBibleStudyReferenceIntoPreview(reference);
       }
 
@@ -1173,17 +1292,18 @@
             (searchDetails ? '</summary>' : '</div>') +
 
             ((candidate && candidate.transliteration)
-              ? '<p class="mb-1"><small>{% trans "Transliteration" %}: ' +
+              ? '<p class="small mb-1">{% trans "Transliteration" %}: ' +
                   escapeHtml(candidate.transliteration) +
-                '</small></p>'
+                '</p>'
               : '') +
 
             ((candidate && candidate.pronunciation)
-              ? '<p class="mb-1"><small>{% trans "Pronunciation" %}: ' +
+              ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' +
                   escapeHtml(candidate.pronunciation) +
-                '</small></p>'
+                '</p>'
               : '') +
 
+            bibleStudyGroundOccurrencesHtml(candidate, languageCode) +
             (isDutch ? bibleStudyDutchSourcesHtml(candidate || {}) : '') +
             (versePayload && versePayload.openvertaling_usage_unavailable
               ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
@@ -1533,7 +1653,41 @@
         closeBibleStudyReferencePreview();
       });
 
-      $events.on('click', '.bs-original-occurrence-button', function(event) {
+      $events.on('click', '.bs-ground-occurrence-button', function(event) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var $button = $(this);
+        var bible = (currentBibleStudyState().bibles || [])[0] || {};
+        var code = String($button.attr('data-strongs') || '');
+        var count = parseInt($button.attr('data-occurrences-count'), 10) || 0;
+        $preview.data('previewOpener', this);
+        $button.prop('disabled', true);
+        $.getJSON('{% url "commandments:bible_study_search" %}', {
+          mode: 'ground', query: code, bible_id: bible.id, original_language: 'both'
+        }).done(function(payload) {
+          if (Array.isArray(payload.references) && payload.references.length) {
+            showBibleStudyOccurrenceViewer('{% trans "Ground text" %} — ' + code, count, payload.references, false, undefined, code);
+          } else {
+            showGroundOccurrenceError();
+          }
+        }).fail(function() {
+          showGroundOccurrenceError();
+        }).always(function() {
+          $button.prop('disabled', false);
+        });
+      });
+
+      function showGroundOccurrenceError() {
+        $preview.find('.bs-reference-preview-title').text('{% trans "Ground text" %}');
+        $preview.find('.bs-reference-preview-reference, .bs-reference-preview-translation').empty();
+        $preview.find('.bs-reference-preview-occurrences').attr('hidden', true);
+        $preview.find('.bible-study-preview-study-btn').attr('hidden', true);
+        $preview.find('.bs-reference-preview-content').text('{% trans "Ground-text references could not be loaded." %}');
+        $preview.removeAttr('hidden');
+        $preview.find('[data-preview-close="1"]')[0].focus({ preventScroll: true });
+      }
+
+      $events.on('click', '.bs-original-occurrence-button:not(.bs-ground-occurrence-button)', function(event) {
         event.preventDefault();
         var $button = $(this);
         var references = [];
@@ -1546,7 +1700,7 @@
         var title = String($button.attr('data-occurrences-title') || '');
         var count = parseInt($button.attr('data-occurrences-count'), 10) || references.length;
         $preview.data('previewOpener', this);
-        showBibleStudyOccurrenceViewer(title, count, references);
+        showBibleStudyOccurrenceViewer(title, count, references, false, undefined, String($button.attr('data-strongs') || ''));
       });
 
       $events.on('click', '.bs-cross-reference-link', function(event) {
@@ -1795,6 +1949,7 @@
         parseBibleStudyDeeplinkReference: parseBibleStudyDeeplinkReference,
         openReferencePreview: function(reference, referenceSystem, label, opener) {
           $preview.data('previewOpener', opener);
+          $preview.removeData('occurrenceStrongs');
           $preview.find('.bs-reference-preview-title').text('{% trans "Passage preview" %}');
           $preview.find('.bs-reference-preview-occurrences').attr('hidden', true);
           loadBibleStudyReferenceIntoPreview(reference, referenceSystem, label);

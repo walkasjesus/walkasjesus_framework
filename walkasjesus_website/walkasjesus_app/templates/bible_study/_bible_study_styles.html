@@ -1154,6 +1154,21 @@
       font-weight: 600;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-usage-note {
+      cursor: help;
+      font-weight: 400;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-usage-note:focus::after {
+      opacity: 1;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-usage-note::after {
+      max-width: calc(100vw - 32px);
+      transform: translateX(calc(-50% + var(--bs-usage-shift, 0px)));
+      width: 230px;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-original-detail-label {
       color: #6a5520;
       display: block;
@@ -1338,33 +1353,62 @@
       display: none;
     }
 
-    .bible-study-shell .bs-naslag-overlay {
-      align-items: center;
-      background: rgba(27, 22, 11, 0.54);
-      display: flex;
-      inset: 0;
-      justify-content: center;
-      padding: 1rem;
-      position: fixed;
-      z-index: 1075;
+    .bible-study-shell .bs-naslag-panel {
+      background: #fdfbf5;
+      border: 1px solid #e0d5b0;
+      border-radius: 6px;
+      margin-top: 8px;
+      padding: 10px 14px;
     }
-
-    .bible-study-shell .bs-naslag-overlay[hidden] { display: none; }
-    .bible-study-shell .bs-naslag-item {
-      background: none;
-      border: 0;
-      color: #54431b;
-      cursor: pointer;
-      display: block;
-      padding: 0.3rem 0;
-      text-align: left;
-      width: 100%;
-    }
-    .bible-study-shell .bs-naslag-item:hover,
-    .bible-study-shell .bs-naslag-item:focus-visible { text-decoration: underline; }
-    .bible-study-shell .bs-naslag-category { color: #6a624f; font-size: 0.82em; }
+    .bible-study-shell :is(.bs-naslag-panel, .bs-naslag-toggle)[hidden] { display: none !important; }
+    .bible-study-shell .bs-naslag-content:not(:empty) { margin-top: 0.6rem; }
     .bible-study-shell .bs-naslag-references { display: flex; flex-wrap: wrap; gap: 0.35rem; }
     .bible-study-shell .bs-original-reference-extra .bs-naslag-references { margin-top: 0.35rem; }
+    :is(.bible-study-shell, .waj-study-panels) .bs-translation-footer {
+      display: flex;
+      align-items: flex-end;
+      gap: 0.5rem;
+    }
+    :is(.bible-study-shell, .waj-study-panels) .bs-translation-footer .bs-numbering-note {
+      margin-left: auto;
+      margin-top: 8px;
+    }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note {
+      display: inline-block;
+      position: relative;
+      margin-left: 0.2rem;
+      vertical-align: baseline;
+    }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note summary {
+      color: #80641d;
+      cursor: pointer;
+      list-style: none;
+      font-weight: bold;
+    }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note summary::-webkit-details-marker { display: none; }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note summary:hover,
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note summary:focus-visible { color: #4d3d16; }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note[open] { z-index: 20; }
+    :is(.bible-study-shell, .waj-study-panels) .bs-numbering-note-popup {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      width: min(20rem, 80vw);
+      padding: 0.65rem 0.8rem;
+      color: #514a3b;
+      background: #fdfbf5;
+      border: 1px solid #e0d5b0;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      font-size: 0.85rem;
+      line-height: 1.4;
+      white-space: normal;
+    }
+    .bible-study-shell .services-inner:has(.bs-numbering-note[open]) {
+      overflow: visible;
+      position: relative;
+      z-index: 20;
+    }
     :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-dialog {
       background: #fffdf7;
       border: 1px solid #e0d5b0;
@@ -1416,6 +1460,12 @@
 
     :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-verse {
       margin-bottom: 0.55rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-preview-strongs {
+      color: #806b38;
+      font-size: 0.62em;
+      margin-left: 0.08em;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-reference-preview-verse-num {

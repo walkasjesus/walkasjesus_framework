@@ -1,5 +1,6 @@
 import json
 import gzip
+import re
 import tempfile
 from io import StringIO
 from pathlib import Path
@@ -466,6 +467,29 @@ class BibleStudyPassagesTest(TestCase):
                     'selected_book', 'selected_chapter', 'selected_start_verse', 'selected_end_verse',
                 )), expected)
 
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5})
+    @patch('walkasjesus_app.views.bible_study_view._study_section_headings', return_value=([], ''))
+    @patch('walkasjesus_app.views.bible_study_view._fetch_licensed_passage')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_license_notice_only_for_requested_ranges_over_limit(self, translations, licensed, _sections):
+        translations.return_value.all_in_supported_languages.return_value = [self.bible]
+        translations.return_value.get.return_value = self.bible
+        licensed.return_value = ({verse: 'Verse text.' for verse in range(1, 6)}, {}, {})
+        url = reverse('commandments:bible_study')
+        for end_verse, exceeded in ((1, False), (5, False), (6, True)):
+            with self.subTest(end_verse=end_verse):
+                response = self.client.get(url, {
+                    'bible_id': 'bgt', 'book': 'Titus', 'chapter': 1,
+                    'start_verse': 1, 'end_verse': end_verse,
+                })
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context['license_limit_exceeded'], exceeded)
+                self.assertEqual(response.context['selected_end_verse'], min(end_verse, 5))
+                notice = response.content.decode().split('id="bs-license-limit-note"', 1)[1].split('</div>', 1)[0]
+                self.assertEqual('style="display:none;"' not in notice, exceeded)
+        default = self.client.get(url, {'bible_id': 'bgt'})
+        self.assertFalse(default.context['license_limit_exceeded'])
+
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
     def test_cross_references_are_in_page_and_ajax_and_failures_preserve_text(self, translations):
         translations.return_value.get.return_value = self.bible
@@ -586,7 +610,7 @@ class BibleStudyPassagesTest(TestCase):
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
-    def test_unverified_numbering_is_hidden_but_unavailable_passages_remain_explicit(self, translations, quota):
+    def test_unverified_numbering_uses_translation_fallback(self, translations, quota):
         translations.return_value.get.return_value = self.bible
         with patch.object(self.bible, 'verses', return_value='Verse text.') as verses:
             response = self.client.post(reverse('commandments:bible_study_verses'), {
@@ -602,9 +626,94 @@ class BibleStudyPassagesTest(TestCase):
                 'start_verse': 3, 'end_verse': 3, 'reference_system': 'hebrew',
             })
         self.assertEqual(response.json()['verses'], {'3': ''})
-        self.assertIn('Choose another translation', response.json()['verse_warnings']['3'])
-        self.assertNotIn('not verified', response.json()['verse_warnings']['3'])
-        verses.assert_not_called()
+        self.assertEqual(response.json()['verse_fallbacks'], {
+            '3': {'text': 'Verse text.', 'reference': '2:3'},
+        })
+        self.assertEqual(response.json()['verse_warnings'], {})
+        verses.assert_called_once_with(BibleLibBibleBooks.Hosea, 2, 3, 2, 3, include_titles=False)
+
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5}, DISABLE_CACHE_FOR_DEBUG=False)
+    @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_psalm_fallback_preserves_merged_licensed_reference_and_cache(self, translations, quota):
+        translations.return_value.get.return_value = self.bible
+        translations.return_value.all_in_supported_languages.return_value = [self.bible]
+        self.bible.client.get = Mock(return_value=json.dumps({
+            'data': {'content': '[8-9] Source passage.', 'copyright': 'test'},
+        }))
+        parameters = {'bible_id': 'bgt', 'book': 'Psalms', 'chapter': 51,
+                      'start_verse': 9, 'end_verse': 9}
+        response = self.client.post(reverse('commandments:bible_study_verses'),
+                                    {**parameters, 'reference_system': 'hebrew'})
+        payload = response.json()
+        self.assertEqual(payload['verses'], {'9': ''})
+        self.assertEqual(payload['verse_references'], {'9': '—'})
+        self.assertEqual(payload['verse_fallbacks'], {'9': {'text': 'Source passage.', 'reference': '51:8-9'}})
+        self.assertEqual(payload['cross_references'], {})
+        self.assertIn('PSA.51.9-PSA.51.9?', self.bible.client.get.call_args.args[0])
+        self.bible.client.get.reset_mock()
+        page = self.client.get(reverse('commandments:bible_study'), parameters)
+        self.assertEqual(json.loads(page.context['selected_bibles'][0]['verse_fallbacks_json']),
+                         payload['verse_fallbacks'])
+        self.assertContains(page, 'data-numbering-unverified="1"')
+        self.assertContains(page, 'data-copy-text="Source passage."')
+        self.assertContains(page, 'Source passage.')
+        self.assertContains(page, 'class="bs-numbering-note"')
+        self.bible.client.get.assert_not_called()
+
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5, 'nbv21': 5})
+    @patch('walkasjesus_app.views.bible_study_view._study_section_headings', return_value=([], ''))
+    @patch('walkasjesus_app.views.bible_study_view._study_translation_fallbacks')
+    @patch('walkasjesus_app.views.bible_study_view._fetch_licensed_passage')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_fallback_note_is_in_last_card_for_each_translation(self, translations, licensed, fallbacks, _sections):
+        nbv = ApiBible(api_key='test', bible_id='nbv21')
+        nbv.name = 'NBV21'
+        nbv.language = 'nl'
+        nbv.copyright = 'Copyright NBV21'
+        self.bible.copyright = ''
+        bibles = {'bgt': self.bible, 'nbv21': nbv}
+        translations.return_value.all_in_supported_languages.return_value = list(bibles.values())
+        translations.return_value.get.side_effect = bibles.get
+        licensed.return_value = ({8: 'Verse 8.', 9: 'Verse 9.'}, {'8': '51:8', '9': '51:9'}, {})
+        fallbacks.return_value = ({'8': {'text': 'Fallback verse.', 'reference': '51:8'}}, '')
+        page = self.client.get(reverse('commandments:bible_study'), {
+            'bible_id': ['bgt', 'nbv21'], 'book': 'Psalms', 'chapter': 51,
+            'start_verse': 8, 'end_verse': 9, 'combine_verses': '0',
+        })
+        self.assertEqual(page.status_code, 200)
+        results = page.content.decode().split('<div id="bs-results-region">', 1)[1].split(
+            '<div class="bible-study-sources-card">', 1)[0]
+        cards = re.findall(
+            r'<div class="bible-study-translation-card" data-verse="(\d+)" data-bible-id="([^"]+)">'
+            r'.*?<div class="bs-translation-footer">(.*?)</div>', results, re.DOTALL)
+        self.assertEqual(len(cards), 4)
+        footers = {(verse, bible): footer for verse, bible, footer in cards}
+        for bible in bibles:
+            self.assertNotIn('bs-numbering-note', footers['8', bible])
+            self.assertIn('bs-numbering-note', footers['9', bible])
+            self.assertNotIn('bible-study-copyright', footers['8', bible])
+        self.assertNotIn('bible-study-copyright', footers['9', 'bgt'])
+        self.assertIn('Copyright NBV21', footers['9', 'nbv21'])
+        self.assertEqual(results.count('data-numbering-unverified="1"'), 2)
+        self.assertEqual(results.count('class="bs-naslag-panel w-100 mb-1"'), 2)
+
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5})
+    @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_fallback_error_is_visible_and_not_returned_as_a_hebrew_match(self, translations, quota):
+        translations.return_value.get.return_value = self.bible
+        translations.return_value.all_in_supported_languages.return_value = [self.bible]
+        self.bible.client.get = Mock(side_effect=RuntimeError('API unavailable'))
+        parameters = {'bible_id': 'bgt', 'book': 'Psalms', 'chapter': 51,
+                      'start_verse': 9, 'end_verse': 9, 'reference_system': 'hebrew'}
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            response = self.client.post(reverse('commandments:bible_study_verses'), parameters)
+            page = self.client.get(reverse('commandments:bible_study'), parameters)
+        self.assertEqual(response.json()['verses'], {'9': ''})
+        self.assertEqual(response.json()['verse_fallbacks'], {})
+        self.assertTrue(response.json()['fallback_error'])
+        self.assertContains(page, 'class="bs-fallback-error d-block text-danger"')
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
@@ -747,6 +856,7 @@ class BibleStudyPassagesTest(TestCase):
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
     def test_word_links_use_the_same_hebrew_reference_system(self, translations, alignment):
         self.bible.language = 'en'
+        self.bible.name = 'King James Version'
         translations.return_value.get.return_value = self.bible
         alignment.return_value = {'tokens': [], 'aligned_count': 0}
         response = self.client.post(reverse('commandments:bible_study_word_alignment'), {
@@ -755,6 +865,21 @@ class BibleStudyPassagesTest(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(alignment.call_args.kwargs['reference_system'], 'hebrew')
+
+    @patch('walkasjesus_app.views.bible_study_view.english_alignment_payload')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_unverified_fallback_cannot_be_word_aligned(self, translations, alignment):
+        self.bible.language = 'en'
+        translations.return_value.get.return_value = self.bible
+        response = self.client.post(reverse('commandments:bible_study_word_alignment'), {
+            'bible_id': 'bgt', 'book': 'Psalms', 'chapter': 51,
+            'verses': json.dumps({'9': 'Text in translation numbering.'}),
+            'reference_system': 'hebrew',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['verses']['9']['aligned_count'], 0)
+        self.assertTrue(response.json()['verses']['9']['warning'])
+        alignment.assert_not_called()
 
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')

@@ -25,7 +25,9 @@ The page renders the first passage server-side, then everything else (changing p
 translations, toggles, panels) happens through AJAX so the API.Bible quota is only spent on
 verses that are actually shown. Without a passage in the URL, Genesis 1 opens by
 default, limited by the selected translations' licences. The passage search starts
-empty; the current passage remains visible above the verses. On desktop (992px and wider), the study container
+empty; the current passage remains visible above the verses. A licence-limit notice
+appears only when a requested range exceeds the selected translations' limit.
+On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
 The Bible Study page currently trials the cream/gold Site Settings styling for
@@ -80,15 +82,34 @@ memory only while the page is open, including when a panel is closed and reopene
 The current full word rendering is retained by default; combining word parts can
 omit unlinked words such as articles and does not add words automatically.
 OpenVertaling's concordance counts reviewed or high-confidence publisher links
-to individual words that match the bundled verse text; these are not independently
-verified ground-text alignments. See the local Bible data README for regeneration.
-Deploy the updated local Bible data and translations submodules alongside the app.
+to words or contiguous word groups conservatively matched to the bundled verse text; these are not
+independently verified ground-text alignments. Translation counts count linked words
+or word groups, not Hebrew or Greek tokens, and may be incomplete. The SV data
+currently lacks Hosea word tags.
+The separate ground-text total counts primary Strong tags per word from STEPBible
+TAHOT (Leningrad/Qere and restored text, excluding LXX additions) or TAGNT NA28,
+and shows both word occurrences and distinct verses; joined tags are counted once.
+The occurrence button retrieves matching primary-text references on demand, with
+repeated occurrences marked on their shared verse. STEPBible primary references
+use English versification and are mapped to the study page's reference system.
+The underlying edition and manuscript variants can change these totals. The existing
+reference index deduplicates verses and is not used as a word-occurrence count.
+Occurrence previews add a small Strong number after each reliably linked
+translation word or word group in the first selected Bible. OpenVertaling uses
+reviewed or high-confidence publisher links; Statenvertaling and KJV use direct
+tags only when the displayed and tagged word sequences match. Other Dutch and
+English translations use the existing source-derived word alignment, identified
+by a tooltip as an estimate rather than a verified source link. Unsupported editions,
+missing links and uncertain or multi-verse mappings remain unmarked without a notice.
+See the local Bible data README for regeneration. Deploy the updated local Bible,
+tagged Bible and translations submodules alongside the app.
 Previous/next passage controls appear above and below the verses, including
 after AJAX updates and in combined and verse-by-verse modes. Navigating from
 the lower controls scrolls to the beginning of the newly selected passage.
 
-The Bible Study page also shows a reference-information icon for verses listed
-in the bundled Open Gods Word articles. The list opens short source articles,
+The Bible Study page also shows a reference-information button beside the verse
+actions for verses listed in the bundled Open Gods Word articles. Its inline panel
+offers topic buttons and displays short source articles,
 their review status and passage previews; place articles link to the source map
 using its place ID. Article references beyond the first 20 are expandable.
 Articles are indexed using Dutch reference numbering, mapped
@@ -237,9 +258,14 @@ Naardense is treated as Hebrew-numbered for Psalms, Hosea and Joel; the local Co
 Jewish Bible is treated as Hebrew-numbered for Hosea. Other profiles are not
 verified: their technical status and profile limitations appear only in the
 staff-only Bible cache management overview. Unchanged references display without
-a verification warning. At known numbering differences no potentially incorrect
-verse is substituted; visitors see a short message asking them to choose another
-translation. Actual split/merged verse-boundary notices remain visible.
+a verification warning. At known numbering differences with an unverified API.Bible
+mapping, the same-numbered passage is shown in its normal translation card, with
+one asterisk beside each affected translation's copyright explaining that
+correspondence is uncertain. It is not treated as
+a Hebrew match, used for word alignment, or included in cross-reference and
+section-heading associations. API errors remain visible, and licensed range limits
+and merged verse labels still apply. Actual split/merged verse-boundary notices
+remain visible.
 
 Psalm 30:1 is a Hebrew title and has no numbered KJV counterpart; a dash marks
 the absence. For merged or split verse boundaries the complete source verse is
@@ -262,11 +288,13 @@ in [`data/local_bibles/README.md`](../data/local_bibles/README.md). It supplemen
 the existing local Statenvertaling alignment only for the `openvertaling` edition;
 the paraphrase and other translations continue to use their existing alignment.
 
-Only verse text matching the imported source is used, apart from the explicit
-publisher spelling `JAHWEH` → local `YHWH`. A Dutch word must have a supported
+For identical token sequences, punctuation and the publisher spelling `JAHWEH` →
+local `YHWH` do not prevent matching. In changed verses, only tokens unique in
+both texts and in a matching sequence of at least three tokens are considered.
+A Dutch word must have a supported
 review status, one Strong number, an exact word/occurrence anchor, and exactly
 one clickable matching original-language token in the current verse. Ambiguous
-versification, changed text, repeated Strong numbers and multi-number links are
+versification, ambiguous changed text, repeated Strong numbers and multi-number links are
 not guessed. Existing Statenvertaling-derived links take precedence if they
 conflict; the source's remaining eligible links fill gaps. Thus the imported
 record total is not the number of new clickable words.
@@ -695,7 +723,7 @@ Clicking it opens the integrated **Occurrence Viewer** dialog:
 - The existing **Translate** button still machine-translates lexicon definitions. Translation requests
   are versioned and queued sequentially to avoid provider rate-limit bursts.
 
-Cached 30 days under `bible_study:original-local:v42:<reference-system>:<source>:<book>:<ch>:<v>`.
+Cached 30 days under `bible_study:original-local:v46:<reference-system>:<source>:<book>:<ch>:<v>`.
 
 ### Hebrew composition and letter information
 
@@ -915,7 +943,7 @@ A translation that is neither Dutch nor English gets no alignment at all; the en
 `supported: false` and the verse renders as plain text.
 
 Results are cached 30 days under
-`bible_study:alignment:v13:<reference-system>:<source>:<openvertaling-reference>:<anchor-language>:<scoring>:<book>:<ch>:<v>:<sha>`.
+`bible_study:alignment:v14:<reference-system>:<source>:<openvertaling-reference>:<anchor-language>:<scoring>:<book>:<ch>:<v>:<sha>`.
 
 ---
 
@@ -1003,9 +1031,9 @@ CrossWire also ships tagged German/French/Spanish/Russian editions if those lang
 | Key prefix | TTL | Contents |
 | --- | --- | --- |
 | `bible_study:v1:…` | `BIBLE_API_CACHE_TIMEOUT_SECONDS` (6 months) | verse text per translation |
-| `bible_study:original:v21:…` | 30 days | original-language payload per verse |
-| `bible_study:original-local:v11:…` | 30 days | same payload enriched with interface-language glosses |
-| `bible_study:alignment:v13:…` | 30 days | translated↔original token mapping with source evidence |
+| `bible_study:original:v48:…` | 30 days | original-language payload per verse |
+| `bible_study:original-local:v46:…` | 30 days | same payload enriched with interface-language glosses |
+| `bible_study:alignment:v14:…` | 30 days | translated↔original token mapping with source evidence |
 | `bible_study:complete-search:v5:…` | 7 days | complete search results with source-derived reverse word study |
 | `bible_study:search:…` | 7 days | API.Bible search results |
 

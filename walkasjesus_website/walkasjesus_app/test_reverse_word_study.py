@@ -499,6 +499,15 @@ class ReverseWordStudyEndpointTestCase(SimpleTestCase):
     def test_invalid_mode_and_code_are_rejected(self):
         self.assertEqual(self.get(query='God', mode='wrong').status_code, 400)
         self.assertEqual(self.get(query='God', mode='strongs').status_code, 400)
+        self.assertEqual(self.get(query='God', mode='ground').status_code, 400)
+
+    def test_ground_occurrences_endpoint_uses_primary_ground_text(self):
+        response = self.get(query='H7225', mode='ground')
+        self.assertEqual(response.status_code, 200)
+        references = json.loads(response.content)['references']
+        self.assertEqual(len(references), 49)
+        self.assertIn({'label': 'Deu.18:4 (2x)', 'reference': 'Deu.18:4',
+                       'reference_system': 'english'}, references)
 
     @patch('walkasjesus_app.views.bible_study_view._record_bible_usage_for_sources')
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota',

@@ -1035,7 +1035,9 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip button,
-    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset {
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-apply,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-move {
       background: #e8dfc8;
       border: 0;
       border-radius: 4px;
@@ -1043,12 +1045,27 @@
       padding: 0.2rem 0.5rem;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip button:disabled {
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-chip button:disabled,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-move:disabled,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-apply:disabled {
       opacity: 0.4;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset {
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-reset,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-apply {
       margin: 0.5rem 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied {
+      background: #f1ead8;
+      border-radius: 6px;
+      margin-top: 0.75rem;
+      padding: 0.5rem;
+      overflow-wrap: anywhere;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-help {
+      margin-bottom: 0.7rem;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-word {
@@ -1060,6 +1077,13 @@
       font-weight: 600;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-hebrew,
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-surface {
+      display: inline-block;
+      font-size: 1.65rem;
+      line-height: 1.5;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-mode {
       display: block;
       font-size: 0.85rem;
@@ -1069,7 +1093,7 @@
       align-items: center;
       display: grid;
       gap: 0.4rem;
-      grid-template-columns: minmax(0, 4.5rem) minmax(0, 1fr) auto auto;
+      grid-template-columns: minmax(0, 4.5rem) auto minmax(0, 1fr) repeat(2, 2.25rem);
       margin: 0.35rem 0;
     }
 
@@ -1078,24 +1102,66 @@
       overflow-wrap: anywhere;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-single {
+      grid-template-columns: minmax(0, auto) minmax(4rem, 1fr) repeat(2, 2.25rem);
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-single-label {
+      align-items: center;
+      display: inline-flex;
+      gap: 0.3rem;
+      min-width: 0;
+      white-space: nowrap;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-single-label .bs-meaning-hebrew {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-select {
+      background: #fffdf7;
+      border: 1px solid #d5c6a2;
+      border-radius: 5px;
+      color: #40320f;
       flex: 1 1 12rem;
       max-width: 100%;
       min-width: 0;
       padding: 0.35rem;
     }
 
-    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-select-wrap {
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-cycle {
       min-width: 0;
+      width: 100%;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-moves {
+      display: flex;
+      flex-direction: column;
+      gap: 0.1rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-move {
+      line-height: 1;
+      padding: 0.15rem 0.3rem;
     }
 
     @media (max-width: 575.98px) {
       :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part {
-        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-columns: auto minmax(0, 1fr) repeat(2, 2.25rem);
       }
 
       :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part label {
         grid-column: 1 / -1;
+      }
+
+      :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-single .bs-meaning-single-label {
+        grid-column: auto;
+      }
+
+      :is(.bible-study-shell, .waj-study-panels) .bs-meaning-part-single {
+        grid-template-columns: minmax(0, auto) minmax(4rem, 1fr) repeat(2, 2.25rem);
       }
     }
 

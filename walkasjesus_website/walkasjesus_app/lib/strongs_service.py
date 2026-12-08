@@ -1100,6 +1100,11 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
                     and '\u05b9' in component['letters'][0]['glyph']
                     and '\u05b4' in stem_letters[0]['glyph']
                 )
+            if person_prefix_code.group(0).lstrip('H').startswith('Vp') and len(stem_letters) == 4:
+                matches = matches or (
+                    len(lemma) == 3 and lemma[1] == 'ו' and stem == lemma + lemma[-1]
+                    and '\u05b9' in stem_letters[1]['glyph']
+                )
             if person_prefix_code.group(0).lstrip('H').startswith('VN') and stem_letters:
                 matches = matches or (
                     len(lemma) == 3 and lemma[-1] == lemma[-2]
@@ -2569,7 +2574,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v48:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v49:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -4038,7 +4043,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v46:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v47:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

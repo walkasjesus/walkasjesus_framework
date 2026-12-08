@@ -79,6 +79,13 @@ in a collapsed section, with the translation button inside it.
 The result is an exploration, not a contextually verified translation: a meaning
 found elsewhere may not fit the verse or grammatical form. Choices remain in
 memory only while the page is open, including when a panel is closed and reopened.
+Word-part choices can be typed as well as selected, and parts can be reordered
+within a word. When contextual component order is known it follows the displayed
+language; otherwise the original component order is retained. Grammatical plural
+and dual endings are fixed descriptions, not translation choices or extra words.
+Words with a single component share one row with their selection and meaning.
+The apply button shows a snapshot of the selected phrase below the original words,
+separate from the Bible translations; reset removes it.
 The current full word rendering is retained by default; combining word parts can
 omit unlinked words such as articles and does not add words automatically.
 OpenVertaling's concordance counts reviewed or high-confidence publisher links
@@ -734,6 +741,9 @@ Coloring follows STEPBible component boundaries, supplemented by the morphology 
 lemma checks described below. If the components do not cover the displayed word exactly, it stays
 unsegmented. Vowel points, accents, punctuation and copyable text are preserved.
 The lexical component is not necessarily a reconstructed three-consonant root.
+For unambiguous hollow Piel forms such as Psalm 23:3, the person prefix is
+separated; a repeated final radical remains part of the verb stem rather than
+being presented as an independent service word.
 Hebrew lemmas beside Strong's numbers use the same colors in Bible Study and inline
 details: lexical lemmas are brown, tagged service/grammatical lemmas are gray.
 

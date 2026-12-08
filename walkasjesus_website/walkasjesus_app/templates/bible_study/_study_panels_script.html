@@ -144,6 +144,7 @@
           '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border">{% trans "Hover / click words" %}</span></div>' +
           '<div class="bs-original-sentence">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-original-word-cloud">' + verseSpinnerHtml(spinnerSource) + '</div>' +
+          '<div class="bs-meaning-applied" hidden></div>' +
           (options.exploreMeanings ? '<details class="bs-meaning-experiment"><summary>{% trans "Explore word meanings" %}</summary>' +
           '<div class="bs-meaning-experiment-content">' + verseSpinnerHtml(spinnerSource) + '</div></details>' : '') +
           '</div></div>' +
@@ -1057,11 +1058,13 @@
         if (!components.length) {
           components = [{surface: word.text, role: 'word', display_gloss_parts: word.display_gloss_parts}];
         }
-        return components.map(function(component) {
+        var parts = components.map(function(component, componentIndex) {
           var componentCode = normalizeBibleStudyStrongsCode(component.strongs_number || '').replace(/[A-Z]+$/, '');
           var matching = componentCode ? candidates.filter(function(candidate) {
             return normalizeBibleStudyStrongsCode(candidate.strongs_number) === componentCode;
-          }) : candidates;
+          }) : (component.role === 'word' ? candidates : []);
+          var grammaticalEnding = component.analysis_origin === 'inferred' &&
+            (component.gloss === 'Plural ending' || component.gloss === 'Dual ending');
           var choices = [];
           function add(label) {
             label = String(label || '').trim();
@@ -1091,14 +1094,41 @@
           if (!choices.length) {
             add('[{% trans "No meaning available" %}]');
           }
-          return {surface: component.surface || word.text, choices: choices};
+          var contextualIndexes = (word.display_gloss_parts || []).map(function(part, index) {
+            return (component.display_gloss_parts || []).some(function(ownPart) {
+              return ownPart.text === part.text && ownPart.role === part.role;
+            }) ? index : -1;
+          }).filter(function(index) { return index >= 0; });
+          var contextualIndex = contextualIndexes.length === 1 ? contextualIndexes[0] : -1;
+          return {surface: component.surface || word.text, role: component.role, choices: choices,
+            index: componentIndex, contextualIndex: contextualIndex, grammaticalEnding: grammaticalEnding};
         });
+        var contextualParts = parts.filter(function(part) { return part.contextualIndex >= 0; })
+          .sort(function(a, b) { return a.contextualIndex - b.contextualIndex; });
+        return parts.map(function(part) {
+          return part.contextualIndex >= 0 ? contextualParts.shift() : part;
+        });
+      }
+
+      function meaningOrderedParts(experiment, index, parts) {
+        var stored = experiment.partOrder[index] || [];
+        return parts.slice().sort(function(a, b) {
+          var aIndex = stored.indexOf(a.index);
+          var bIndex = stored.indexOf(b.index);
+          if (aIndex < 0 || bIndex < 0) { return parts.indexOf(a) - parts.indexOf(b); }
+          return aIndex - bIndex;
+        });
+      }
+
+      function meaningPartValue(experiment, index, part) {
+        var value = experiment.choices[index + ':' + part.index];
+        return value === undefined ? part.choices[0].label : value;
       }
 
       function renderMeaningExperiment($shell, state, verseNumber, versePayload) {
         var words = versePayload.words || [];
         var key = meaningExperimentKey(state, verseNumber);
-        var experiment = meaningExperiments[key] || {order: [], choices: {}, partsEnabled: {}};
+        var experiment = meaningExperiments[key] || {order: [], choices: {}, partsEnabled: {}, partOrder: {}, applied: ''};
         meaningExperiments[key] = experiment;
         var $content = $shell.find('.bs-meaning-experiment-content');
         var rows = words.map(function(word, index) {
@@ -1107,58 +1137,94 @@
           if (!parts.length) { return ''; }
           var fullRendering = meaningCurrentRendering(word);
           var useParts = meaningUsesParts(experiment, index, parts, fullRendering);
-          var controls = parts.map(function(part, partIndex) {
-            var choiceKey = index + ':' + partIndex;
-            var selected = experiment.choices[choiceKey] || 0;
-            if (selected >= part.choices.length) { selected = 0; }
+          var orderedParts = meaningOrderedParts(experiment, index, parts);
+          var singlePart = parts.length === 1;
+          var controls = orderedParts.map(function(part, position) {
+            var partIndex = part.index;
+            var selected = meaningPartValue(experiment, index, part);
             var selectId = 'bs-meaning-' + previewTitleId + '-' + verseNumber + '-' + index + '-' + partIndex;
-            var select = '<label for="' + escapeHtml(selectId) + '">' + escapeHtml(String(part.surface || '')) + '</label>' +
-              '<div class="select bible-study-select-wrap bs-meaning-select-wrap"><select id="' + escapeHtml(selectId) +
-              '" class="bs-meaning-select" aria-label="' + escapeHtml(String(part.surface || '')) + '" data-word-index="' + index +
-              '" data-part-index="' + partIndex + '">' + part.choices.map(function(choice, choiceIndex) {
-                return '<option value="' + choiceIndex + '"' + (choiceIndex === selected ? ' selected' : '') + '>' +
-                  escapeHtml(choice.label) + '</option>';
-              }).join('') + '</select></div>';
-            return '<div class="bs-meaning-part">' + select +
+            var languageClass = versePayload.language_code === 'hbo' ? 'bs-original-language-hbo bs-hebrew-part-' + escapeHtml(part.role) : 'bs-original-language-grc';
+            var label = singlePart
+              ? '<label class="bs-meaning-word-label bs-meaning-single-label"><input type="checkbox" class="bs-meaning-include" data-word-index="' +
+                index + '"' + (experiment.order.indexOf(index) >= 0 ? ' checked' : '') + '> <span class="bs-meaning-hebrew ' +
+                (versePayload.language_code === 'hbo' ? 'bs-original-language-hbo' : 'bs-original-language-grc') + '" dir="auto">' +
+                originalWordSurfaceHtml(word, versePayload.language_code, false) + '</span></label>'
+              : '<label class="bs-meaning-surface ' + languageClass + '"' + (part.grammaticalEnding ? '' : ' for="' + escapeHtml(selectId) + '"') + '>' + escapeHtml(String(part.surface || '')) + '</label>';
+            var select = part.grammaticalEnding
+              ? '<span class="bs-meaning-fixed">' + escapeHtml(selected) + '</span>'
+              : '<input type="text" class="bs-meaning-select bs-meaning-input" id="' + escapeHtml(selectId) +
+                '"' + (singlePart ? ' aria-label="' + escapeHtml(String(part.surface || '')) + '"' : '') +
+                ' data-word-index="' + index + '" data-part-index="' + partIndex + '" value="' + escapeHtml(selected) +
+                '"' + (part.choices.length > 1 ? ' list="' + escapeHtml(selectId) + '-list"' : '') + '>' +
+                (part.choices.length > 1 ? '<datalist id="' + escapeHtml(selectId) + '-list">' + part.choices.map(function(choice) {
+                  return '<option value="' + escapeHtml(choice.label) + '"></option>';
+                }).join('') + '</datalist>' : '');
+            var movement = singlePart ? '' : '<span class="bs-meaning-part-moves">' + [-1, 1].map(function(direction) {
+              return '<button type="button" class="bs-meaning-part-move" data-word-index="' + index +
+                '" data-part-index="' + partIndex + '" data-direction="' + direction + '" aria-label="' +
+                (direction < 0 ? '{% trans "Move word part up" %}' : '{% trans "Move word part down" %}') +
+                '"' + ((direction < 0 ? position === 0 : position === orderedParts.length - 1) ? ' disabled' : '') +
+                '>' + (direction < 0 ? '↑' : '↓') + '</button>';
+            }).join('') + '</span>';
+            var selectedIndex = part.choices.findIndex(function(choice) { return choice.label === selected; });
+            return '<div class="bs-meaning-part' + (singlePart ? ' bs-meaning-part-single' : '') + '">' + label + movement + select + (part.grammaticalEnding || part.choices.length <= 1 ? '' :
               '<button type="button" class="bs-meaning-cycle" data-direction="-1" aria-label="{% trans "Previous meaning" %}: ' + escapeHtml(String(part.surface || '')) + '"' +
-              (selected === 0 ? ' disabled' : '') + '>‹</button>' +
+              (selectedIndex <= 0 ? ' disabled' : '') + '>‹</button>' +
               '<button type="button" class="bs-meaning-cycle" data-direction="1" aria-label="{% trans "Next meaning" %}: ' + escapeHtml(String(part.surface || '')) + '"' +
-              (selected === part.choices.length - 1 ? ' disabled' : '') + '>›</button></div>';
+              (selectedIndex === part.choices.length - 1 ? ' disabled' : '') + '>›</button>') + '</div>';
           }).join('');
+          if (singlePart) {
+            return '<div class="bs-meaning-word">' + controls + '</div>';
+          }
           return '<div class="bs-meaning-word"><label class="bs-meaning-word-label"><input type="checkbox" class="bs-meaning-include" data-word-index="' +
-            index + '"' + (experiment.order.indexOf(index) >= 0 ? ' checked' : '') + '> <span dir="auto">' +
-            escapeHtml(String(word.text || '')) + '</span></label>' +
+            index + '"' + (experiment.order.indexOf(index) >= 0 ? ' checked' : '') + '> <span class="bs-meaning-hebrew ' +
+            (versePayload.language_code === 'hbo' ? 'bs-original-language-hbo' : 'bs-original-language-grc') + '" dir="auto">' +
+            originalWordSurfaceHtml(word, versePayload.language_code, false) + '</span></label>' +
             (parts.length > 1 && fullRendering ? '<label class="bs-meaning-mode"><input type="checkbox" class="bs-meaning-use-parts" data-word-index="' +
               index + '"' + (useParts ? ' checked' : '') + '> {% trans "Combine word parts instead of the current rendering" %}</label>' : '') +
             '<div class="bs-meaning-parts">' + controls + '</div></div>';
         }).join('');
-        var selectedWords = experiment.order.map(function(index, position) {
+        var selectedWords = meaningSelectedWordsHtml(experiment, words);
+        var helpOpen = $content.find('.bs-meaning-help').prop('open');
+        $content.data('experimentKey', key);
+        $content.html(
+          '<details class="bs-meaning-help"' + (helpOpen ? ' open' : '') + '><summary>{% trans "Explanation" %}</summary>' +
+          '<p class="small">{% trans "Choose meanings or select words to build a phrase. Changing a meaning adds its word; reorder selected words with the arrows." %}</p>' +
+          '<p class="small">{% trans "Type your own meaning or choose a suggestion. Use the up and down arrows to reorder word parts, then apply your phrase below the original text." %}</p>' +
+          '<p class="small text-muted">{% trans "A meaning used elsewhere does not automatically fit this context or grammatical form. This is an exploration, not a Bible translation. Choices last only while this page is open." %}</p>' +
+          '<p class="small text-muted">{% trans "Combining word parts can omit unlinked words such as articles; no words are added automatically." %}</p></details>' +
+          (versePayload.openvertaling_usage_unavailable ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
+          '<div class="bs-meaning-result" aria-live="polite">' +
+          (selectedWords || '<span class="text-muted">{% trans "Select words below to start." %}</span>') + '</div>' +
+          '<button type="button" class="bs-meaning-reset">{% trans "Reset exploration" %}</button>' +
+          ' <button type="button" class="bs-meaning-apply"' + (experiment.order.length ? '' : ' disabled') + '>{% trans "Apply my translation" %}</button>' +
+          '<div class="bs-meaning-words">' + (rows || '<p>{% trans "No word meanings available for this verse." %}</p>') + '</div>');
+        renderAppliedMeaning($shell, experiment);
+      }
+
+      function meaningSelectedWordsHtml(experiment, words) {
+        return experiment.order.map(function(index, position) {
           var word = words[index];
           if (!word) { return ''; }
           var parts = meaningExperimentParts(word);
           var fullRendering = meaningCurrentRendering(word);
           var label = meaningUsesParts(experiment, index, parts, fullRendering)
-            ? parts.map(function(part, partIndex) {
-                return part.choices[experiment.choices[index + ':' + partIndex] || 0].label;
-              }).join(' ') : fullRendering;
+            ? meaningOrderedParts(experiment, index, parts).filter(function(part) { return !part.grammaticalEnding; })
+              .map(function(part) { return meaningPartValue(experiment, index, part); }).filter(Boolean).join(' ') : fullRendering;
           return '<span class="bs-meaning-chip"><span>' + escapeHtml(label) + '</span>' +
             '<button type="button" class="bs-meaning-move" data-position="' + position + '" data-direction="-1" aria-label="{% trans "Move word left" %}"' +
             (position === 0 ? ' disabled' : '') + '>←</button>' +
             '<button type="button" class="bs-meaning-move" data-position="' + position + '" data-direction="1" aria-label="{% trans "Move word right" %}"' +
             (position === experiment.order.length - 1 ? ' disabled' : '') + '>→</button></span>';
         }).join('');
-        $content.data('experimentKey', key);
-        $content.html(
-          '<p class="small">{% trans "Choose meanings or select words to build a phrase. Changing a meaning adds its word; reorder selected words with the arrows." %}</p>' +
-          '<p class="small text-muted">{% trans "A meaning used elsewhere does not automatically fit this context or grammatical form. This is an exploration, not a Bible translation. Choices last only while this page is open." %}</p>' +
-          (versePayload.openvertaling_usage_unavailable ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
-          '<p class="small text-muted">{% trans "Combining word parts can omit unlinked words such as articles; no words are added automatically." %}</p>' +
-          '<div class="bs-meaning-result" aria-live="polite">' +
-          (selectedWords || '<span class="text-muted">{% trans "Select words below to start." %}</span>') + '</div>' +
-          '<button type="button" class="bs-meaning-reset">{% trans "Reset exploration" %}</button>' +
-          '<div class="bs-meaning-words">' + (rows || '<p>{% trans "No word meanings available for this verse." %}</p>') + '</div>');
-        if (options.initMeaningSelect) {
-          $content.find('.bs-meaning-select').each(function() { options.initMeaningSelect($(this)); });
+      }
+
+      function renderAppliedMeaning($shell, experiment) {
+        var $applied = $shell.find('.bs-meaning-applied');
+        $applied.empty().attr('hidden', true);
+        if (experiment && experiment.applied) {
+          $applied.append($('<strong></strong>').text('{% trans "My translation" %}: '), document.createTextNode(experiment.applied));
+          $applied.removeAttr('hidden');
         }
       }
 
@@ -1380,6 +1446,7 @@
             buildOriginalSentenceHtml(words, languageCode)
           );
           $shell.find('.bs-original-word-cloud').html(wordButtonsHtml || '<p class="bs-original-detail-empty mb-0">{% trans "No original-language word data found for this verse." %}</p>');
+          renderAppliedMeaning($shell, meaningExperiments[meaningExperimentKey(state, verseNumber)]);
           if ($shell.find('.bs-meaning-experiment').prop('open')) {
             renderMeaningExperiment($shell, state, verseNumber, versePayload || {});
           }
@@ -1780,41 +1847,66 @@
         $content.find('.bs-meaning-include[data-word-index="' + index + '"]').focus();
       });
 
-      $events.on('change', '.bs-meaning-select', function(event, fromCycle) {
+      $events.on('input', '.bs-meaning-input', function() {
         var $content = $(this).closest('.bs-meaning-experiment-content');
         var wordIndex = $(this).attr('data-word-index');
         var partIndex = $(this).attr('data-part-index');
         var experiment = meaningExperiments[$content.data('experimentKey')];
-        experiment.choices[wordIndex + ':' + partIndex] = parseInt(this.value, 10);
+        experiment.choices[wordIndex + ':' + partIndex] = this.value;
         experiment.partsEnabled[wordIndex] = true;
         if (experiment.order.indexOf(parseInt(wordIndex, 10)) < 0) {
           experiment.order.push(parseInt(wordIndex, 10));
         }
-        updateMeaningExperiment($content);
-        if (fromCycle) { return; }
-        var $newSelect = $content.find('.bs-meaning-select[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"]');
-        var $input = $newSelect.siblings('.native-combo-input');
-        if ($input.length) {
-          $input.focus();
-          $input.closest('.bible-study-select-wrap').removeClass('native-combo-open').find('.bs-native-combo-menu').removeClass('is-open');
-        } else if ($newSelect.closest('.bootstrap-select').length) {
-          $newSelect.closest('.bootstrap-select').find('.dropdown-toggle').first().focus();
-        } else {
-          $newSelect.focus();
-        }
+        var $shell = $content.closest('.bible-study-original-shell');
+        var part = meaningExperimentParts($shell.data('versePayload').words[wordIndex]).find(function(item) {
+          return item.index === parseInt(partIndex, 10);
+        });
+        var selectedIndex = part.choices.findIndex(function(choice) { return choice.label === this.value; }, this);
+        $(this).siblings('.bs-meaning-cycle[data-direction="-1"]').prop('disabled', selectedIndex <= 0);
+        $(this).siblings('.bs-meaning-cycle[data-direction="1"]').prop('disabled', selectedIndex === part.choices.length - 1);
+        $content.find('.bs-meaning-result').html(meaningSelectedWordsHtml(experiment, $shell.data('versePayload').words || []));
+        $content.find('.bs-meaning-include[data-word-index="' + wordIndex + '"]').prop('checked', true);
+        $content.find('.bs-meaning-use-parts[data-word-index="' + wordIndex + '"]').prop('checked', true);
+        $content.find('.bs-meaning-apply').prop('disabled', false);
       });
 
       $events.on('click', '.bs-meaning-cycle', function() {
         var $button = $(this);
         var $content = $button.closest('.bs-meaning-experiment-content');
-        var $select = $button.siblings('.bs-meaning-select-wrap').find('.bs-meaning-select');
-        var wordIndex = $select.attr('data-word-index');
-        var partIndex = $select.attr('data-part-index');
+        var $input = $button.siblings('.bs-meaning-input');
+        var wordIndex = $input.attr('data-word-index');
+        var partIndex = $input.attr('data-part-index');
+        var word = $content.closest('.bible-study-original-shell').data('versePayload').words[wordIndex];
+        var part = meaningExperimentParts(word).find(function(item) { return item.index === parseInt(partIndex, 10); });
         var direction = parseInt($button.attr('data-direction'), 10);
-        $select.val(String(parseInt($select.val(), 10) + direction)).trigger('change', [true]);
-        var $part = $content.find('.bs-meaning-select[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"]').closest('.bs-meaning-part');
+        var selected = part.choices.findIndex(function(choice) { return choice.label === $input.val(); });
+        var next = selected < 0 ? 0 : selected + direction;
+        if (next < 0 || next >= part.choices.length) { return; }
+        $input.val(part.choices[next].label).trigger('input');
+        updateMeaningExperiment($content);
+        var $part = $content.find('.bs-meaning-input[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"]').closest('.bs-meaning-part');
         var $nextButton = $part.find('.bs-meaning-cycle[data-direction="' + direction + '"]:not(:disabled)');
-        ($nextButton.length ? $nextButton : $part.find('.native-combo-input, .bootstrap-select .dropdown-toggle, .bs-meaning-select:visible').first()).focus();
+        ($nextButton.length ? $nextButton : $part.find('.bs-meaning-input').first()).focus();
+      });
+
+      $events.on('click', '.bs-meaning-part-move', function() {
+        var $button = $(this);
+        var $content = $button.closest('.bs-meaning-experiment-content');
+        var wordIndex = parseInt($button.attr('data-word-index'), 10);
+        var partIndex = parseInt($button.attr('data-part-index'), 10);
+        var experiment = meaningExperiments[$content.data('experimentKey')];
+        var word = $content.closest('.bible-study-original-shell').data('versePayload').words[wordIndex];
+        var order = meaningOrderedParts(experiment, wordIndex, meaningExperimentParts(word)).map(function(part) { return part.index; });
+        var position = order.indexOf(partIndex);
+        var target = position + parseInt($button.attr('data-direction'), 10);
+        if (position < 0 || target < 0 || target >= order.length) { return; }
+        order[position] = order[target];
+        order[target] = partIndex;
+        experiment.partOrder[wordIndex] = order;
+        experiment.partsEnabled[wordIndex] = true;
+        if (experiment.order.indexOf(wordIndex) < 0) { experiment.order.push(wordIndex); }
+        updateMeaningExperiment($content);
+        $content.find('.bs-meaning-part-move[data-word-index="' + wordIndex + '"][data-part-index="' + partIndex + '"][data-direction="' + $button.attr('data-direction') + '"]:not(:disabled)').focus();
       });
 
       $events.on('change', '.bs-meaning-use-parts', function() {
@@ -1840,9 +1932,18 @@
 
       $events.on('click', '.bs-meaning-reset', function() {
         var $content = $(this).closest('.bs-meaning-experiment-content');
-        meaningExperiments[$content.data('experimentKey')] = {order: [], choices: {}, partsEnabled: {}};
+        meaningExperiments[$content.data('experimentKey')] = {order: [], choices: {}, partsEnabled: {}, partOrder: {}, applied: ''};
         updateMeaningExperiment($content);
         $content.find('.bs-meaning-reset').focus();
+      });
+
+      $events.on('click', '.bs-meaning-apply', function() {
+        var $content = $(this).closest('.bs-meaning-experiment-content');
+        var experiment = meaningExperiments[$content.data('experimentKey')];
+        experiment.applied = $content.find('.bs-meaning-chip > span').map(function() {
+          return $(this).text().trim();
+        }).get().filter(Boolean).join(' ');
+        renderAppliedMeaning($content.closest('.bible-study-original-shell'), experiment);
       });
 
       $events.on('click', '.bs-search-parts-close', function(event) {

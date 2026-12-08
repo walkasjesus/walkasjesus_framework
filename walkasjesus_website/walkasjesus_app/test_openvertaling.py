@@ -19,7 +19,7 @@ from walkasjesus_app.lib.strongs_service import (
     _original_display_glosses, _add_openvertaling_usage, english_alignment_payload, original_text_payload,
     localized_original_text_payload, strongs_word_detail, strongs_word_summary, strongs_occurrence_word_detail,
     _stepbible_occurrence_index, _stepbible_occurrence_totals, _load_openvertaling_usage_index, ground_text_occurrences,
-    _openvertaling_mapping, _WORD_SPLIT_RE, translation_strongs_marker_tokens,
+    _openvertaling_mapping, _WORD_SPLIT_RE, translation_strongs_marker_tokens, _parse_hebrew_word_components,
 )
 from walkasjesus_app.management.commands.build_openvertaling_usage import accepted_links
 from walkasjesus_app.views.bible_study_view import (
@@ -323,6 +323,26 @@ class OpenVertalingTest(SimpleTestCase):
                             candidate['strongs_number'] == 'H5750' for candidate in item['candidates']))
                         self.assertEqual(again['display_gloss_parts'], [{'text': 'again', 'role': 'root', 'realigned': True}])
             self.assertEqual(original, before)
+
+    def test_hollow_piel_prefix_retains_reduplicated_stem_and_subject(self):
+        for language, expected_glosses in [('nl', [['Hij'], ['verfrist']]),
+                                            ('en', [['He'], ['restoreth']])]:
+            with self.subTest(language=language):
+                word = next(word for word in localized_original_text_payload('Psalms', 23, 3, language, 'hebrew')['words']
+                            if word['text'] == 'יְשׁוֹבֵ֑ב')
+                components = word['word_components']
+                self.assertEqual([(part['role'], part['surface']) for part in components],
+                                 [('prefix', 'יְ'), ('root', 'שׁוֹבֵ֑ב')])
+                self.assertEqual([[part['text'] for part in component['display_gloss_parts']]
+                                  for component in components], expected_glosses)
+                self.assertEqual(sum(part['gematria_value'] for part in components), word['gematria_value'])
+        for surface, grammar in [('יְשׁוֹבֵב', 'HVqi3ms'),
+                                 ('יְשׁוֹבֵב', 'HVpi2ms'),
+                                 ('יְשׁוּבֵב', 'HVpi3ms'),
+                                 ('יְכּוֹבֵב', 'HVpi3ms')]:
+            with self.subTest(surface=surface, grammar=grammar):
+                parts = _parse_hebrew_word_components('{H7725H=שׁוּב=restore}', surface, grammar)
+                self.assertEqual([(part['role'], part['surface']) for part in parts], [('root', surface)])
 
     def test_contextual_gloss_references_use_dutch_numbering(self):
         self.assertEqual(_openvertaling_gloss_reference('Psalms', 34, 1, 'hebrew'), (34, 1))

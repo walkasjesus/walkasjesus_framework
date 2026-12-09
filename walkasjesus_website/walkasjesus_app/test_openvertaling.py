@@ -1,5 +1,6 @@
 import json
 import copy
+import gzip
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +21,9 @@ from walkasjesus_app.lib.strongs_service import (
     localized_original_text_payload, strongs_word_detail, strongs_word_summary, strongs_occurrence_word_detail,
     _stepbible_occurrence_index, _stepbible_occurrence_totals, _load_openvertaling_usage_index, ground_text_occurrences,
     _openvertaling_mapping, _WORD_SPLIT_RE, translation_strongs_marker_tokens, _parse_hebrew_word_components,
+    _reconcile_tagged_segments, _tagged_segments, _tagged_usage_index,
 )
+from walkasjesus_app.management.commands.build_tagged_strongs_index import Command as BuildTaggedStrongsIndex
 from walkasjesus_app.management.commands.build_openvertaling_usage import accepted_links
 from walkasjesus_app.views.bible_study_view import (
     _api_bible_search_payload, _study_verse_text, _study_section_headings, _study_cross_references,
@@ -106,6 +109,127 @@ class OpenVertalingTest(SimpleTestCase):
         self.assertEqual([part['text'] for part in parts if part['marked']], ['beginne'])
         self.assertEqual(translation_strongs_marker_tokens(
             'Genesis', 1, 1, text.replace('beginne', 'ander'), 'H7225', 'svv', (1, 1)), [])
+
+    def test_svv_function_word_tags_follow_complete_reviewed_links(self):
+        data = {
+            'text': 'Bekeer u tot Mij maar zij keerde zich niet hij wederuitkeren zal de roof',
+            'links': [
+                {'tekst': 'Bekeer', 'voorkomen': 1, 'strongs': ['H7725'],
+                 'reviewstatus': 'handmatig_gecontroleerd'},
+                {'tekst': 'keerde', 'voorkomen': 1, 'strongs': ['H7725'],
+                 'reviewstatus': 'handmatig_gecontroleerd'},
+                {'tekst': 'wederuitkeren', 'voorkomen': 1, 'strongs': ['H7725'],
+                 'reviewstatus': 'handmatig_gecontroleerd'},
+            ],
+        }
+        segments = [
+            ['', ['Bekeer']], ['H7725', ['u']], ['', ['tot', 'Mij', 'maar', 'zij', 'keerde']],
+            ['H7725', ['zich']], ['', ['niet', 'hij', 'wederuitkeren']], ['H7725', ['zal']],
+            ['', ['de', 'roof']],
+        ]
+        with patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book',
+                   return_value={'1': {'1': data}}):
+            corrected = _reconcile_tagged_segments('svv', 'Genesis', 1, 1, segments)
+
+        h7725_words = [words for codes, words in corrected if 'H7725' in codes.split()]
+        self.assertEqual(h7725_words, [['Bekeer'], ['keerde'], ['wederuitkeren']])
+
+    def test_svv_function_word_tags_are_not_reconciled_without_reviewed_anchors(self):
+        data = {
+            'text': 'Bekeer u en keer terug',
+            'links': [{'tekst': 'Bekeer', 'voorkomen': 1, 'strongs': ['H7725'],
+                       'reviewstatus': 'onbekend'}],
+        }
+        segments = [['', ['Bekeer']], ['H7725', ['u']], ['', ['en', 'keer']], ['H7725', ['terug']]]
+        with patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book',
+                   return_value={'1': {'1': data}}):
+            corrected = _reconcile_tagged_segments('svv', 'Genesis', 1, 1, segments)
+        self.assertEqual(corrected, segments)
+
+    def test_svv_separable_particle_tag_is_merged_with_same_code_verb(self):
+        data = {'text': 'keer van achter hem af', 'links': []}
+        segments = [['H7725', ['keer']], ['', ['van', 'achter', 'hem']], ['H7725', ['af']]]
+        with patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book',
+                   return_value={'1': {'1': data}}):
+            corrected = _reconcile_tagged_segments('svv', 'Genesis', 1, 1, segments)
+        h7725_words = [words for codes, words in corrected if 'H7725' in codes.split()]
+        self.assertEqual(h7725_words, [['keer']])
+
+    def test_svv_known_h7725_function_word_tags_follow_mapped_reviewed_links(self):
+        samples = (
+            ('ChroniclesSecondBook', 30, 6, {'bekeert', 'keren'}),
+            ('Jeremiah', 3, 7, {'Bekeer', 'bekeerde'}),
+            ('Joshua', 7, 26, {'keerde'}),
+            ('Leviticus', 6, 4, {'wederuitkeren'}),
+            ('KingsSecondBook', 17, 13, {'Bekeert'}),
+            ('Ezekiel', 33, 11, {'bekere', 'Bekeert', 'bekeert'}),
+            ('Isaiah', 9, 13, {'keert'}),
+            ('Isaiah', 9, 17, {'keert'}),
+            ('Isaiah', 9, 21, {'keert'}),
+            ('Psalms', 74, 11, {'trekt'}),
+            ('Psalms', 132, 10, {'Weer'}),
+            ('Jeremiah', 40, 5, {'wederkeren', 'keer'}),
+            ('Ruth', 4, 3, {'wedergekomen'}),
+            ('SamuelFirstBook', 24, 1, {'wedergekeerd'}),
+            ('Jeremiah', 43, 5, {'wedergekeerd'}),
+            ('Psalms', 81, 14, {'gewend'}),
+            ('ChroniclesSecondBook', 34, 16, {'weder'}),
+        )
+        for book, chapter, verse, expected in samples:
+            with self.subTest(reference=(book, chapter, verse)):
+                segments = _tagged_segments('svv', book, chapter, verse)
+                labels = {
+                    ' '.join(words) for codes, words in segments
+                    if 'H7725' in codes.split()
+                }
+                self.assertEqual(labels, expected)
+
+    def test_svv_local_usage_rebuild_applies_reviewed_word_alignment(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            root = Path(workdir)
+            source_root = root / 'svv'
+            source_root.mkdir()
+            with gzip.open(source_root / 'Genesis.json.gz', 'wt', encoding='utf-8') as handle:
+                json.dump({
+                    'book': 'Genesis',
+                    'chapters': {'1': {'1': [['', ['Bekeert']], ['H7725', ['u']]]}},
+                }, handle)
+
+            data = {
+                'text': 'Bekeert u',
+                'links': [{'tekst': 'Bekeert', 'voorkomen': 1, 'strongs': ['H7725'],
+                           'reviewstatus': 'handmatig_gecontroleerd'}],
+            }
+            command = BuildTaggedStrongsIndex()
+            with patch('walkasjesus_app.management.commands.build_tagged_strongs_index.tagged_bible_root',
+                       return_value=root), \
+                 patch('walkasjesus_app.management.commands.build_tagged_strongs_index._PYSWORD_BOOK_NAMES',
+                       {'Genesis': 'Genesis'}), \
+                 patch('walkasjesus_app.lib.strongs_service._openvertaling_alignment_book',
+                       return_value={'1': {'1': data}}):
+                command._build_local_usage('svv')
+
+            with gzip.open(source_root / '_usage.json.gz', 'rt', encoding='utf-8') as handle:
+                usage = json.load(handle)
+        self.assertIn(['bekeert', 1, ['Gen.1:1']], usage['H7725'])
+        self.assertNotIn(['u', 1, ['Gen.1:1']], usage['H7725'])
+
+    def test_tagged_usage_cache_reloads_when_concordance_file_changes(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            root = Path(workdir)
+            source_root = root / 'svv'
+            source_root.mkdir()
+            usage_path = source_root / '_usage.json.gz'
+
+            def write_usage(label):
+                with gzip.open(usage_path, 'wt', encoding='utf-8') as handle:
+                    json.dump({'H7725': [[label, 1, ['Gen.1:1']]]}, handle)
+
+            write_usage('hij')
+            with patch('walkasjesus_app.lib.strongs_service.tagged_bible_root', return_value=root):
+                self.assertEqual(_tagged_usage_index('svv')['H7725'][0][0], 'hij')
+                write_usage('weder')
+                self.assertEqual(_tagged_usage_index('svv')['H7725'][0][0], 'weder')
 
     def test_strongs_markers_support_phrases_multiple_codes_and_repetition(self):
         links = {'text': 'Daar zij licht en daar zij leven', 'links': [

@@ -14,6 +14,7 @@ from django.core.management.base import BaseCommand, CommandError
 from walkasjesus_app.lib.strongs_service import (
     TAGGED_BIBLE_SOURCES,
     _normalize_strongs_base_code,
+    _reconcile_tagged_segments,
     tagged_bible_root,
 )
 from walkasjesus_app.models.bibles import local_bible_root
@@ -171,6 +172,9 @@ class Command(BaseCommand):
                 book_code = book_code[:2] + book_code[2:].lower() if book_code[:1].isdigit() else book_code[:1] + book_code[1:].lower()
                 for chapter, verses in payload['chapters'].items():
                     for verse, segments in verses.items():
+                        segments = _reconcile_tagged_segments(
+                            source, book_name, int(chapter), int(verse), segments,
+                        )
                         reference = f'{book_code}.{chapter}:{verse}'
                         for codes, words in segments:
                             if not codes or not words:
@@ -243,6 +247,9 @@ class Command(BaseCommand):
                             chapter_texts[str(verse_number)] = clean_text
 
                         segments = _segments_from_osis(raw)
+                        segments = _reconcile_tagged_segments(
+                            source, enum_name, chapter_number, verse_number, segments,
+                        )
                         if not any(codes for codes, _ in segments):
                             continue
                         verses[str(verse_number)] = segments

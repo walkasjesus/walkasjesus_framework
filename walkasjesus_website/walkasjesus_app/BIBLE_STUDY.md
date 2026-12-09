@@ -909,6 +909,13 @@ Mapping a run to an original word:
    source word sequence retains direct status; other editions use conservative per-word estimates.
    Punctuation, case, diacritics and OpenVertaling's supported JAHWEH/YHWH substitution do not
    change that identity.
+6. For SVV, a Strong tag attached only to Dutch function words or separable particles may be a
+   phrase-boundary misalignment. The runtime and index builder use reviewed/high-confidence
+   OpenVertaling links from the corresponding verse after the existing versification crosswalk,
+   then move it to a uniquely aligned content word. Dutch `terug-`/`weder-` word forms are treated
+   as alignment equivalents. Separable particles can also be merged into a same-code content-word
+   tag already present in that verse, including when separated from the verb by intervening words.
+   Ambiguous ties and unsupported function-word tags remain unchanged.
 
 ### 4b. `method: "anchored"` — source-derived links for other editions
 

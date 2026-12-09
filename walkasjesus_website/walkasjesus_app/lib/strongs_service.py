@@ -3074,7 +3074,8 @@ def _tagged_book(source, book_name):
 
 
 def _tagged_segments(source, book_name, chapter, verse):
-    return (_tagged_book(source, book_name).get(str(chapter)) or {}).get(str(verse)) or []
+    segments = (_tagged_book(source, book_name).get(str(chapter)) or {}).get(str(verse)) or []
+    return _reconcile_tagged_segments(source, book_name, chapter, verse, segments)
 
 
 def _original_token_indexes_by_code(words):
@@ -3617,10 +3618,274 @@ def _tagged_mapping_from_assignments(assignments, display_words):
 _DUTCH_ALIGNMENT_FUNCTION_WORDS = set(
     'de het een en of maar want dat dit die deze er daar hier dan als toen '
     'in op aan bij met naar van voor uit tot door om te ten ter den der des '
-    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie hij hem zijn zij ze haar hun hen '
+    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie gij gijlieden hij hem zich zijn zij ze haar hun hen '
     'is ben bent zijn was waren wordt worden werd werden heb hebt heeft hebben had hadden '
     'zal zult zullen zou zouden kan kunnen kon konden niet geen ook al nog wel eens'.split()
 )
+_DUTCH_SEPARABLE_PARTICLES = set('af aan door mee na om op terug toe uit weg weder'.split())
+_DUTCH_TAG_ATTACHMENT_WORDS = _DUTCH_ALIGNMENT_FUNCTION_WORDS | _DUTCH_SEPARABLE_PARTICLES
+
+
+def _reconcile_tagged_segments(source, book_name, chapter, verse, segments):
+    """Reconcile low-content Dutch Strong tags with reviewed links and duplicate particles."""
+    if source != 'svv' or not segments:
+        return segments
+
+    working_segments = []
+    for codes, words in segments:
+        words = list(words)
+        if not str(codes or '').strip() and len(words) > 1:
+            working_segments.extend([['', [word]] for word in words])
+        else:
+            working_segments.append([codes, words])
+
+    current_by_code = defaultdict(list)
+    suspicious_codes = set()
+    target_words = []
+    word_segment_indexes = []
+    for segment_index, segment in enumerate(working_segments):
+        codes = [code for code in str((segment or [''])[0] or '').split()
+                 if re.fullmatch(r'[HG]\d+', code)]
+        words = [str(word) for word in (segment or ['', []])[1] or []]
+        if words and all(_loose_word_key(word) in _DUTCH_TAG_ATTACHMENT_WORDS for word in words):
+            suspicious_codes.update(codes)
+        for code in codes:
+            current_by_code[code].append(segment_index)
+        target_words.extend(words)
+        word_segment_indexes.extend([segment_index] * len(words))
+
+    if not suspicious_codes or not target_words:
+        return segments
+
+    def apply_corrections(corrections):
+        if not corrections:
+            return segments
+        corrected = [[codes, list(words)] for codes, words in working_segments]
+        for code, source_segment, target_segment in corrections:
+            corrected[source_segment][0] = ' '.join(
+                existing for existing in corrected[source_segment][0].split() if existing != code
+            )
+            target_codes = corrected[target_segment][0].split()
+            if code not in target_codes:
+                target_codes.append(code)
+                corrected[target_segment][0] = ' '.join(target_codes)
+        return corrected
+
+    def local_particle_corrections():
+        corrections = []
+        for code in suspicious_codes:
+            anchors = []
+            for segment_index in current_by_code.get(code, []):
+                for position, word in enumerate(target_words):
+                    if (word_segment_indexes[position] == segment_index
+                            and _loose_word_key(word) not in _DUTCH_TAG_ATTACHMENT_WORDS):
+                        anchors.append((position, segment_index))
+            for source_segment in current_by_code.get(code, []):
+                words = working_segments[source_segment][1]
+                if not words or not all(
+                    _loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES for word in words
+                ):
+                    continue
+                source_positions = [
+                    position for position, segment_index in enumerate(word_segment_indexes)
+                    if segment_index == source_segment
+                ]
+                distances_by_segment = {}
+                for anchor, target_segment in anchors:
+                    if target_segment == source_segment:
+                        continue
+                    distance = min(abs(anchor - position) for position in source_positions)
+                    distances_by_segment[target_segment] = min(
+                        distance, distances_by_segment.get(target_segment, distance),
+                    )
+                if not distances_by_segment:
+                    continue
+                nearest_distance = min(distances_by_segment.values())
+                nearest = [
+                    target for target, distance in distances_by_segment.items()
+                    if distance == nearest_distance
+                ]
+                if len(nearest) == 1:
+                    corrections.append((code, source_segment, nearest[0]))
+        return corrections
+
+    openvertaling_reference = _openvertaling_gloss_reference(
+        book_name, chapter, verse, 'english',
+    )
+    verse_data = (
+        _openvertaling_alignment_book(book_name)
+        .get(str(openvertaling_reference[0]), {})
+        .get(str(openvertaling_reference[1]))
+        if openvertaling_reference else None
+    )
+    if not verse_data:
+        return apply_corrections(local_particle_corrections())
+    source_words = _WORD_SPLIT_RE.findall(verse_data.get('text') or '')
+    if not source_words:
+        return apply_corrections(local_particle_corrections())
+
+    def dutch_alignment_key(word):
+        key = _loose_word_key(word)
+        for prefix in ('terug', 'weder'):
+            if key.startswith(prefix) and len(key) >= len(prefix) + 3:
+                return key[len(prefix):]
+        return key
+
+    source_keys = [dutch_alignment_key(word) for word in source_words]
+    target_keys = [dutch_alignment_key(word) for word in target_words]
+    source_to_target = {}
+    if source_keys == target_keys:
+        source_to_target = dict(enumerate(range(len(source_words))))
+    else:
+        target_to_source, _ = _transfer_alignment_by_lcs(
+            source_keys, list(range(len(source_keys))), target_keys,
+        )
+
+        source_counts = Counter(source_keys)
+        target_counts = Counter(target_keys)
+
+        def context(keys, position):
+            return tuple(keys[max(0, position - 1):min(len(keys), position + 2)])
+
+        source_contexts = [context(source_keys, position) for position in range(len(source_keys))]
+        target_contexts = [context(target_keys, position) for position in range(len(target_keys))]
+        source_context_counts = Counter(source_contexts)
+        target_context_counts = Counter(target_contexts)
+        for target_position, source_position in enumerate(target_to_source):
+            if source_position < 0:
+                continue
+            source_context = source_contexts[source_position]
+            target_context = target_contexts[target_position]
+            unique_word_match = (
+                source_counts[source_keys[source_position]] == 1
+                and target_counts[target_keys[target_position]] == 1
+            )
+            unique_context_match = (
+                source_context_counts[source_context] == target_context_counts[target_context] == 1
+                and len(source_context) == len(target_context)
+                and all(_loose_words_match(left, right)
+                        for left, right in zip(source_context, target_context))
+            )
+            if (unique_word_match or unique_context_match) and _loose_words_match(
+                source_keys[source_position], target_keys[target_position],
+            ):
+                source_to_target[source_position] = target_position
+
+        for source_position in range(1, len(source_words) - 1):
+            if (source_position not in source_to_target
+                    and source_position - 1 in source_to_target
+                    and source_position + 1 in source_to_target):
+                before = source_to_target[source_position - 1]
+                after = source_to_target[source_position + 1]
+                if after == before + 2:
+                    source_to_target[source_position] = before + 1
+
+    def mapped_target_position(source_position):
+        mapped = source_to_target.get(source_position)
+        if mapped is not None:
+            return mapped
+        for width in range(1, 4):
+            candidates = []
+            for target_position in range(1, len(target_words) - 1):
+                source_left = source_keys[max(0, source_position - width):source_position]
+                target_left = target_keys[max(0, target_position - width):target_position]
+                source_right = source_keys[source_position + 1:source_position + width + 1]
+                target_right = target_keys[target_position + 1:target_position + width + 1]
+                if (not source_left or not source_right or len(source_left) != len(target_left)
+                        or len(source_right) != len(target_right)):
+                    continue
+                if (all(_loose_words_match(left, right) for left, right in zip(source_left, target_left))
+                        and all(_loose_words_match(left, right) for left, right in zip(source_right, target_right))):
+                    candidates.append(target_position)
+            if len(candidates) == 1:
+                return candidates[0]
+        return None
+
+    expected_by_code = defaultdict(list)
+    for source_positions, codes in _openvertaling_link_positions(verse_data, verse_data['text'])[1]:
+        target_positions = []
+        for source_position in source_positions:
+            target_position = mapped_target_position(source_position)
+            if target_position is None:
+                target_positions = []
+                break
+            target_positions.append(target_position)
+
+        if (not target_positions
+                or target_positions != list(range(target_positions[0], target_positions[0] + len(target_positions)))):
+            continue
+
+        content_positions = [
+            position for position in target_positions
+            if _loose_word_key(target_words[position]) not in _DUTCH_TAG_ATTACHMENT_WORDS
+        ]
+        for code in codes & suspicious_codes:
+            tagged_particle_positions = [
+                position for position in target_positions
+                if (_loose_word_key(target_words[position]) in _DUTCH_SEPARABLE_PARTICLES
+                        and code in str(working_segments[word_segment_indexes[position]][0] or '').split())
+            ]
+            anchor_positions = content_positions or tagged_particle_positions
+            anchor_position = anchor_positions[0] if anchor_positions else target_positions[0]
+            expected_by_code[code].append((
+                anchor_position, word_segment_indexes[anchor_position], bool(anchor_positions),
+            ))
+
+    tagged_content_by_code = defaultdict(list)
+    for code in suspicious_codes:
+        for segment_index in current_by_code.get(code, []):
+            for position, word in enumerate(target_words):
+                if (word_segment_indexes[position] == segment_index
+                        and _loose_word_key(word) not in _DUTCH_TAG_ATTACHMENT_WORDS):
+                    tagged_content_by_code[code].append((position, segment_index, True))
+
+    corrections = []
+    for code in suspicious_codes:
+        expected = expected_by_code.get(code, [])
+        for source_segment in current_by_code.get(code, []):
+            words = working_segments[source_segment][1]
+            if not words or not all(
+                _loose_word_key(word) in _DUTCH_TAG_ATTACHMENT_WORDS for word in words
+            ):
+                continue
+            source_positions = [
+                position for position, segment_index in enumerate(word_segment_indexes)
+                if segment_index == source_segment
+            ]
+            is_separable_particle = all(
+                _loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES for word in words
+            )
+            candidates_by_anchor = {
+                (anchor, target_segment, is_content): (min(
+                    abs(anchor - position) for position in source_positions
+                ), anchor, target_segment, is_content)
+                for anchor, target_segment, is_content in (
+                    expected + (tagged_content_by_code[code] if is_separable_particle else [])
+                )
+            }
+            candidates = [
+                *candidates_by_anchor.values()
+            ]
+            if not candidates:
+                continue
+            nearest_distance = min(distance for distance, _, _, _ in candidates)
+            nearest = [item for item in candidates if item[0] == nearest_distance]
+            if len(nearest) > 1 and all(item[3] for item in nearest):
+                preceding = [item for item in nearest if item[1] < min(source_positions)]
+                if len(preceding) == 1:
+                    nearest = preceding
+            tagged_particle_anchor = (
+                len(nearest) == 1
+                and nearest[0][2] in current_by_code.get(code, [])
+                and all(_loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES
+                        for word in working_segments[nearest[0][2]][1])
+            )
+            if ((is_separable_particle or tagged_particle_anchor or nearest_distance <= 3)
+                    and len(nearest) == 1 and nearest[0][3]
+                    and nearest[0][2] != source_segment):
+                corrections.append((code, source_segment, nearest[0][2]))
+
+    return apply_corrections(corrections)
 
 
 def _translation_alignment_sources(book, chapter, verse, words, language, reference_system='english'):
@@ -3709,18 +3974,26 @@ def _source_anchor_alignment(display_words, sources, language, mapping=None, met
     return result, 'tagged' if direct else 'anchored', evidence
 
 
-@lru_cache(maxsize=4)
-def _tagged_usage_index(source):
+@lru_cache(maxsize=8)
+def _cached_tagged_usage_index(source, path, modified_ns, changed_ns, size):
     """Concordance of how the tagged edition renders each Strong's number, most frequent first."""
-    path = tagged_bible_root() / source / '_usage.json.gz'
-    if not path.exists():
-        return {}
     try:
         with gzip.open(path, 'rt', encoding='utf-8') as handle:
             payload = json.load(handle)
     except (OSError, ValueError, TypeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def _tagged_usage_index(source):
+    path = tagged_bible_root() / source / '_usage.json.gz'
+    try:
+        stat = path.stat()
+    except OSError:
+        return {}
+    return _cached_tagged_usage_index(
+        source, str(path), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size,
+    )
 
 
 def _local_usage_entries(usage_index, code):

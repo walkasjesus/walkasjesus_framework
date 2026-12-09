@@ -145,7 +145,7 @@
           '<div class="bs-original-sentence">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-original-word-cloud">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-meaning-applied" hidden></div>' +
-          (options.exploreMeanings ? '<details class="bs-meaning-experiment"><summary>{% trans "Explore word meanings" %}</summary>' +
+          (options.exploreMeanings ? '<details class="bs-hebrew-study-disclosure bs-meaning-experiment"><summary class="bs-hebrew-study-toggle"><span class="bs-original-detail-label">{% trans "Explore word meanings" %}</span></summary>' +
           '<div class="bs-meaning-experiment-content">' + verseSpinnerHtml(spinnerSource) + '</div></details>' : '') +
           '</div></div>' +
           '<div class="col-lg-6 mb-2">' +
@@ -804,8 +804,7 @@
         return '<details class="bs-original-detail-section bs-original-source-section"' + (expanded ? ' open' : '') +
           '><summary>' + escapeHtml(String(sourceName)) +
           ' <span class="bs-usage-note jc-tooltip-host jc-tooltip-immediate" tabindex="0" data-jc-tooltip="' + escapeHtml(explanation) + '" aria-label="' + escapeHtml(explanation) + '">*</span></summary>' +
-          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items.slice(0, 12).join('') + '</ol>' +
-          (items.length > 12 ? '<details><summary>{% trans "See more" %}</summary><ol class="bs-original-meaning-list bs-original-local-usage-list">' + items.slice(12).join('') + '</ol></details>' : '') +
+          '<ol class="bs-original-meaning-list bs-original-local-usage-list">' + items.join('') + '</ol>' +
           '</details>';
       }
 
@@ -830,8 +829,8 @@
         var name = String(firstBible.displayName || '');
         var firstIsSV = firstBible.id === 'svv-statenvertaling' ||
           (/statenvertaling/i.test(name) && !/herziene/i.test(name));
-        var sv = bibleStudyLocalUsageHtml(candidate, '{% trans "Statenvertaling meanings" %}', false, firstIsSV);
-        var ov = bibleStudyLocalUsageHtml(candidate, '{% trans "OpenVertaling meanings" %}', true, !firstIsSV);
+        var sv = bibleStudyLocalUsageHtml(candidate, '{% trans "Statenvertaling word usage" %}', false, firstIsSV);
+        var ov = bibleStudyLocalUsageHtml(candidate, '{% trans "OpenVertaling word usage" %}', true, !firstIsSV);
         return firstIsSV ? sv + ov : ov + sv;
       }
 
@@ -1152,9 +1151,10 @@
               : '<label class="bs-meaning-surface ' + languageClass + '"' + (part.grammaticalEnding ? '' : ' for="' + escapeHtml(selectId) + '"') + '>' + escapeHtml(String(part.surface || '')) + '</label>';
             var select = part.grammaticalEnding
               ? '<span class="bs-meaning-fixed">' + escapeHtml(selected) + '</span>'
-              : '<input type="text" class="bs-meaning-select bs-meaning-input" id="' + escapeHtml(selectId) +
+              : '<input type="text" class="form-control form-control-sm bs-meaning-select bs-meaning-input" id="' + escapeHtml(selectId) +
                 '"' + (singlePart ? ' aria-label="' + escapeHtml(String(part.surface || '')) + '"' : '') +
-                ' data-word-index="' + index + '" data-part-index="' + partIndex + '" value="' + escapeHtml(selected) +
+                ' data-word-index="' + index + '" data-part-index="' + partIndex + '" placeholder="' + escapeHtml(selected) +
+                '" value="' + escapeHtml(experiment.choices[index + ':' + partIndex] === undefined ? '' : experiment.choices[index + ':' + partIndex]) +
                 '"' + (part.choices.length > 1 ? ' list="' + escapeHtml(selectId) + '-list"' : '') + '>' +
                 (part.choices.length > 1 ? '<datalist id="' + escapeHtml(selectId) + '-list">' + part.choices.map(function(choice) {
                   return '<option value="' + escapeHtml(choice.label) + '"></option>';
@@ -1847,11 +1847,32 @@
         $content.find('.bs-meaning-include[data-word-index="' + index + '"]').focus();
       });
 
+      $events.on('focus', '.bs-meaning-input', function() {
+        var $input = $(this);
+        var selected = this.value;
+        var isSuggestion = selected && $input.siblings('datalist').find('option').filter(function() {
+          return this.value === selected;
+        }).length;
+        if (isSuggestion) {
+          $input.data('meaningInputFocusValue', selected).val('');
+        }
+      });
+
+      $events.on('blur', '.bs-meaning-input', function() {
+        var $input = $(this);
+        var selected = $input.data('meaningInputFocusValue');
+        if (selected !== undefined) {
+          if (!this.value) { $input.val(selected); }
+          $input.removeData('meaningInputFocusValue');
+        }
+      });
+
       $events.on('input', '.bs-meaning-input', function() {
         var $content = $(this).closest('.bs-meaning-experiment-content');
         var wordIndex = $(this).attr('data-word-index');
         var partIndex = $(this).attr('data-part-index');
         var experiment = meaningExperiments[$content.data('experimentKey')];
+        $(this).removeData('meaningInputFocusValue');
         experiment.choices[wordIndex + ':' + partIndex] = this.value;
         experiment.partsEnabled[wordIndex] = true;
         if (experiment.order.indexOf(parseInt(wordIndex, 10)) < 0) {
@@ -1879,7 +1900,8 @@
         var word = $content.closest('.bible-study-original-shell').data('versePayload').words[wordIndex];
         var part = meaningExperimentParts(word).find(function(item) { return item.index === parseInt(partIndex, 10); });
         var direction = parseInt($button.attr('data-direction'), 10);
-        var selected = part.choices.findIndex(function(choice) { return choice.label === $input.val(); });
+        var currentValue = $input.val() || $input.attr('placeholder');
+        var selected = part.choices.findIndex(function(choice) { return choice.label === currentValue; });
         var next = selected < 0 ? 0 : selected + direction;
         if (next < 0 || next >= part.choices.length) { return; }
         $input.val(part.choices[next].label).trigger('input');

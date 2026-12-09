@@ -36,7 +36,6 @@ from walkasjesus_app.models.law_of_messiah_media import MediaResource
 from walkasjesus_app.models.media_review import MediaReviewRequest
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded, consume_bible_api_quota
 from walkasjesus_app.lib.ncv_links import _ncv_occurrences, ncv_strong_url
-from walkasjesus_app.lib.ncv_word_study import _indexes as _ncv_word_indexes, ncv_word_study
 from walkasjesus_app.lib.strongs_service import (
     _candidate_payload,
     _hebrew_morphology_details,
@@ -1702,8 +1701,7 @@ class NcvStrongLinksTestCase(TestCase):
     def test_original_and_dictionary_details_include_ncv_links(self):
         from walkasjesus_app.lib.strongs_service import strongs_word_detail
 
-        with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache, \
-                patch('walkasjesus_app.lib.strongs_service.ncv_word_study'):
+        with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache:
             mocked_cache.get.return_value = None
             payload = original_text_payload('Ephesians', 1, 10)
         candidate = next(
@@ -1711,12 +1709,13 @@ class NcvStrongLinksTestCase(TestCase):
             if candidate['strongs_number'] == 'G0346'
         )
         self.assertIn('goto=49001010&tekst=CGT', candidate['ncv_url'])
+        self.assertTrue(all('ncv_analysis' not in word for word in payload['words']))
         detail = strongs_word_detail('H7225')
         self.assertIn('goto=1001001&tekst=BHS', detail['words'][0]['candidates'][0]['ncv_url'])
         self.assertIn('goto=49001010&tekst=CGT', _related_root_words('from G1519', 'greek', 'G9999')[0]['ncv_url'])
 
 
-class NcvWordStudyTestCase(SimpleTestCase):
+class StepBibleGrammarTestCase(SimpleTestCase):
     def test_stepbible_grammar_uses_original_source_word_segments(self):
         with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache:
             mocked_cache.get.return_value = None
@@ -1768,28 +1767,14 @@ class NcvWordStudyTestCase(SimpleTestCase):
         self.assertEqual(aramaic[1]['parts'][0]['value_nl'], 'bijvoeglijk naamwoord')
         self.assertEqual(_hebrew_morphology_details('unknown')[0]['parts'], [])
 
-    def test_real_hebrew_and_greek_word_forms(self):
+    def test_original_words_have_no_ncv_analysis(self):
         with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache:
             mocked_cache.get.return_value = None
             hebrew = original_text_payload('Psalms', 23, 3)
             greek = original_text_payload('Ephesians', 1, 10)
-        word = next(word for word in hebrew['words'] if word['lookup_key'] == 'ישובב')
-        analysis = word['ncv_analysis'][0]
-        self.assertEqual(analysis['code'], 'W-GOVAA-3ME')
-        self.assertEqual(analysis['traditional'], 'Pi"el imperfectum')
-        self.assertEqual(analysis['stem'], 'Pi"el')
-        self.assertEqual(analysis['aspect'], 'imperfectum')
-        self.assertEqual(analysis['stem_meaning'], 'terugbrengen*')
-        self.assertEqual(analysis['language'], 'H')
-        self.assertEqual([item['code'] for item in analysis['details']], list('WVG OAA3ME'.replace(' ', '')))
-        self.assertEqual(analysis['gloss'], '(hij) is terugbrengende*')
-        self.assertIn({'kind': 'trefwoord', 'label': 'terugkeren'}, analysis['meanings'])
-        self.assertIn({'kind': 'Pi"el', 'label': 'terugbrengen*'}, analysis['meanings'])
-        greek_word = next(word for word in greek['words'] if word['lookup_key'] == 'οικονομιαν')
-        self.assertEqual(greek_word['ncv_analysis'][0]['gloss'], 'beheer')
-        self.assertEqual(greek_word['ncv_analysis'][0]['code'], 'N-AVE')
-        self.assertEqual(greek_word['ncv_analysis'][0]['surface'], '')
-        self.assertIn({'kind': 'gekozen', 'label': 'beheer'}, greek_word['ncv_analysis'][0]['meanings'])
+        self.assertTrue(all('ncv_analysis' not in word for word in hebrew['words'] + greek['words']))
+        verb = next(word for word in hebrew['words'] if word['lookup_key'] == 'ישובב')
+        self.assertEqual(verb['grammar_details'][0]['stem'], 'Piel')
 
     def test_stepbible_fallback_uses_verb_morphology_not_noun_or_aramaic(self):
         forms = (
@@ -1807,61 +1792,6 @@ class NcvWordStudyTestCase(SimpleTestCase):
                 ))
         morphology = _hebrew_morphology_details('HNcfsc/AVap3ms')
         self.assertTrue(all('stem' not in item for item in morphology))
-
-    def test_split_words_and_ambiguous_occurrences(self):
-        with TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / 'HeWoorden.csv').write_text(
-                'id,cons,strong,CHTparsing,CHTparsingT,nedIz,taal,hebUniekeid\n'
-                '1,אב,1,N-MEA,N-MEA,vader,H,10\n2,י,NULL,S-1OE,S-1OE,mij,H,11\n',
-                encoding='utf-8',
-            )
-            (path / 'bhs.csv').write_text(
-                'vid,altvid,Woord,id\n1001002,1001001,1,1\n1001002,1001001,2,2\n'
-                '1001003,1001003,1,1\n1001003,1001003,2,1\n'
-                '1001004,1001005,1,1\n1001006,1001005,1,1\n',
-                encoding='utf-8',
-            )
-            (path / 'HeParsings.csv').write_text(
-                'pars,parsT,vv,geslacht,getal,persoon\n'
-                'N-MEA,N-MEA,N,M,E,NULL\nS-1OE,S-1OE,S,O,E,1\n',
-                encoding='utf-8',
-            )
-            (path / 'HebNe.csv').write_text(
-                'id,trefwoord,trefwoordB\n10,vader,NULL\n11,mij,NULL\n',
-                encoding='utf-8',
-            )
-            _ncv_word_indexes.cache_clear()
-            self.addCleanup(_ncv_word_indexes.cache_clear)
-            with patch('walkasjesus_app.lib.ncv_word_study._ncv_tables', return_value=path):
-                words = [{'text': 'אבי'}]
-                ncv_word_study('H', (1001001,), words)
-                self.assertEqual([part['surface'] for part in words[0]['ncv_analysis']], ['אב', 'י'])
-                self.assertIn(
-                    {'code': 'O', 'description': 'geslacht niet onderscheiden'},
-                    words[0]['ncv_analysis'][1]['details'],
-                )
-                for references, tokens in (
-                    ((1001003,), [{'text': 'אב'}]),
-                    ((1001005,), [{'text': 'אב'}]),
-                    ((1001001, 1001002), [{'text': 'אבי'}]),
-                    ((1001001,), [{'text': 'אבי'}, {'text': 'אבי'}]),
-                    ((1001001,), [{'text': 'אבי', 'candidates': [{'strongs_number': 'H9999'}]}]),
-                    ((1001001,), [{'text': 'אבי', 'candidates': [{'strongs_number': 'H9999H'}]}]),
-                ):
-                    ncv_word_study('H', references, tokens)
-                    self.assertTrue(all('ncv_analysis' not in token for token in tokens))
-
-    def test_missing_source_is_logged(self):
-        _ncv_word_indexes.cache_clear()
-        self.addCleanup(_ncv_word_indexes.cache_clear)
-        with TemporaryDirectory() as directory, \
-                patch('walkasjesus_app.lib.ncv_word_study._ncv_tables', return_value=Path(directory)), \
-                self.assertLogs('walkasjesus_app.lib.ncv_word_study', level='ERROR'):
-            words = [{'text': 'אב'}]
-            ncv_word_study('H', (1001001,), words)
-            self.assertNotIn('ncv_analysis', words[0])
-
 
 class StrongsServiceFallbackTestCase(TestCase):
     @patch('walkasjesus_app.lib.strongs_service._stepbible_rows_for_verse', return_value=[])
@@ -2920,6 +2850,9 @@ class BibleStudySharedPanelsTestCase(SimpleTestCase):
         script = render_to_string('bible_study/_study_panels_script.html')
         self.assertIn('item.ncv_url', script)
         self.assertLess(script.index('/static/images/NCV.png'), script.index('/static/images/BLB.png'))
+        self.assertIn("'Open ' + strongsNumber + ' in Nederlandse Concordantie Vertaling'", script)
+        self.assertNotIn('ncv_analysis', script)
+        self.assertNotIn('NCV —', script)
 
     def test_occurrence_options_keep_text_only_controls_out_of_the_dictionary_dialog(self):
         with translation.override('nl'):

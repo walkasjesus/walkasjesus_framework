@@ -193,6 +193,7 @@
 
 .law-filter-card .btn,
 .bible-reference-action-row :is(.btn, .detail-bible-study-link),
+.waj-study-panels .bible-study-reference-link,
 .waj-study-panels .sefaria-commentator-btn {
     background: var(--study-button) !important;
     border: 1px solid var(--study-control-line);
@@ -215,6 +216,7 @@
 }
 
 .bible-reference-action-row :is(.btn, .detail-bible-study-link),
+.waj-study-panels .bible-study-reference-link,
 .waj-study-panels .sefaria-commentator-btn {
     min-height: calc(var(--study-control-height) - 6px);
     padding: calc(0.35rem - 3px) 1rem;
@@ -234,6 +236,7 @@
 
 .law-filter-card .btn:not(:disabled):hover,
 .bible-reference-action-row :is(.btn, .detail-bible-study-link):not(:disabled):hover,
+.waj-study-panels .bible-study-reference-link:hover,
 .waj-study-panels .sefaria-commentator-btn:not(:disabled):hover {
     background: var(--study-hover) !important;
     box-shadow: none;
@@ -250,6 +253,7 @@
 
 .law-filter-card :is(button, a, input, select):focus-visible,
 .bible-reference-action-row :is(button, a):focus-visible,
+.waj-study-panels .bible-study-reference-link:focus-visible,
 .waj-study-panels .sefaria-commentator-btn:focus-visible,
 .lom-ncla-explainer summary:focus-visible {
     outline: 2px solid var(--study-accent);
@@ -258,6 +262,7 @@
 
 .law-filter-card button:focus:not(:focus-visible),
 .bible-reference-action-row :is(button, a):focus:not(:focus-visible),
+.waj-study-panels .bible-study-reference-link:focus:not(:focus-visible),
 .waj-study-panels .sefaria-commentator-btn:focus:not(:focus-visible) {
     box-shadow: none;
     outline: none;

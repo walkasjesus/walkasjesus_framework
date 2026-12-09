@@ -15,6 +15,7 @@ from django.core.cache import cache
 from django.core.management import call_command, CommandError
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import translation
 
 from walkasjesus_app.views.bible_study_view import (
     BibleStudyNaslagView,
@@ -696,7 +697,28 @@ class BibleStudyPassagesTest(TestCase):
         self.assertNotIn('bible-study-copyright', footers['9', 'bgt'])
         self.assertIn('Copyright NBV21', footers['9', 'nbv21'])
         self.assertEqual(results.count('data-numbering-unverified="1"'), 2)
-        self.assertEqual(results.count('class="bs-naslag-panel w-100 mb-1"'), 2)
+
+    @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5})
+    @patch('walkasjesus_app.views.bible_study_view._study_section_headings', return_value=([], ''))
+    @patch('walkasjesus_app.views.bible_study_view._fetch_licensed_passage')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_reference_information_is_only_rendered_in_dutch(self, translations, licensed, _sections):
+        translations.return_value.all_in_supported_languages.return_value = [self.bible]
+        translations.return_value.get.return_value = self.bible
+        licensed.return_value = ({1: 'Verse text.'}, {}, {})
+        for language in ('en', 'nl'):
+            with self.subTest(language=language), translation.override(language):
+                page = self.client.get(reverse('commandments:bible_study'), {
+                    'bible_id': 'bgt', 'book': 'Genesis', 'chapter': 1,
+                    'start_verse': 1, 'end_verse': 1, 'combine_verses': '0',
+                }, HTTP_ACCEPT_LANGUAGE=language)
+                self.assertEqual(page.status_code, 200)
+                self.assertEqual(page.wsgi_request.LANGUAGE_CODE[:2], language)
+                self.assertEqual(len(page.context['verse_data']), 1)
+                results = page.content.decode().split('<div id="bs-results-region">', 1)[1].split(
+                    '<div class="bible-study-sources-card">', 1)[0]
+                self.assertEqual('bs-naslag-toggle' in results, language == 'nl')
+                self.assertEqual('bs-naslag-panel' in results, language == 'nl')
 
     @override_settings(BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID={'bgt': 5})
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')

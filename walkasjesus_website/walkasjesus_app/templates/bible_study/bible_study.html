@@ -312,7 +312,7 @@
               <button type="button" class="btn btn-sm commentary-action-btn bible-study-original-toggle-btn mr-2 mb-1{% if show_original_text %} active{% endif %}" data-verse="{{ verse.verse_num }}">
                 <i class="fa fa-language mr-1"></i> {% trans 'Original text' %}
               </button>
-              <button type="button" class="btn btn-sm commentary-action-btn bs-naslag-toggle mr-2 mb-1" aria-expanded="false" aria-controls="bs-naslag-panel-{{ verse.verse_num }}" hidden><i class="fa fa-info-circle mr-1" aria-hidden="true"></i> {% trans 'Reference information' %}</button>
+              {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<button type="button" class="btn btn-sm commentary-action-btn bs-naslag-toggle mr-2 mb-1" aria-expanded="false" aria-controls="bs-naslag-panel-{{ verse.verse_num }}" hidden><i class="fa fa-info-circle mr-1" aria-hidden="true"></i> {% trans 'Reference information' %}</button>{% endif %}
               <div class="w-100"></div>
               <div class="row w-100 bible-study-translation-row">
             {% for bible in selected_bibles %}
@@ -355,7 +355,7 @@
             {% endfor %}
               </div>
               <div class="w-100 bible-study-commentary-slot">
-              <div id="bs-naslag-panel-{{ verse.verse_num }}" class="bs-naslag-panel w-100 mb-1" hidden><div class="bs-naslag-items"></div><div class="bs-naslag-content"></div></div>
+              {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<div id="bs-naslag-panel-{{ verse.verse_num }}" class="bs-naslag-panel w-100 mb-1" hidden><div class="bs-naslag-items"></div><div class="bs-naslag-content"></div></div>{% endif %}
               <div class="scriptura-commentary-panel w-100 mb-1"></div>
               {% if verse.is_ot %}
               <div class="sefaria-commentary-panel w-100 mb-1"></div>
@@ -387,7 +387,7 @@
     <p class="small mb-2">{% trans 'Original-language verse text is loaded from the installed Hebrew and Greek Bible sources in this app. The active source edition is shown above each original-text sentence.' %}</p>
     <p class="small mb-2">{% trans "Verse-aligned original-word tags, glosses, Strong's links, and grammar now come from the local STEPBible dataset submodule" %}: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener noreferrer">STEPBible/STEPBible-Data</a>. {% trans 'The TAGNT and TAHOT source files in that repository are published as CC BY 4.0.' %}</p>
     <p class="small mb-2">{% trans 'Additional OpenVertaling word links (CC0 1.0) come from' %} <a href="https://github.com/William-Carey-Missions/website-open-bijbelvertaling/tree/4c81705660adeec2b9150a89c003fe87f76ea69c/data" target="_blank" rel="noopener noreferrer">Open Vertaling — William Carey Missions</a>.</p>
-    <p class="small mb-2">{% trans 'Reference information comes from' %} <a href="https://opengodsword.com/" target="_blank" rel="noopener noreferrer">Open Gods Word</a>. {% trans 'Place information includes adapted data from' %} <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).</p>
+    {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<p class="small mb-2">{% trans 'Reference information comes from' %} <a href="https://opengodsword.com/" target="_blank" rel="noopener noreferrer">Open Gods Word</a>. {% trans 'Place information includes adapted data from' %} <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).</p>{% endif %}
     <p class="small mb-0">{% trans "Expanded Strong's-style meaning lists and derivation notes are supplemented from the local Open Scriptures Strong's dataset already present in this project. That supplemental dataset remains useful as long as these richer meaning lists stay enabled." %}</p>
   </div>
 </div>

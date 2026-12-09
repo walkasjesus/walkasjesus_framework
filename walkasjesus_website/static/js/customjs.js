@@ -2604,8 +2604,26 @@ $(document).ready(function(){
           var controller = window.WAJBibleStudyPanels.create($chapter, detailStudyPanelOptions($chapter, state));
           controllers.push(controller);
           for (var verse = startVerse; verse <= endVerse; verse += 1) {
-            $('<div class="bible-study-reference-chip"></div>')
-              .text(state.bookLabel + ' ' + chapter + ':' + verse).appendTo($chapter);
+            var referenceLabel = state.bookLabel + ' ' + chapter + ':' + verse;
+            if ($panel.closest('[data-original-study-links="1"]').length) {
+              var href = buildBibleStudyUrl({
+                book: state.book, chapter: chapter, startVerse: verse, endVerse: verse,
+                showOriginalText: true
+              });
+              if (!href) {
+                console.error('Missing Bible Study URL for original text:', referenceLabel);
+                $('<div class="bible-study-reference-chip"></div>').text(referenceLabel).appendTo($chapter);
+              } else {
+                var $referenceLink = $('<a class="btn btn-sm commentary-action-btn bible-study-reference-link"></a>')
+                  .attr('href', href);
+                $('<span></span>').text(referenceLabel).appendTo($referenceLink);
+                $('<span class="bible-study-reference-link-text"></span>')
+                  .text(uiMessage('bible_study_link_tooltip')).appendTo($referenceLink);
+                $referenceLink.appendTo($chapter);
+              }
+            } else {
+              $('<div class="bible-study-reference-chip"></div>').text(referenceLabel).appendTo($chapter);
+            }
             $chapter.append(controller.bibleStudyOriginalPanelsHtml(state, verse));
           }
           controller.fetchBibleStudyOriginalRange(state, function(payload, errorMessage) {

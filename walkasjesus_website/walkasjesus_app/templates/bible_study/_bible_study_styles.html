@@ -230,6 +230,25 @@
       margin-bottom: 0.25rem !important;
     }
 
+    .waj-study-panels .bible-study-reference-link {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1rem;
+      justify-content: space-between;
+      margin-bottom: 0.25rem;
+      width: 100%;
+    }
+
+    .waj-study-panels .bible-study-reference-link-text {
+      margin-left: auto;
+      text-align: right;
+    }
+
+    .bible-study-inline-original-panel .bible-study-original-row {
+      width: calc(100% + 30px) !important;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bible-study-select-wrap {
       border: 1px solid #e2b900;
       border-radius: 4px;
@@ -944,6 +963,7 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology ul {
+      list-style: disc outside none;
       margin-top: 0.2rem;
     }
 
@@ -1062,11 +1082,43 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied {
-      background: #f1ead8;
-      border-radius: 6px;
-      margin-top: 0.75rem;
-      padding: 0.5rem;
+      margin-top: 1.15em;
       overflow-wrap: anywhere;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied > strong {
+      display: block;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-columns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-column {
+      align-items: center;
+      display: flex;
+      flex: 0 0 0;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-column.bs-original-word-item-hbo {
+      align-items: flex-end;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-text {
+      cursor: text;
+      padding: 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-order {
+      margin-top: 0.5rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-meaning-applied-order > strong {
+      display: block;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-meaning-help {

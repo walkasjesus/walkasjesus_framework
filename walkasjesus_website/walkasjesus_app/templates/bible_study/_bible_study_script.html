@@ -28,6 +28,7 @@
   var bsSourceResultRequest = null;
   var bsPassageScrollVersion = 0;
   var bsCombineVerses = false;
+  var bsNaslagEnabled = String($('.bible-study-shell').data('commentary-language') || '').toLowerCase().slice(0, 2) === 'nl';
   var bsNaslagData = null;
   var bsNaslagRequestVersion = 0;
   var hebrewReferenceMetadata = JSON.parse($('#bs-hebrew-reference-metadata').text() || '{}');
@@ -1489,7 +1490,7 @@
   function loadNaslag(state) {
     var version = ++bsNaslagRequestVersion;
     bsNaslagData = null;
-    if (!state.bibles.length) { return; }
+    if (!bsNaslagEnabled || !state.bibles.length) { return; }
     $.ajax({
       url: '{% url "commandments:bible_study_reference" %}',
       dataType: 'json',
@@ -1732,10 +1733,12 @@
   }
 
   function bibleStudyNaslagButtonHtml(verseNumber) {
+    if (!bsNaslagEnabled) { return ''; }
     return '<button type="button" class="btn btn-sm commentary-action-btn bs-naslag-toggle mr-2 mb-1" aria-expanded="false" aria-controls="bs-naslag-panel-' + escapeHtml(String(verseNumber)) + '" hidden><i class="fa fa-info-circle mr-1" aria-hidden="true"></i> {% trans "Reference information" %}</button>';
   }
 
   function bibleStudyNaslagPanelHtml(verseNumber) {
+    if (!bsNaslagEnabled) { return ''; }
     return '<div id="bs-naslag-panel-' + escapeHtml(String(verseNumber)) + '" class="bs-naslag-panel w-100 mb-1" hidden><div class="bs-naslag-items"></div><div class="bs-naslag-content"></div></div>';
   }
 

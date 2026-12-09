@@ -15,7 +15,6 @@ from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.core.cache import cache
 
 from walkasjesus_app.lib.ncv_links import ncv_strong_url
-from walkasjesus_app.lib.ncv_word_study import ncv_word_study
 from walkasjesus_app.models import BibleTranslation
 from walkasjesus_app.models.bible_books import BibleBooks
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible
@@ -2751,7 +2750,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v56:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v57:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2767,7 +2766,6 @@ def original_text_payload(book_name, chapter, verse, reference_system='english')
         else ((int(chapter), int(verse)),)
     )
     preferred = tuple(book_number * 1000000 + ref_chapter * 1000 + ref_verse for ref_chapter, ref_verse in references)
-    ncv_word_study('H' if language == 'hebrew' else 'G', preferred, words)
     for word in words:
         for candidate in word['candidates']:
             candidate['ncv_url'] = ncv_strong_url(candidate['strongs_number'], preferred)
@@ -4504,7 +4502,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v54:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v55:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

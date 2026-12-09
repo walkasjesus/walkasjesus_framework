@@ -346,6 +346,19 @@
         }).join('');
       }
 
+      function hebrewGematriaHtml(letters, total) {
+        var letterValues = (letters || []).filter(function(letter) {
+          return !letter.is_section_marker;
+        }).map(function(letter) {
+          return '<span class="bs-hebrew-value-item">' + hebrewLetterDetailsHtml([letter]) +
+            '<small>' + escapeHtml(String(letter.value || 0)) + '</small></span>';
+        }).join(' + ');
+        return '<details class="bs-hebrew-gematria"><summary><strong>{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total)) + '</strong></summary>' +
+          (letterValues ? '<div class="bs-hebrew-value-breakdown">' + letterValues + '</div>' : '') +
+          '<small class="text-muted">{% trans "Counts consonants only; vowel points and cantillation marks do not count. Final letters use their standard letter values." %}</small>' +
+          '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p></details>';
+      }
+
       function hebrewWordStudyHtml(word) {
         var components = (word && word.word_components) || [];
         var letters = (word && word.hebrew_letters) || [];
@@ -429,13 +442,6 @@
         }).join('');
 
         var total = parseInt((word && word.gematria_value) || 0, 10) || 0;
-        var letterValues = letters.filter(function(letter) {
-          return !letter.is_section_marker;
-        }).map(function(letter) {
-          return '<span class="bs-hebrew-value-item">' + hebrewLetterDetailsHtml([letter]) +
-            '<small>' + escapeHtml(String(letter.value || 0)) + '</small></span>';
-        }).join(' + ');
-
         return '<div class="bs-original-detail-section bs-hebrew-word-study">' +
           ((word.display_gloss_parts || []).length ? '<p class="small mb-2">' +
             escapeHtml(isDutch ? 'Vertaling van dit woord: ' : 'Translation of this word: ') + originalGlossHtml(word, '') + '</p>' : '') +
@@ -445,10 +451,7 @@
           }) ? '<p class="small text-muted mb-2">{% trans "No separate lexical root is tagged here; this form consists of attached grammatical parts." %}</p>' : '') +
           (grammarDetails ? '<details class="bs-hebrew-morphology"><summary><strong>{% trans "Grammar explained" %}</strong></summary><ul class="mb-2">' + grammarDetails + '</ul></details>' : '') +
           (originalGlossNote(word) ? '<p class="small mb-2">' + escapeHtml(originalGlossNote(word)) + '</p>' : '') +
-          '<details class="bs-hebrew-gematria"><summary><strong>{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total)) + '</strong></summary>' +
-            (letterValues ? '<div class="bs-hebrew-value-breakdown">' + letterValues + '</div>' : '') +
-            '<small class="text-muted">{% trans "Counts consonants only; vowel points and cantillation marks do not count. Final letters use their standard letter values." %}</small>' +
-          '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p></details>' +
+          hebrewGematriaHtml(letters, total) +
         '</div>';
       }
 
@@ -626,6 +629,41 @@
         return String($('body').data('bible-study-url')) + '?' + params.toString();
       }
 
+      function bibleStudyWordTypeHtml(item) {
+        var wordType = item && item.word_type;
+        if (!wordType || !wordType.kind) {
+          return '';
+        }
+        var labels = {
+          primitive_root: '{% trans "Primitive root" %}',
+          verb: '{% trans "Verb" %}',
+          noun: '{% trans "Noun" %}',
+          adjective: '{% trans "Adjective" %}',
+          adverb: '{% trans "Adverb" %}',
+          preposition: '{% trans "Preposition" %}',
+          interjection: '{% trans "Interjection" %}',
+          conjunction: '{% trans "Conjunction" %}',
+          demonstrative_pronoun: '{% trans "Demonstrative pronoun" %}',
+          personal_pronoun: '{% trans "Personal pronoun" %}',
+          interrogative_pronoun: '{% trans "Interrogative pronoun" %}',
+          indefinite_pronoun: '{% trans "Indefinite pronoun" %}',
+          relative_pronoun: '{% trans "Relative pronoun" %}',
+          particle: '{% trans "Particle" %}',
+          conditional_particle: '{% trans "Conditional particle" %}',
+          negative_particle: '{% trans "Negative particle" %}'
+        };
+        var label = labels[wordType.kind] || '';
+        var partOfSpeech = labels[wordType.part_of_speech] || '';
+        if (wordType.kind === 'primitive_root' && partOfSpeech) {
+          label += ' (' + partOfSpeech.toLowerCase() + ')';
+        } else if (!label) {
+          label = partOfSpeech;
+        }
+        return label
+          ? '<p class="small mb-1">{% trans "Type" %}: ' + escapeHtml(label) + '</p>'
+          : '';
+      }
+
       function bibleStudyRelatedWordCardHtml(item, options) {
         options = options || {};
         var strongsNumber = String((item && (item.strongs_number || item.strong)) || '');
@@ -652,6 +690,9 @@
           var usageOutlineHtml = usageOutline.length
             ? '<div class="bs-original-detail-section mb-0"><span class="bs-original-detail-label">{% trans "Outline of Biblical Usage" %}</span>' + bibleStudyUsageOutlineItemsHtml(usageOutline, strongsNumber) + '</div>'
             : '';
+          var gematriaHtml = options.isRoot && item && item.gematria_value
+            ? hebrewGematriaHtml(item.letters, item.gematria_value)
+            : '';
           return '<div class="bs-original-root-word">' +
             '<div class="bs-original-root-head">' +
               (detailUrl ? '<a class="bs-original-strong-link" href="' + escapeHtml(detailUrl) + '"><strong>' + escapeHtml(strongsNumber) + '</strong></a>' : '<strong>' + escapeHtml(strongsNumber) + '</strong>') +
@@ -662,9 +703,11 @@
             '</div>' +
             (options.isRoot && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
             (options.isRoot && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
+            (options.isRoot ? bibleStudyWordTypeHtml(item) : '') +
             (options.isRoot && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
               ? bibleStudyDutchSourcesHtml(item) + bibleStudyEnglishSectionHtml(item, meaningsHtml)
               : definitionHtml + meaningsHtml + usageOutlineHtml) +
+            gematriaHtml +
           '</div>';
       }
 
@@ -1277,8 +1320,7 @@
 
         if (isHebrew) {
           html = '<details class="bs-hebrew-study-disclosure" open><summary class="bs-hebrew-study-toggle">' +
-            '<strong class="bs-original-language-hbo bs-hebrew-detail-word">' + selectedWordHtml + '</strong>' +
-            '<span class="bs-original-detail-label">{% trans "Hebrew word: parts and letters" %}</span></summary>' +
+            '<strong class="bs-original-language-hbo bs-hebrew-detail-word">' + selectedWordHtml + '</strong></summary>' +
             (searchDetails ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
             hebrewWordStudyHtml(selectedWord) + '</details>';
         }
@@ -1336,6 +1378,10 @@
 
           var rootWordsHtml = bibleStudyRootWordsHtml(rootWords);
           var lxxHebrewHtml = bibleStudyLxxHebrewEquivalentsHtml(lxxHebrewItems);
+          var isPrimitiveRoot = candidate && candidate.word_type && candidate.word_type.kind === 'primitive_root';
+          var candidateGematriaHtml = isPrimitiveRoot && candidate.gematria_value
+            ? hebrewGematriaHtml(candidate.letters, candidate.gematria_value)
+            : '';
 
           html += (searchDetails ? '<details class="bs-original-candidate bs-search-candidate-disclosure" open' : '<div class="bs-original-candidate"') +
             ' data-strongs-number="' + escapeHtml(String(candidate.strongs_number || '')) + '" tabindex="-1">' +
@@ -1369,6 +1415,7 @@
                 '</p>'
               : '') +
 
+            bibleStudyWordTypeHtml(candidate) +
             bibleStudyGroundOccurrencesHtml(candidate, languageCode) +
             (isDutch ? bibleStudyDutchSourcesHtml(candidate || {}) : '') +
             (versePayload && versePayload.openvertaling_usage_unavailable
@@ -1377,10 +1424,10 @@
 
             (isDutch ? bibleStudyEnglishSectionHtml(candidate || {}) : '') +
 
-            ((rootWordsHtml || (candidate && candidate.derivation))
+            ((rootWordsHtml || (candidate && candidate.derivation && !isPrimitiveRoot))
               ? '<div class="bs-original-detail-section bs-original-root-section"><span class="bs-original-detail-label">{% trans "Root Word" %}</span>' +
                   rootWordsHtml +
-                  ((candidate && candidate.derivation && !rootWordsHtml)
+                  ((candidate && candidate.derivation && !rootWordsHtml && !isPrimitiveRoot)
                     ? '<p class="mb-0 bs-translatable-text">' +
                         escapeHtml(candidate.derivation) +
                       '</p>'
@@ -1393,6 +1440,8 @@
                   lxxHebrewHtml +
                 '</div>'
               : '') +
+
+            candidateGematriaHtml +
 
             (searchDetails ? '</details>' : '</div>');
         });

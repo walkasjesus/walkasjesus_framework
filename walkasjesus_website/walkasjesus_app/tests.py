@@ -37,6 +37,7 @@ from walkasjesus_app.models.media_review import MediaReviewRequest
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded, consume_bible_api_quota
 from walkasjesus_app.lib.strongs_service import (
     _candidate_payload,
+    _related_root_words,
     _refine_kjv_assignments,
     _step_reference_to_display,
     _stepbible_rows_for_verse,
@@ -1693,6 +1694,9 @@ class StrongsServiceFallbackTestCase(TestCase):
         candidate = _candidate_payload('G5083', 'greek', {})
         derived_candidate = _candidate_payload('G1301', 'greek', {})
         hebrew_candidate = _candidate_payload('H8104', 'hebrew', {})
+        primitive_root = _candidate_payload('H7725', 'hebrew', {})
+        regular_hebrew_candidate = _candidate_payload('H7965', 'hebrew', {})
+        related_roots = _related_root_words('from H7725 (שׁוּב);', 'hebrew', 'H9999')
 
         self.assertIn('to watch over, guard, keep, preserve', candidate['outline_meanings'])
         self.assertGreater(len(candidate['reference_groups']), 0)
@@ -1712,6 +1716,12 @@ class StrongsServiceFallbackTestCase(TestCase):
         self.assertGreater(len(hebrew_candidate['usage_outline']), 0)
         self.assertGreater(len(hebrew_candidate['references']), 0)
         self.assertTrue(any(reference.startswith('Gen.') for reference in hebrew_candidate['references']))
+        self.assertEqual(primitive_root['word_type'], {'kind': 'primitive_root', 'part_of_speech': 'verb'})
+        self.assertEqual([letter['value'] for letter in primitive_root['letters']], [300, 6, 2])
+        self.assertEqual(primitive_root['gematria_value'], 308)
+        self.assertEqual(regular_hebrew_candidate['word_type'], {'kind': 'noun', 'part_of_speech': 'noun'})
+        self.assertEqual(related_roots[0]['gematria_value'], 308)
+        self.assertEqual([letter['value'] for letter in related_roots[0]['letters']], [300, 6, 2])
 
     def test_hebrew_service_lemmas_omit_source_attachment_separators(self):
         from walkasjesus_app.lib.strongs_service import strongs_word_detail

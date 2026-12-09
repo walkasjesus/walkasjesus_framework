@@ -1971,6 +1971,34 @@ def _candidate_usage_outline(candidate):
     ]
 
 
+def _candidate_word_type(derivation, grammar):
+    grammar_type = str(grammar or '').split(':', 1)[-1].strip()
+    match = re.match(r'([A-Za-z]+)', grammar_type)
+    type_codes = {
+        'N': 'noun',
+        'V': 'verb',
+        'A': 'adjective',
+        'Adv': 'adverb',
+        'Prep': 'preposition',
+        'Intj': 'interjection',
+        'Conj': 'conjunction',
+        'DemP': 'demonstrative_pronoun',
+        'PerP': 'personal_pronoun',
+        'Intg': 'interrogative_pronoun',
+        'IndP': 'indefinite_pronoun',
+        'RelP': 'relative_pronoun',
+        'Part': 'particle',
+        'Cond': 'conditional_particle',
+        'Neg': 'negative_particle',
+    }
+    part_of_speech = type_codes.get(match.group(1).strip() if match else '')
+    is_primitive_root = bool(re.search(r'\bprimitive root\b', str(derivation or ''), re.IGNORECASE))
+    kind = 'primitive_root' if is_primitive_root else part_of_speech
+    if not kind:
+        return {}
+    return {'kind': kind, 'part_of_speech': part_of_speech or ''}
+
+
 def _candidate_core_payload(strongs_number, language, row_data, primary=False):
     lexicon_entry = _lookup_step_lexicon_entry(strongs_number, language) or {}
     os_entry = _lookup_open_scriptures_entry(strongs_number, language) or {}
@@ -1981,6 +2009,12 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
     short_gloss = str((row_data.get('translation_label') if primary else '') or lexicon_entry.get('short_gloss') or '')
     definition = str(os_entry.get('strongs_def') or (row_data.get('definition') if primary else '') or lexicon_entry.get('definition') or short_gloss)
     kjv_definition = str(os_entry.get('kjv_def') or short_gloss)
+    word_type = _candidate_word_type(os_entry.get('derivation'), lexicon_entry.get('grammar') or row_data.get('grammar'))
+    letters = (
+        _hebrew_letter_data(lemma)
+        if language == 'hebrew' and word_type.get('kind') == 'primitive_root'
+        else []
+    )
     possible_translations = _meaning_list(short_gloss, kjv_definition, lexicon_entry.get('short_gloss') or '')
     structured_definitions = _parse_structured_definitions(lexicon_entry.get('full_entry') or '')
     lexicon_outline = _lexicon_outline_nodes(strongs_number, language, lexicon_entry)
@@ -1991,6 +2025,12 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
         'lemma': lemma,
         'transliteration': transliteration,
         'pronunciation': str(os_entry.get('pron') or ''),
+        'word_type': word_type,
+        'letters': letters,
+        'gematria_value': sum(
+            int(letter.get('value') or 0) for letter in letters
+            if not letter.get('is_section_marker')
+        ),
         'definition': definition,
         'kjv_definition': kjv_definition,
         'derivation': str(os_entry.get('derivation') or ''),
@@ -2018,12 +2058,19 @@ def _related_root_words(derivation, language, exclude_code):
             continue
         seen.add(normalized_code)
         related = _candidate_core_payload(normalized_code, language, {}, primary=False)
+        letters = _hebrew_letter_data(related['lemma']) if language == 'hebrew' else []
         root_words.append({
             'strongs_number': related['strongs_number'],
             'first_reference': related.get('first_reference') or _first_usage_reference(related['strongs_number'], language),
             'lemma': related['lemma'],
             'transliteration': related['transliteration'],
             'pronunciation': related['pronunciation'],
+            'word_type': related['word_type'],
+            'letters': letters,
+            'gematria_value': sum(
+                int(letter.get('value') or 0) for letter in letters
+                if not letter.get('is_section_marker')
+            ),
             'definition': related['definition'],
             'kjv_definition': related['kjv_definition'],
             'usage_outline': _candidate_usage_outline(related),

@@ -415,7 +415,7 @@
                             {% for drawing in commandment.drawings %}
                                 <img src="{{ drawing.img_url }}" alt="{{ drawing.author }} - {{ drawing.title }}" style="max-width:97%;max-height:97%;">
                                 {% if drawing.description %}<p>{{ drawing.description }}</p>{% endif %}
-                                <p>{% trans 'Artist' %}: {{ drawing.author }}</p>
+                                <p>{% trans 'Illustrator' %}: {{ drawing.author }}</p>
                             {% endfor %}
                         </div>
                     </div>

@@ -2250,6 +2250,33 @@ class MediaResourceAdminValidationTestCase(TestCase):
             'is_public': 'on',
         }
 
+    def test_media_resource_admin_accepts_relative_and_absolute_image_urls(self):
+        FormClass = self._resource_form()
+        self.assertEqual(FormClass.base_fields['img_url'].widget.input_type, 'text')
+        for image_url, expected in (
+            ('/files/namaakgoden.jpeg', '/files/namaakgoden.jpeg'),
+            ('  /files/namaakgoden.jpeg  ', '/files/namaakgoden.jpeg'),
+            ('https://example.com/image.jpeg', 'https://example.com/image.jpeg'),
+            ('', None),
+        ):
+            with self.subTest(image_url=image_url):
+                data = self._resource_form_data('')
+                data['img_url'] = image_url
+                form = FormClass(data=data)
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data['img_url'], expected)
+                if image_url == '/files/namaakgoden.jpeg':
+                    resource = form.save()
+                    resource.refresh_from_db()
+                    self.assertEqual(resource.img_url, expected)
+
+    def test_media_resource_admin_rejects_invalid_image_urls(self):
+        data = self._resource_form_data('')
+        data['img_url'] = 'not a valid url'
+        form = self._resource_form()(data=data)
+        self.assertFalse(form.is_valid())
+        self.assertIn('img_url', form.errors)
+
     def test_media_resource_admin_form_blocks_unembeddable_youtube_video(self):
         FormClass = self._resource_form()
         with patch('walkasjesus_app.lib.youtube_embed_validation.requests.get', return_value=Mock(status_code=403)):

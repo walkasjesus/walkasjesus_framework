@@ -10,6 +10,7 @@ from django.urls import path, reverse
 from django.utils.html import escape, mark_safe
 from reversion.admin import VersionAdmin
 from django.db.models import Count, Q
+from url_or_relative_url_field.forms import URLOrRelativeURLFormField
 
 from walkasjesus_app.models import *
 from walkasjesus_app.models.commandment_question import Question
@@ -751,10 +752,19 @@ class MediaCoverageReportProxyAdmin(admin.ModelAdmin):
         return user_can_review_media_resources(request.user)
 
 
+class MediaResourceImageURLFormField(URLOrRelativeURLFormField):
+    def to_python(self, value):
+        if isinstance(value, str) and value.strip().startswith('/') and not value.strip().startswith('//'):
+            return forms.CharField.to_python(self, value)
+        return super().to_python(value)
+
+
 class MediaResourceAdminForm(forms.ModelForm):
     class Meta:
         model = MediaResource
         fields = '__all__'
+        field_classes = {'img_url': MediaResourceImageURLFormField}
+        widgets = {'img_url': forms.TextInput}
 
     def clean(self):
         cleaned_data = super().clean()

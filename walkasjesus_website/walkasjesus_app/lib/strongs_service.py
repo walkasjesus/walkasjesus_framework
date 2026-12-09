@@ -14,7 +14,10 @@ from pathlib import Path
 from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.core.cache import cache
 
+from walkasjesus_app.lib.ncv_links import ncv_strong_url
+from walkasjesus_app.lib.ncv_word_study import ncv_word_study
 from walkasjesus_app.models import BibleTranslation
+from walkasjesus_app.models.bible_books import BibleBooks
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible
 
 
@@ -1688,10 +1691,16 @@ def _hebrew_morphology_details(raw_grammar):
         code = code.strip()
         if not code:
             continue
-        details.append({
+        description = _hebrew_morphology_description(code)
+        detail = {
             'code': code,
-            'description': _hebrew_morphology_description(code),
-        })
+            'description': description,
+        }
+        if re.match(r'^H?V', code):
+            stem = re.search(r'\b(Qal|Niphal|Piel|Pual|Hiphil|Hophal|Hithpael)\b', description, re.IGNORECASE)
+            if stem:
+                detail['stem'] = stem.group(1).capitalize()
+        details.append(detail)
     return details
 
 
@@ -2045,6 +2054,7 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
             normalized_code.lower(),
             'wlc' if language == 'hebrew' else 'tr',
         ),
+        'ncv_url': ncv_strong_url(normalized_code),
     }
 
 
@@ -2079,6 +2089,7 @@ def _related_root_words(derivation, language, exclude_code):
                 related.get('possible_translations') or [],
             ),
             'blueletter_url': related['blueletter_url'],
+            'ncv_url': related['ncv_url'],
         })
         if len(root_words) >= 4:
             break
@@ -2136,6 +2147,7 @@ def _lxx_hebrew_equivalents(strongs_number, language):
             'blueletter_url': 'https://www.blueletterbible.org/lexicon/{}/kjv/wlc/0-1/'.format(
                 strongs_code.lower(),
             ),
+            'ncv_url': ncv_strong_url(strongs_code),
             'count': int(item.get('count') or 0),
             'percentage': float(item.get('percentage') or 0),
             'confidence': int(item.get('confidence') or 0),
@@ -2621,7 +2633,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v49:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v54:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2630,6 +2642,17 @@ def original_text_payload(book_name, chapter, verse, reference_system='english')
     bible = BibleTranslation().get(original_bible_id(book_name))
     step_rows = [_parse_stepbible_row(row, language) for row in _stepbible_rows_for_verse(book_name, chapter, verse, reference_system)]
     words = [_token_payload_from_step_row(row, language) for row in step_rows if row and str(row.get('surface_text') or '').strip()]
+    book_number = next(index for index, book in enumerate(BibleBooks, 1) if book.name == book_name)
+    references = (
+        english_hebrew_references(book_name, chapter, verse)
+        if language == 'hebrew' and reference_system == 'english'
+        else ((int(chapter), int(verse)),)
+    )
+    preferred = tuple(book_number * 1000000 + ref_chapter * 1000 + ref_verse for ref_chapter, ref_verse in references)
+    ncv_word_study('H' if language == 'hebrew' else 'G', preferred, words)
+    for word in words:
+        for candidate in word['candidates']:
+            candidate['ncv_url'] = ncv_strong_url(candidate['strongs_number'], preferred)
     original_text = ''
     if not words:
         if reference_system != 'hebrew' or language != 'hebrew':
@@ -4363,7 +4386,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v47:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v52:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

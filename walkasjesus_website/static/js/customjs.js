@@ -17,32 +17,44 @@
   function sharedHebrewStemLabelHtml(value) {
     var descriptions = {
       qal: [
-        'Basisstam, meestal actief. Beschrijft doorgaans de handeling of toestand zonder een extra veroorzakende of wederkerende betekenis.',
-        'Basic stem, usually active. Generally describes the action or state without an added causative or reflexive meaning.'
+        'Basisstam, meestal actief. Beschrijft de handeling of toestand zonder extra causatieve of wederkerende betekenis. Voorbeeld (schematisch): hij bewaart.',
+        'Basic stem, usually active. Describes an action or state without added causative or reflexive meaning. Schematic example: he guards.'
       ],
       niphal: [
-        'Vaak passief of wederkerend ten opzichte van Qal: iets ondergaan of iets bij zichzelf doen. Kan ook een eigen betekenis hebben.',
-        'Often passive or reflexive relative to Qal: undergoing an action or acting on oneself. May also have a distinct meaning.'
+        'Vaak passief of wederkerend ten opzichte van Qal; kan ook een eigen betekenis hebben. Voorbeeld (schematisch): hij wordt bewaakt.',
+        'Often passive or reflexive relative to Qal; it can also have a distinct meaning. Schematic example: he is guarded.'
       ],
       piel: [
-        'Actieve werkwoordstam, vaak intensief of factitief (iets in een toestand brengen). Niet automatisch sterker dan Qal; de betekenis verschilt per werkwoord.',
-        'Active stem, often intensive or factitive (bringing something into a state). Not automatically stronger than Qal; meaning varies by verb.'
+        'Actieve stam, vaak factitief of intensief, maar niet automatisch sterker dan Qal. Betekenis verschilt per werkwoord. Voorbeeld (schematisch): hij maakt schoon.',
+        'Active stem, often factitive or intensive, but not automatically stronger than Qal. Meaning varies by verb. Schematic example: he cleans.'
       ],
       pual: [
-        'Doorgaans de passieve tegenhanger van Piel: het onderwerp ondergaat de handeling.',
-        'Usually the passive counterpart of Piel: the subject undergoes the action.'
+        'Doorgaans de passieve tegenhanger van Piel: het onderwerp ondergaat de handeling. Voorbeeld (schematisch): het wordt schoongemaakt.',
+        'Usually the passive counterpart of Piel: the subject undergoes the action. Schematic example: it is cleaned.'
       ],
       hiphil: [
-        'Vaak veroorzakend: iemand of iets een handeling laten doen of in een toestand brengen. Sommige werkwoorden hebben een eigen betekenis.',
-        'Often causative: causing someone or something to act or enter a state. Some verbs have a distinct meaning.'
+        'Vaak veroorzakend: iemand een handeling laten doen of in een toestand brengen. Sommige werkwoorden hebben een eigen betekenis. Voorbeeld (schematisch): hij laat iemand lopen.',
+        'Often causative: causing someone to act or enter a state. Some verbs have a distinct meaning. Schematic example: he makes someone walk.'
       ],
       hophal: [
-        'Doorgaans de passieve tegenhanger van Hiphil: het onderwerp wordt tot een handeling of toestand gebracht.',
-        'Usually the passive counterpart of Hiphil: the subject is caused to act or enter a state.'
+        'Doorgaans de passieve tegenhanger van Hiphil. Voorbeeld (schematisch): hij wordt in slaap gebracht.',
+        'Usually the passive counterpart of Hiphil. Schematic example: he is put to sleep.'
       ],
       hithpael: [
-        'Vaak wederkerend, wederzijds of herhaald: iets bij zichzelf, met elkaar of telkens doen. De precieze betekenis hangt af van het werkwoord en de context.',
-        'Often reflexive, reciprocal or iterative: acting on oneself, on one another or repeatedly. Exact meaning depends on the verb and context.'
+        'Vaak wederkerend, wederzijds of herhaald. De betekenis hangt af van werkwoord en context. Voorbeeld (schematisch): hij wast zich.',
+        'Often reflexive, reciprocal or iterative. Meaning depends on the verb and context. Schematic example: he washes himself.'
+      ],
+      polel: [
+        'Verwante actieve stam, onder meer bij werkwoorden met een zwakke middelste stamletter. Voorbeeld bij H7725: terugbrengen.',
+        'Related active stem, including verbs with a weak middle root letter. Example for H7725: bring back.'
+      ],
+      pulal: [
+        'Verwante passieve stam, onder meer bij werkwoorden met een zwakke middelste stamletter; niet hetzelfde als Pual. Voorbeeld bij H7725: teruggebracht worden.',
+        'Related passive stem, including verbs with a weak middle root letter; distinct from Pual. Example for H7725: be brought back.'
+      ],
+      polal: [
+        'Passieve stam verwant aan Polel. De precieze betekenis verschilt per werkwoord. Voorbeeld (schematisch): teruggebracht worden.',
+        'Passive stem related to Polel. Exact meaning varies by verb. Schematic example: be brought back.'
       ]
     };
     var language = String(document.documentElement.lang || 'en').slice(0, 2);
@@ -51,9 +63,9 @@
         return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character];
       });
     };
-    return String(value || '').split(/(\b(?:Qal|Niphal|Nifal|Piel|Pi'el|Pual|Pu'al|Hiphil|Hifil|Hophal|Hofal|Hithpael|Hitpael)\b)/gi).map(function(part) {
-      var key = part.toLowerCase().replace(/'/g, '');
-      key = ({nifal: 'niphal', hifil: 'hiphil', hofal: 'hophal', hitpael: 'hithpael'})[key] || key;
+    return String(value || '').split(/(\b(?:Qal|Niphal|Nif['"]?al|Pi['"]?el|Pu['"]?al|Hiphil|Hif['"]?il|Hophal|Hof['"]?al|Hithpael|Hitpa['"]?el|Polel|Po['"]el|Pulal|Polal|Po['"]al)\b)/gi).map(function(part) {
+      var key = part.toLowerCase().replace(/['"]/g, '');
+      key = ({nifal: 'niphal', hifil: 'hiphil', hofal: 'hophal', hitpael: 'hithpael', poel: 'polel', poal: 'polal'})[key] || key;
       var description = descriptions[key];
       if (!description) {
         return escape(part);

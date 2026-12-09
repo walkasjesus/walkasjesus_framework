@@ -76,6 +76,39 @@ before previewing on both Bible Study and shared detail pages. The original-text
 endpoint supplies the required mapping metadata to detail-page controllers.
 The Dutch Strong details place English usage, KJV wording and Strong's definition
 in a collapsed section, with the translation button inside it.
+The NCV icon next to Blue Letter Bible opens a verse containing the selected
+Strong number in the NCV app's BHS or CGT view; it does not select a word there.
+The icon is hidden when the interface language is English.
+It prefers the current verse when the NCV data identifies it unambiguously,
+otherwise the first indexed occurrence. Links use exact numeric Strong fields
+from the NCV 3.12.0 `HeWoorden`/`bhs` and `GrWoorden`/`CGT` CSV pairs;
+ambiguous or differently formatted Strong fields are excluded. NCV's Hebrew
+alternate verse numbering is matched to the study page's Hebrew numbering.
+Initialize the `data/ncv_data` submodule and restart the website after updating
+it; clear the original-text caches as well. Missing or invalid source data is
+logged and disables the affected links. The NCV website may use a newer dataset
+than the 3.12.0 snapshot used to find the links.
+The original-word panel also shows NCV form and function under grammar, and the
+NCV interlinear rendering and lexeme's headwords alongside Dutch word-usage
+sources. These are not a concordance or the NCV translation of the whole verse.
+Hebrew headwords come from `HebNe`, including binyan variants; Greek variants
+come from `GrVertaal` using the word's lexeme ID and CGT translation selection.
+The `bhs`/`HeWoorden`/`HeParsings` and
+`CGT`/`GrWoorden`/`GrParsings2` tables are linked by verse, word ID and both
+parsing codes. A complete normalized surface must match uniquely in the mapped
+verse; adjacent NCV parts can form one STEPBible word. Conflicting Strong
+numbers, repeated ambiguous forms and ambiguous verse mappings are not guessed.
+Only known code components are explained. The traditional Hebrew verb stem and
+aspect are displayed separately; the stem's NCV headword is shown when present,
+otherwise the rendering for this form is identified as such. If there is no
+NCV stem, a recognized Hebrew STEPBible morphology supplies the stem instead.
+Hover or focus explanations cover the seven common stems and distinguish Pulal
+from Pual; short examples are illustrative, not automatic translations. NCV
+source and license conditions appear
+with the analysis; code explanations and word matching are adaptations. Hebrew
+source data is derived by NCV from ETCBC and the Open Scriptures Hebrew Bible.
+The CGT text is used for matching only, not republished as NCV ground text.
+Missing or invalid tables are logged; restart after updating the data.
 The result is an exploration, not a contextually verified translation: a meaning
 found elsewhere may not fit the verse or grammatical form. Choices remain in
 memory only while the page is open, including when a panel is closed and reopened.

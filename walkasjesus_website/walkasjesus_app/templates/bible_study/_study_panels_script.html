@@ -438,9 +438,15 @@
           var description = localDescription || String(item.description || '');
           var descriptionClass = localDescription ? '' : ' bs-translatable-text';
           return '<li><code>' + escapeHtml(String(item.code || '')) + '</code>: <span class="' + descriptionClass.trim() + '">' +
-            escapeHtml(description) + '</span></li>';
+            originalTextShared().hebrewStemLabelHtml(description) + '</span></li>';
         }).join('');
 
+        var fallbackStems = ((word && word.ncv_analysis) || []).some(function(item) { return item.stem; }) ? [] :
+          ((word && word.grammar_details) || []).filter(function(item) { return item && item.stem; });
+        var fallbackStemHtml = fallbackStems.map(function(item) {
+          return '<p class="small mb-1"><strong>' + (isDutch ? 'Werkwoordsvorm' : 'Verb stem') + ' (STEPBible):</strong> ' +
+            originalTextShared().hebrewStemLabelHtml(item.stem) + '</p>';
+        }).join('');
         var total = parseInt((word && word.gematria_value) || 0, 10) || 0;
         return '<div class="bs-original-detail-section bs-hebrew-word-study">' +
           ((word.display_gloss_parts || []).length ? '<p class="small mb-2">' +
@@ -449,10 +455,47 @@
           (!hasRoot && components.length && !components.some(function(part) {
             return part.role === 'grammatical' && part.surface && !/^H90/.test(part.strongs_number || '');
           }) ? '<p class="small text-muted mb-2">{% trans "No separate lexical root is tagged here; this form consists of attached grammatical parts." %}</p>' : '') +
+          fallbackStemHtml +
           (grammarDetails ? '<details class="bs-hebrew-morphology"><summary><strong>{% trans "Grammar explained" %}</strong></summary><ul class="mb-2">' + grammarDetails + '</ul></details>' : '') +
+          ncvGrammarHtml(word, true) +
           (originalGlossNote(word) ? '<p class="small mb-2">' + escapeHtml(originalGlossNote(word)) + '</p>' : '') +
           hebrewGematriaHtml(letters, total) +
         '</div>';
+      }
+
+      function ncvGrammarHtml(word, isHebrew) {
+        var analyses = (word && word.ncv_analysis) || [];
+        if (!analyses.length) { return ''; }
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var content = analyses.map(function(item, index) {
+          var details = (item.details || []).map(function(detail) {
+            return '<li><strong>' + escapeHtml(detail.code) + '</strong> | ' + escapeHtml(detail.description) + '</li>';
+          }).join('');
+          var stemHtml = item.language === 'H' ? originalTextShared().hebrewStemLabelHtml(item.stem) : escapeHtml(item.stem || '');
+          var formMeaning = String(item.stem_meaning || item.gloss || '').trim();
+          var meaningLabel = item.stem_meaning ? '' : (isDutch ? ' (deze vorm)' : ' (this form)');
+          return '<div class="mb-2">' +
+            '<p class="mb-1">' + (isHebrew ? escapeHtml(item.surface) + ' — ' : (analyses.length > 1 ? (index + 1) + '. ' : '')) +
+            (isDutch ? 'NCV-parsingcode' : 'NCV parsing code') + ': <strong>' + escapeHtml(item.code) + '</strong></p>' +
+            (item.stem ? '<p class="mb-1"><strong>' + (isDutch ? 'Werkwoordsvorm' : 'Verb stem') + ':</strong> ' + stemHtml +
+              (formMeaning && formMeaning !== 'NULL' ? ' — ' + escapeHtml(formMeaning) + meaningLabel : '') + '</p>' : '') +
+            (item.aspect ? '<p class="mb-1"><strong>' + (isDutch ? 'Traditioneel aspect' : 'Traditional aspect') + ':</strong> ' + escapeHtml(item.aspect) + '</p>' : '') +
+            (details ? '<ul>' + details + '</ul>' : '') +
+            (!item.stem && !item.aspect && item.traditional_code ?
+              '<p class="mb-1">' + (isDutch ? 'Traditionele parsing' : 'Traditional parsing') + ': <code>' + escapeHtml(item.traditional_code) + '</code></p>' : '') +
+          '</div>';
+        }).join('');
+        return '<details class="bs-hebrew-morphology" lang="nl"><summary><strong>NCV — ' + (isDutch ? 'Vorm en functie' : 'Form and function') + '</strong></summary>' +
+          content +
+          '<details><summary>NCV 3.12.0 (juli 2023) — bron en voorwaarden</summary>' +
+          '<p>De woordkoppeling en uitleg van de codes zijn aangepast voor deze website. ' +
+          '<a href="https://www.concordante-publicaties.nl" target="_blank" rel="noopener noreferrer">Concordante Publicaties</a> · ' +
+          '<a href="https://ncv-bijbelstudie.nl" target="_blank" rel="noopener noreferrer">NCV Bijbelstudie</a></p>' +
+          '<p>Hebreeuwse brondata: <a href="https://etcbc.nl/" target="_blank" rel="noopener noreferrer">ETCBC</a> en ' +
+          '<a href="https://hb.openscriptures.org/HomeFiles/Oshb.html" target="_blank" rel="noopener noreferrer">Open Scriptures Hebrew Bible</a>, bewerkt door NCV.</p>' +
+          '<p>© 2022-heden by Stg. E-H Depot Nederland<br>In samenwerking met Stg. NCV Bijbelstudie</p>' +
+          '<p>Van deze database mag, zonder verbonden kosten, iedereen delen of het geheel van de vertalingen en andere data van het project citeren, overnemen, aanpassen en/of opnieuw uitgeven, onder de volgende voorwaarden: er wordt melding gemaakt van het NCV project als bron en versie van de vertaling, de versie van december 2022, en verwezen naar https://www.concordante-publicaties.nl en https://ncv-bijbelstudie.nl, er wordt duidelijk gemaakt welke aanpassingen zijn gedaan en bij elke uitgave van delen of het geheel van de vertaling of de begeleidende tekst worden dit copyright statement en de genoemde toestemming en voorwaarden vermeld.</p>' +
+          '</details></details>';
       }
 
       function bibleStudyFlattenReferences(referenceGroups) {
@@ -717,9 +760,11 @@
         }
         var stepLabel = '{% trans "Open" %} ' + strongsNumber + ' {% trans "in StepBible" %}';
         var blueLetterLabel = '{% trans "Open" %} ' + strongsNumber + ' {% trans "in Blue Letter Bible" %}';
+        var ncvLabel = '{% trans "Open" %} NCV';
         var stepUrl = 'https://www.stepbible.org/?q=version=KJV@strong=' + encodeURIComponent(strongsNumber + 'G') + '&clickvocab';
         return '<span class="original-lexicon-links">' +
           '<a class="jc-tooltip-host jc-tooltip-immediate" data-jc-tooltip="' + escapeHtml(stepLabel) + '" href="' + escapeHtml(stepUrl) + '" target="_blank" rel="noopener noreferrer" aria-label="' + escapeHtml(stepLabel) + '"><img class="original-lexicon-icon" src="{% static "images/StepBible.png" %}" alt=""></a>' +
+          ((item && item.ncv_url && String($root.data('commentary-language') || '').toLowerCase().slice(0, 2) !== 'en') ? '<a class="jc-tooltip-host jc-tooltip-immediate" data-jc-tooltip="' + escapeHtml(ncvLabel) + '" href="' + escapeHtml(item.ncv_url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + escapeHtml(ncvLabel) + '"><img class="original-lexicon-icon" src="{% static "images/NCV.png" %}" alt=""></a>' : '') +
           ((item && item.blueletter_url) ? '<a class="jc-tooltip-host jc-tooltip-immediate" data-jc-tooltip="' + escapeHtml(blueLetterLabel) + '" href="' + escapeHtml(item.blueletter_url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + escapeHtml(blueLetterLabel) + '"><img class="original-lexicon-icon" src="{% static "images/BLB.png" %}" alt=""></a>' : '') +
           '</span>';
       }
@@ -867,14 +912,27 @@
           ' <span class="text-muted">(STEPBible ' + source + ')</span></p>';
       }
 
-      function bibleStudyDutchSourcesHtml(candidate) {
+      function bibleStudyDutchSourcesHtml(candidate, word) {
         var firstBible = (currentBibleStudyState().bibles || [])[0] || {};
         var name = String(firstBible.displayName || '');
         var firstIsSV = firstBible.id === 'svv-statenvertaling' ||
           (/statenvertaling/i.test(name) && !/herziene/i.test(name));
         var sv = bibleStudyLocalUsageHtml(candidate, '{% trans "Statenvertaling word usage" %}', false, firstIsSV);
         var ov = bibleStudyLocalUsageHtml(candidate, '{% trans "OpenVertaling word usage" %}', true, !firstIsSV);
-        return firstIsSV ? sv + ov : ov + sv;
+        var strong = String((candidate && candidate.strongs_number) || '').match(/^[HG]0*(\d+)(?:_[A-Za-z]+|[A-Za-z]+)?$/i);
+        var ncvItems = ((word && word.ncv_analysis) || []).filter(function(item) {
+          return strong && /^\d+$/.test(String(item.strong || '')) && Number(item.strong) === Number(strong[1]) && item.gloss;
+        });
+        var ncv = ncvItems.length ? '<details class="bs-original-detail-section bs-original-source-section" lang="nl"><summary>NCV — trefwoorden en interlineair</summary>' +
+          '<p class="small text-muted">Interlineaire woordvorm en trefwoorden van dit lexeem; geen telling van vertalingen. Andere trefwoorden passen niet noodzakelijk in dit vers.</p>' +
+          ncvItems.map(function(item) {
+            var meanings = (item.meanings || []).map(function(meaning) {
+              return '<li>' + (meaning.kind ? (item.language === 'H' ? originalTextShared().hebrewStemLabelHtml(meaning.kind) : escapeHtml(meaning.kind)) + ': ' : '') + escapeHtml(meaning.label) + '</li>';
+            }).join('');
+            return '<p class="mb-1">Deze vorm: ' + escapeHtml(item.gloss) + '</p>' +
+              (meanings ? '<ul class="bs-original-meaning-list">' + meanings + '</ul>' : '');
+          }).join('') + '</details>' : '';
+        return (firstIsSV ? sv + ov : ov + sv) + ncv;
       }
 
       function bibleStudyEnglishSectionHtml(candidate, extraHtml) {
@@ -1334,6 +1392,9 @@
         if (selectedWord.grammar && !isHebrew && !searchDetails) {
           html += '<p class="mb-2"><small>{% trans "Grammar" %}: <code>' + escapeHtml(selectedWord.grammar) + '</code></small></p>';
         }
+        if (!isHebrew && !searchDetails) {
+          html += ncvGrammarHtml(selectedWord, false);
+        }
 
         if (!selectedWord.has_candidates) {
           html += '<div class="bs-original-candidate">' +
@@ -1417,7 +1478,7 @@
 
             bibleStudyWordTypeHtml(candidate) +
             bibleStudyGroundOccurrencesHtml(candidate, languageCode) +
-            (isDutch ? bibleStudyDutchSourcesHtml(candidate || {}) : '') +
+            (isDutch ? bibleStudyDutchSourcesHtml(candidate || {}, selectedWord) : '') +
             (versePayload && versePayload.openvertaling_usage_unavailable
               ? '<p class="text-danger" role="alert">{% trans "OpenVertaling word usage is unavailable." %}</p>' : '') +
             (!isDutch ? englishHtml : '') +

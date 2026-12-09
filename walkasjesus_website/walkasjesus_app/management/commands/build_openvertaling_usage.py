@@ -1,40 +1,23 @@
 import gzip
 import json
-import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from bible_lib import BibleBooks
 from django.core.management.base import BaseCommand
 
-from walkasjesus_app.lib.strongs_service import _WORD_SPLIT_RE, _normalize_strongs_base_code, _openvertaling_alignment_book
+from walkasjesus_app.lib.strongs_service import (
+    _openvertaling_alignment_book, _openvertaling_link_positions,
+)
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible, local_bible_root
 
 
 def accepted_links(data, local_text):
-    source_text = re.sub(r'\s+', ' ', data['text']).strip()
-    local_text = re.sub(r'\s+', ' ', local_text).strip()
-    if source_text != local_text and re.sub(r'\bJAHWEH\b', 'YHWH', source_text) != local_text:
-        return []
-    tokens = _WORD_SPLIT_RE.findall(source_text)
-    positions = defaultdict(list)
-    for index, token in enumerate(tokens):
-        positions[token.casefold()].append(index)
-    candidates = defaultdict(set)
-    for link in data['links']:
-        if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
-            continue
-        text, occurrence, codes = link.get('tekst'), link.get('voorkomen'), link.get('strongs')
-        if (not isinstance(text, str) or not _WORD_SPLIT_RE.fullmatch(text) or
-                not isinstance(occurrence, int) or isinstance(occurrence, bool) or occurrence < 1 or
-                not isinstance(codes, list) or len(codes) != 1 or not isinstance(codes[0], str)):
-            continue
-        code = _normalize_strongs_base_code(codes[0])
-        matches = positions[text.casefold()]
-        if not re.fullmatch(r'[HG]\d+', code) or occurrence > len(matches):
-            continue
-        candidates[matches[occurrence - 1]].add(code)
-    return [(tokens[index].lower(), next(iter(codes))) for index, codes in candidates.items() if len(codes) == 1]
+    local_tokens, links = _openvertaling_link_positions(data, local_text)
+    return [
+        (' '.join(local_tokens[index] for index in positions).lower(), code)
+        for positions, codes in links for code in sorted(codes)
+    ]
 
 
 class Command(BaseCommand):

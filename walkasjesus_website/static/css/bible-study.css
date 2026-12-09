@@ -148,7 +148,7 @@
 }
 
 #bible-study-page :is(.bible-study-translation-card, .bible-study-original-card,
-    .scriptura-commentary-panel, .sefaria-commentary-panel, .bs-word-search-panel,
+    .scriptura-commentary-panel, .sefaria-commentary-panel, .bs-naslag-panel, .bs-word-search-panel,
     .bs-word-search-summary, .bs-word-search-result, .bs-search-option-row) {
     background: var(--study-surface);
     border: 1px solid var(--study-line);

@@ -14,12 +14,10 @@ from django.core.management.base import BaseCommand, CommandError
 from walkasjesus_app.lib.strongs_service import (
     TAGGED_BIBLE_SOURCES,
     _normalize_strongs_base_code,
+    _reconcile_tagged_segments,
     tagged_bible_root,
 )
 from walkasjesus_app.models.bibles import local_bible_root
-
-# How many distinct renderings of a Strong's number to keep in the concordance.
-_MAX_USAGE_ENTRIES = 15
 
 # pysword book names -> walkasjesus BibleBooks enum names
 _PYSWORD_BOOK_NAMES = {
@@ -124,16 +122,26 @@ class Command(BaseCommand):
             default='',
             help='Path to an already extracted SWORD module directory (containing mods.d/).',
         )
+        parser.add_argument(
+            '--usage-from-local', action='store_true',
+            help='Rebuild the concordance from existing tagged book files without downloading a module.',
+        )
 
     def handle(self, *args, **options):
+        requested = str(options['source'])
+        sources = sorted(TAGGED_BIBLE_SOURCES) if requested == 'all' else [requested]
+        module_path = str(options['module_path'] or '').strip()
+        if options['usage_from_local']:
+            if module_path:
+                raise CommandError('--module-path cannot be combined with --usage-from-local')
+            for source in sources:
+                self._build_local_usage(source)
+            return
         try:
             from pysword.modules import SwordModules
         except ImportError as error:
             raise CommandError('pysword is required for this command: pip install pysword') from error
 
-        requested = str(options['source'])
-        sources = sorted(TAGGED_BIBLE_SOURCES) if requested == 'all' else [requested]
-        module_path = str(options['module_path'] or '').strip()
         if module_path and len(sources) > 1:
             raise CommandError('--module-path can only be used with a single source')
 
@@ -148,6 +156,46 @@ class Command(BaseCommand):
                         f'Module {definition["module"]} not found in {path}: {sorted(available)}'
                     )
                 self._build(source, modules.get_bible_from_module(definition['module']))
+
+    def _build_local_usage(self, source):
+        output_root = tagged_bible_root() / source
+        usage = defaultdict(Counter)
+        references = defaultdict(lambda: defaultdict(list))
+        for book_name in _PYSWORD_BOOK_NAMES.values():
+            path = output_root / f'{book_name}.json.gz'
+            try:
+                with gzip.open(path, 'rt', encoding='utf-8') as handle:
+                    payload = json.load(handle)
+                if payload['book'] != book_name:
+                    raise ValueError(f'Unexpected book in {path}')
+                book_code = BibleLibBibleBooks.abbreviation(BibleLibBibleBooks[book_name])
+                book_code = book_code[:2] + book_code[2:].lower() if book_code[:1].isdigit() else book_code[:1] + book_code[1:].lower()
+                for chapter, verses in payload['chapters'].items():
+                    for verse, segments in verses.items():
+                        segments = _reconcile_tagged_segments(
+                            source, book_name, int(chapter), int(verse), segments,
+                        )
+                        reference = f'{book_code}.{chapter}:{verse}'
+                        for codes, words in segments:
+                            if not codes or not words:
+                                continue
+                            phrase = ' '.join(words).lower()
+                            for code in codes.split():
+                                usage[code][phrase] += 1
+                                if reference not in references[code][phrase]:
+                                    references[code][phrase].append(reference)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise CommandError(f'Cannot rebuild concordance from {path}: {error}') from error
+        self._write_usage(output_root, usage, references)
+        self.stdout.write(f'{source}: rebuilt concordance for {len(usage)} Strong numbers from local tagged books.')
+
+    def _write_usage(self, output_root, usage, references):
+        concordance = {
+            code: [[phrase, count, references[code][phrase]] for phrase, count in counter.most_common()]
+            for code, counter in usage.items()
+        }
+        with gzip.open(output_root / '_usage.json.gz', 'wt', encoding='utf-8') as handle:
+            json.dump(concordance, handle, ensure_ascii=False, separators=(',', ':'))
 
     def _download_module(self, url, workdir):
         self.stdout.write(f'Downloading SWORD module from {url} ...')
@@ -199,6 +247,9 @@ class Command(BaseCommand):
                             chapter_texts[str(verse_number)] = clean_text
 
                         segments = _segments_from_osis(raw)
+                        segments = _reconcile_tagged_segments(
+                            source, enum_name, chapter_number, verse_number, segments,
+                        )
                         if not any(codes for codes, _ in segments):
                             continue
                         verses[str(verse_number)] = segments
@@ -235,16 +286,9 @@ class Command(BaseCommand):
                             handle, ensure_ascii=False, separators=(',', ':'),
                         )
 
-        concordance = {}
-        for code, counter in usage.items():
-            renderings = []
-            for phrase, count in counter.most_common(_MAX_USAGE_ENTRIES):
-                renderings.append([phrase, count, usage_references[code][phrase]])
-            concordance[code] = renderings
-        with gzip.open(output_root / '_usage.json.gz', 'wt', encoding='utf-8') as handle:
-            json.dump(concordance, handle, ensure_ascii=False, separators=(',', ':'))
+        self._write_usage(output_root, usage, usage_references)
 
         self.stdout.write(self.style.SUCCESS(
             f'{source}: wrote {total_verses} verses with {total_tagged} tagged word groups '
-            f'and {len(concordance)} Strong\'s renderings to {output_root}'
+            f'and {len(usage)} Strong\'s renderings to {output_root}'
         ))

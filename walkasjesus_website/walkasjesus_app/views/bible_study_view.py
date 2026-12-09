@@ -1,5 +1,6 @@
 import logging
 import hashlib
+import gzip
 import json
 import os
 import re
@@ -39,6 +40,7 @@ from walkasjesus_app.lib.strongs_service import (
     _WORD_SPLIT_RE,
     _search_stepbible_book_rows,
     english_alignment_payload,
+    ground_text_occurrences,
     localized_original_text_payload,
     _hebrew_verse_index,
     english_hebrew_references,
@@ -49,6 +51,7 @@ from walkasjesus_app.lib.strongs_service import (
     strongs_occurrence_references,
     strongs_word_detail,
     strongs_occurrence_word_detail,
+    translation_strongs_marker_tokens,
     psalm_verse_mapping,
 )
 from walkasjesus_app.models import BibleTranslation, UserPreferences, BibleTranslationUsageDaily
@@ -192,6 +195,58 @@ def _fetch_licensed_passage(bible, book_name, chapter, verse_numbers, reference_
             cache.set(key, cached, VERSE_CACHE_TIMEOUT)
     texts, references = cached
     return texts, references, {str(v): source for v in texts}
+
+
+def _study_translation_fallbacks(bible, book, chapter, verse_numbers, request, endpoint):
+    """Fetch same-numbered source verses separately, without treating them as Hebrew matches."""
+    if not isinstance(bible, ApiBible) or not verse_numbers:
+        return {}, ''
+    groups = []
+    for verse in verse_numbers:
+        if not groups or verse != groups[-1][-1] + 1:
+            groups.append([])
+        groups[-1].append(verse)
+    fallbacks = {}
+    sources = {}
+    error = ''
+    for group in groups:
+        try:
+            if max_verses_for_bible_id(bible.id) is not None:
+                texts, references, fetched_sources = _fetch_licensed_passage(
+                    bible, book, chapter, group, 'translation', request, endpoint)
+                sources.update(fetched_sources)
+                for verse in group:
+                    if texts.get(verse):
+                        fallbacks[str(verse)] = {
+                            'text': texts[verse],
+                            'reference': references.get(str(verse), f'{chapter}:{verse}'),
+                        }
+            else:
+                for verse in group:
+                    key = _study_verse_cache_key('translation', bible.id, book, chapter, verse)
+                    text = None if getattr(settings, 'DISABLE_CACHE_FOR_DEBUG', False) else cache.get(key)
+                    source = 'cache' if text is not None else 'api'
+                    if text is None:
+                        consume_bible_api_quota(request, bible, endpoint)
+                        text = _study_verse_text(bible, book, chapter, verse, 'translation')
+                        if text:
+                            cache.set(key, text, VERSE_CACHE_TIMEOUT)
+                    if text:
+                        fallbacks[str(verse)] = {'text': text, 'reference': f'{chapter}:{verse}'}
+                        sources[str(verse)] = source
+            if any(str(verse) not in fallbacks for verse in group):
+                error = _('Text in the translation numbering could not be loaded.')
+                logger.warning('Missing fallback text for bible=%s book=%s chapter=%s verses=%s',
+                               bible.id, book, chapter, group)
+        except BibleApiRateLimitExceeded as exc:
+            error = exc.message
+            break
+        except Exception:
+            logger.exception('Failed to load fallback text for bible=%s book=%s chapter=%s verses=%s',
+                             bible.id, book, chapter, group)
+            error = _('Text in the translation numbering could not be loaded.')
+    _record_bible_usage_for_sources(request=request, bible=bible, verse_sources=sources, endpoint=endpoint)
+    return fallbacks, error
 
 
 def _study_chapter_source_plan(bible, book_name, chapter, verse_numbers, reference_system):
@@ -601,6 +656,104 @@ def _study_reference_metadata():
             if targets is None or targets != {tuple(map(int, label.split(':')))}
         }
     return {**metadata, 'dutch_to_hebrew': dutch}
+
+
+_OGW_REFERENCE_PATH = Path(__file__).resolve().parents[2] / 'data' / 'ogw_reference' / 'articles.json.gz'
+_OGW_REFERENCE_RE = re.compile(r'^([a-z0-9]+)\s+(\d+):(\d+)(?:[-–](\d+))?$', re.IGNORECASE)
+
+
+def _study_naslag_index():
+    stat = _OGW_REFERENCE_PATH.stat()
+    version = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return _study_naslag_index_for_file(_OGW_REFERENCE_PATH, version)
+
+
+@lru_cache(maxsize=1)
+def _study_naslag_index_for_file(path, _version):
+    """Index source references only when their Dutch-to-Hebrew mapping is unambiguous."""
+    with gzip.open(path, 'rt', encoding='utf-8') as handle:
+        payload = json.load(handle)
+    articles = payload['articles']
+    if not isinstance(articles, list):
+        raise ValueError('Invalid Open Gods Word article list')
+    mappings = _study_reference_metadata()['dutch_to_hebrew']
+    index = {}
+    entries = {}
+    for article in articles:
+        article_id = article['id']
+        if article_id in entries:
+            raise ValueError(f'Duplicate Open Gods Word article: {article_id}')
+        references = []
+        positions = set()
+        for reference in article['references']:
+            label = reference['ref']
+            match = _OGW_REFERENCE_RE.fullmatch(label.strip())
+            book = LocalOpenVertalingBible.BOOK_SLUGS.get(match[1].lower()) if match else None
+            target = None
+            if book:
+                chapter, first = int(match[2]), int(match[3])
+                last = int(match[4] or first)
+                if 1 <= chapter <= _CANONICAL_CHAPTER_COUNTS[book] and 1 <= first <= last <= 200:
+                    mapped = []
+                    for verse in range(first, last + 1):
+                        source = (chapter, verse)
+                        targets = mappings.get(book, {}).get(f'{chapter}:{verse}', [source])
+                        if targets and len(targets) == 1:
+                            mapped.append(tuple(targets[0]))
+                            positions.add((book, *targets[0]))
+                        else:
+                            mapped.append(None)
+                    if all(mapped) and len({item[0] for item in mapped}) == 1 and all(
+                        mapped[i][1] == mapped[0][1] + i for i in range(len(mapped))
+                    ):
+                        target = f'{_stepbible_book_code(book)}.{mapped[0][0]}:{mapped[0][1]}'
+                        if len(mapped) > 1:
+                            target += f'-{mapped[-1][1]}'
+            references.append({'label': label, 'reference': target, 'reference_system': 'hebrew'})
+        entry = {
+            'id': article_id,
+            'title': article['title'],
+            'category': article['category'],
+            'text': article['text'],
+            'url': article['url'],
+            'human_reviewed': article['human_reviewed'],
+            'references': references,
+        }
+        if article['category'] == 'plaatsen':
+            if article['details']['kaartPrecisie']['type'] != 'onbekend':
+                entry['place_id'] = article['source']['item_id']
+            entry['place_source_url'] = article['details']['bron']['url']
+        entries[article_id] = entry
+        for position in positions:
+            index.setdefault(position, []).append(article_id)
+    return index, entries
+
+
+class BibleStudyNaslagView(View):
+    def get(self, request):
+        book = request.GET.get('book', '')
+        try:
+            chapter = int(request.GET.get('chapter', ''))
+            start = int(request.GET.get('start_verse', ''))
+            end = int(request.GET.get('end_verse', ''))
+        except ValueError:
+            return HttpResponseBadRequest(_('Invalid Bible passage.'))
+        if (book not in _CANONICAL_CHAPTER_COUNTS or chapter < 1
+                or chapter > _CANONICAL_CHAPTER_COUNTS[book]
+                or start < 1 or end < start or end > 200):
+            return HttpResponseBadRequest(_('Invalid Bible passage.'))
+        try:
+            index, entries = _study_naslag_index()
+            verses = {
+                str(verse): index.get((book, chapter, verse), [])
+                for verse in range(start, end + 1)
+            }
+            ids = {article_id for verse_ids in verses.values() for article_id in verse_ids}
+            return JsonResponse({'verses': verses, 'articles': {article_id: entries[article_id] for article_id in ids}})
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.exception('Could not load Open Gods Word reference data')
+            return JsonResponse({'error': _('Reference information could not be loaded.')}, status=503)
+
 
 VERSE_CACHE_TIMEOUT = int(getattr(settings, 'BIBLE_API_CACHE_TIMEOUT_SECONDS', 60 * 60 * 24 * 30 * 6))
 BIBLE_SEARCH_CACHE_TIMEOUT = int(getattr(settings, 'BIBLE_STUDY_SEARCH_CACHE_TIMEOUT_SECONDS', 60 * 60 * 24 * 7))
@@ -1254,6 +1407,12 @@ class BibleStudyView(View):
         # The strictest license limit across the selected translations applies,
         # since every translation column shows the same verse range.
         max_verses = effective_max_verses(bible_ids)
+        has_license_limit = any(max_verses_for_bible_id(bid) for bid in bible_ids)
+        license_limit_exceeded = (
+            has_license_limit
+            and any(key in request.GET for key in ('book', 'chapter', 'start_verse', 'end_verse'))
+            and end_verse - start_verse + 1 > max_verses
+        )
         end_verse = min(end_verse, start_verse + max_verses - 1)
 
         if book in _OT_BOOKS and request.GET.get('reference_system') == 'english':
@@ -1265,6 +1424,8 @@ class BibleStudyView(View):
             if start_refs[0][0] != end_refs[-1][0]:
                 return HttpResponseBadRequest(_('This reference spans multiple Hebrew chapters; open its verses separately.'))
             chapter, start_verse = start_refs[0]
+            license_limit_exceeded = license_limit_exceeded or (
+                has_license_limit and end_refs[-1][1] - start_verse + 1 > max_verses)
             end_verse = min(end_refs[-1][1], start_verse + max_verses - 1)
 
         verse_range = list(range(start_verse, end_verse + 1))
@@ -1319,8 +1480,11 @@ class BibleStudyView(View):
                 verse_sources = {}
                 verse_references = {}
                 verse_warnings = {}
+                unmapped_verses = []
                 for v in verse_range:
                     sources, displayed, warning = _study_verse_references(bible_obj, book, chapter, v, 'hebrew')
+                    if not sources and warning == _('Verse numbering for this translation is not verified for this passage.'):
+                        unmapped_verses.append(v)
                     warning = _public_study_warning(warning, sources)
                     verse_references[str(v)] = passage_references.get(
                         str(v), ', '.join(f'{c}:{n}' for c, n in displayed) if displayed else '—')
@@ -1355,6 +1519,12 @@ class BibleStudyView(View):
                     if text:
                         cache.set(cache_key, text, VERSE_CACHE_TIMEOUT)
 
+                fallbacks, fallback_error = _study_translation_fallbacks(
+                    bible_obj, book, chapter, unmapped_verses, request,
+                    BibleTranslationUsageDaily.ENDPOINT_STUDY_PAGE)
+                for verse in fallbacks:
+                    verse_warnings.pop(verse, None)
+
                 _record_bible_usage_for_sources(
                     request=request,
                     bible=bible_obj,
@@ -1379,6 +1549,9 @@ class BibleStudyView(View):
                     'verse_sources': verse_sources,
                     'verse_references': verse_references,
                     'verse_warnings': verse_warnings,
+                    'verse_fallbacks': fallbacks,
+                    'verse_fallbacks_json': json.dumps(fallbacks),
+                    'fallback_error': fallback_error,
                     'sections': sections,
                     'cross_references_json': json.dumps(cross_references),
                     'cross_reference_warning': cross_reference_warning,
@@ -1406,6 +1579,7 @@ class BibleStudyView(View):
             'chapter_verse_cap': chapter_verse_cap(),
             'bible_verse_limits_json': json.dumps(getattr(settings, 'BIBLE_STUDY_MAX_VERSES_BY_BIBLE_ID', {}) or {}),
             'license_limited_names': license_limited_names,
+            'license_limit_exceeded': license_limit_exceeded,
             'max_bibles': max_bibles,
             'visible_bible_slots': visible_bible_slots,
             'is_ot_book': is_ot_book,
@@ -1471,8 +1645,12 @@ class BibleStudyVersesView(View):
         verse_sources = {}
         verse_references = {}
         verse_warnings = {}
+        unmapped_verses = []
         for v in range(start_verse, end_verse + 1):
             sources, displayed, warning = _study_verse_references(bible, book_name, chapter, v, reference_system)
+            if (reference_system == 'hebrew' and not sources
+                    and warning == _('Verse numbering for this translation is not verified for this passage.')):
+                unmapped_verses.append(v)
             warning = _public_study_warning(warning, sources)
             verse_references[str(v)] = passage_references.get(
                 str(v), ', '.join(f'{c}:{n}' for c, n in displayed) if displayed else '—')
@@ -1505,6 +1683,12 @@ class BibleStudyVersesView(View):
             if text:
                 cache.set(cache_key, text, VERSE_CACHE_TIMEOUT)
 
+        fallbacks, fallback_error = _study_translation_fallbacks(
+            bible, book_name, chapter, unmapped_verses, request,
+            BibleTranslationUsageDaily.ENDPOINT_VERSES_API)
+        for verse in fallbacks:
+            verse_warnings.pop(verse, None)
+
         _record_bible_usage_for_sources(
             request=request,
             bible=bible,
@@ -1527,6 +1711,8 @@ class BibleStudyVersesView(View):
             'verse_sources': verse_sources,
             'verse_references': verse_references,
             'verse_warnings': verse_warnings,
+            'verse_fallbacks': fallbacks,
+            'fallback_error': fallback_error,
             'sections': sections,
             'cross_references': cross_references,
             'cross_reference_warning': cross_reference_warning,
@@ -1565,7 +1751,7 @@ class BibleStudySearchView(View):
             return JsonResponse({'error': 'Bible not found'}, status=404)
 
         mode = str(request.GET.get('mode', 'verses'))
-        if mode not in {'verses', 'text', 'lexicon', 'strongs', 'detail'}:
+        if mode not in {'verses', 'text', 'lexicon', 'strongs', 'detail', 'ground'}:
             return JsonResponse({'error': 'Invalid search mode.'}, status=400)
         if mode not in {'verses', 'text'}:
             return self.strongs_search(request, bible, query, mode, limit, offset, sort, search_range)
@@ -1708,6 +1894,10 @@ class BibleStudySearchView(View):
             versification = 'kjv' if _tagged_source_for_bible(bible) else 'nrsv'
             if search_range:
                 self.reference_in_scope('Gen.1:1', search_range)
+            if mode == 'ground':
+                if not re.fullmatch(r'[HGhg]\d+', query):
+                    return JsonResponse({'error': 'Invalid Strong\'s number.'}, status=400)
+                return JsonResponse({'references': ground_text_occurrences(query)})
             if mode == 'detail':
                 if not re.fullmatch(r'[HGhg]\d+[A-Za-z]*', query):
                     return JsonResponse({'error': 'Invalid Strong\'s number.'}, status=400)
@@ -2025,8 +2215,22 @@ class BibleStudyWordAlignmentView(View):
             return JsonResponse({'error': 'Bible not found'}, status=404)
 
         tagged_source = _tagged_source_for_bible(bible)
-        is_english = str(getattr(bible, 'language', '') or '').strip().lower()[:2] == 'en'
-        if not tagged_source and not is_english:
+        bible_language = str(getattr(bible, 'language', '') or '').strip().lower()[:2]
+        is_english = bible_language == 'en'
+        marker_code = str(request.POST.get('mark_strongs', '')).strip()
+        if marker_code and not re.fullmatch(r'[HGhg]\d+[A-Za-z]*', marker_code):
+            return JsonResponse({'error': 'Invalid Strong\'s number.'}, status=400)
+        marker_source = ''
+        if marker_code:
+            if isinstance(bible, LocalOpenVertalingBible) and bible.id == 'openvertaling':
+                marker_source = 'openvertaling'
+            elif isinstance(bible, LocalStatenvertalingBible):
+                marker_source = 'svv'
+            elif is_english and tagged_source == 'kjv':
+                marker_source = 'kjv'
+            elif bible_language in {'nl', 'en'}:
+                marker_source = 'alignment'
+        if (marker_code and not marker_source) or (not marker_code and not tagged_source and not is_english):
             return JsonResponse({'verses': {}, 'supported': False})
 
         try:
@@ -2050,12 +2254,35 @@ class BibleStudyWordAlignmentView(View):
             text = str(verse_text or '')[:self.MAX_VERSE_TEXT_LENGTH]
             try:
                 reference_system = 'hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english'
-                openvertaling_reference = None
-                if (isinstance(bible, LocalOpenVertalingBible) and bible.id == 'openvertaling'
-                        and (reference_system == 'hebrew' or book_name not in _OT_BOOKS)):
+                if marker_code:
                     sources, _displayed, warning = _study_verse_references(
                         bible, book_name, chapter, verse_number, reference_system,
                     )
+                    if len(sources) == 1 and not warning and len(str(verse_text or '')) <= self.MAX_VERSE_TEXT_LENGTH:
+                        alignments[str(verse_number)] = {
+                            'tokens': translation_strongs_marker_tokens(
+                                book_name, chapter, verse_number, text, marker_code, marker_source, sources[0],
+                                reference_system=reference_system, tagged_source=tagged_source,
+                                anchor_language=bible_language,
+                            ),
+                        }
+                    continue
+                if reference_system == 'hebrew':
+                    sources, _displayed, warning = _study_verse_references(
+                        bible, book_name, chapter, verse_number, reference_system,
+                    )
+                    if not sources:
+                        alignments[str(verse_number)] = {
+                            'tokens': [], 'aligned_count': 0, 'method': '', 'warning': warning,
+                        }
+                        continue
+                openvertaling_reference = None
+                if (isinstance(bible, LocalOpenVertalingBible) and bible.id == 'openvertaling'
+                        and (reference_system == 'hebrew' or book_name not in _OT_BOOKS)):
+                    if reference_system != 'hebrew':
+                        sources, _displayed, warning = _study_verse_references(
+                            bible, book_name, chapter, verse_number, reference_system,
+                        )
                     if len(sources) == 1 and not warning:
                         openvertaling_reference = sources[0]
                 alignments[str(verse_number)] = english_alignment_payload(

@@ -25,3 +25,6 @@
 [submodule "walkasjesus_mobile"]
 	path = walkasjesus_mobile
 	url = https://github.com/walkasjesus/walkasjesus_mobile.git
+[submodule "walkasjesus_website/data/ncv_data"]
+	path = walkasjesus_website/data/ncv_data
+	url = https://github.com/ThijsAmersfoort/NCV-Data.git

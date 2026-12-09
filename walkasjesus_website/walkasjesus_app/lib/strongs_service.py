@@ -6,14 +6,17 @@ import json
 import logging
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
 from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.core.cache import cache
 
+from walkasjesus_app.lib.ncv_links import ncv_strong_url
 from walkasjesus_app.models import BibleTranslation
+from walkasjesus_app.models.bible_books import BibleBooks
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible
 
 
@@ -704,6 +707,66 @@ def _stepbible_usage_index(language):
     }
 
 
+@lru_cache(maxsize=2)
+def _stepbible_occurrence_index(language):
+    file_map = _STEPBIBLE_OT_FILES if language == 'hebrew' else _STEPBIBLE_NT_FILES
+    occurrences = defaultdict(Counter)
+    for filename in dict.fromkeys(file_map.values()):
+        path = _stepbible_root() / 'Translators Amalgamated OT+NT' / filename
+        previous_reference = ''
+        continued = set()
+        with path.open('r', encoding='utf-8') as handle:
+            for line in handle:
+                columns = line.rstrip('\n').split('\t')
+                match = re.match(r'^([^.]+\.\d+\.\d+)(?:\([^)]*\))?(?:\[[^]]*\])?(?:\{[^}]*\})?#\d+=([^\t]+)', columns[0])
+                if not match:
+                    continue
+                reference, text_type = match.groups()
+                if language == 'hebrew':
+                    if len(columns) < 5 or text_type.startswith('X'):
+                        continue
+                    tags = columns[4]
+                else:
+                    if len(columns) < 6 or not re.search(r'\bNA28\b', columns[5]):
+                        continue
+                    tags = columns[3].partition('=')[0]
+                codes = {_normalize_strongs_base_code(code) for code in _extract_step_codes(tags)}
+                if reference != previous_reference:
+                    continued = set()
+                for code in codes - continued:
+                    occurrences[code][reference] += 1
+                continued = {
+                    _normalize_strongs_base_code(code)
+                    for code in re.findall(r'([HG]\d+[A-Za-z]*)\}?\+', tags)
+                }
+                previous_reference = reference
+    return occurrences
+
+
+@lru_cache(maxsize=2)
+def _stepbible_occurrence_totals(language):
+    return {
+        code: {'count': sum(verses.values()), 'verse_count': len(verses)}
+        for code, verses in _stepbible_occurrence_index(language).items()
+    }
+
+
+def ground_text_occurrences(code):
+    code = _normalize_strongs_base_code(code)
+    if not re.fullmatch(r'[HG]\d+', code):
+        raise ValueError("Invalid Strong's number.")
+    language = 'hebrew' if code.startswith('H') else 'greek'
+    verses = _stepbible_occurrence_index(language).get(code, {})
+    return [
+        {
+            'label': _step_reference_to_display(reference) + (f' ({count}x)' if count > 1 else ''),
+            'reference': _step_reference_to_display(reference),
+            'reference_system': 'english',
+        }
+        for reference, count in verses.items()
+    ]
+
+
 def _clean_hebrew_surface(value):
     cleaned = str(value or '').replace('/', '').replace('\\', '').strip()
     return re.sub(r'\s+', ' ', cleaned)
@@ -1038,6 +1101,11 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
                     lemma.startswith('י') and stem == lemma[1:]
                     and '\u05b9' in component['letters'][0]['glyph']
                     and '\u05b4' in stem_letters[0]['glyph']
+                )
+            if person_prefix_code.group(0).lstrip('H').startswith('Vp') and len(stem_letters) == 4:
+                matches = matches or (
+                    len(lemma) == 3 and lemma[1] == 'ו' and stem == lemma + lemma[-1]
+                    and '\u05b9' in stem_letters[1]['glyph']
                 )
             if person_prefix_code.group(0).lstrip('H').startswith('VN') and stem_letters:
                 matches = matches or (
@@ -1512,14 +1580,16 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
 
 
 @lru_cache(maxsize=1)
-def _hebrew_morphology_descriptions():
+def _hebrew_morphology_catalog():
     path = _stepbible_root() / 'Morphology codes' / (
         'TEHMC - Translators Expansion of Hebrew Morphology Codes - STEPBible.org CC BY.txt'
     )
     if not path.exists():
-        return {}
+        logging.getLogger(__name__).error('STEPBible Hebrew morphology codes not found: %s.', path)
+        return {}, {}
 
     descriptions = {}
+    attributes_by_code = {}
     current_code = ''
     awaiting_description = False
     try:
@@ -1535,6 +1605,13 @@ def _hebrew_morphology_descriptions():
                 full_match = re.match(r'^([A-Z][A-Za-z0-9]*)\s+Function=(.*)$', stripped)
                 if full_match:
                     current_code = full_match.group(1)
+                    attributes_by_code[current_code] = {
+                        match.group(1): match.group(2).split(' (hence', 1)[0].strip()
+                        for match in re.finditer(
+                            r'(?:^|;)\s*(Function|Stem|Form|Person|Gender|Number|State)=([^;]+)',
+                            'Function=' + full_match.group(2),
+                        )
+                    }
                     description = _format_hebrew_morphology_attributes(full_match.group(2))
                     if description:
                         descriptions[current_code] = description
@@ -1557,8 +1634,13 @@ def _hebrew_morphology_descriptions():
                     descriptions[current_code] = stripped
                     awaiting_description = False
     except OSError:
-        return {}
-    return descriptions
+        logging.getLogger(__name__).exception('Could not read STEPBible Hebrew morphology codes from %s.', path)
+        return {}, {}
+    return descriptions, attributes_by_code
+
+
+def _hebrew_morphology_descriptions():
+    return _hebrew_morphology_catalog()[0]
 
 
 def _format_hebrew_morphology_attributes(raw_attributes):
@@ -1616,16 +1698,126 @@ def _hebrew_morphology_description(code):
     return descriptions.get(normalized) or descriptions.get('H' + normalized, '')
 
 
-def _hebrew_morphology_details(raw_grammar):
+_HEBREW_MORPHOLOGY_DUTCH = {
+    'Verb': 'werkwoord', 'Noun': 'zelfstandig naamwoord', 'Adjective': 'bijvoeglijk naamwoord',
+    'Suffix': 'suffix', 'Pronoun': 'voornaamwoord', 'Particle': 'partikel',
+    'Preposition': 'voorzetsel', 'Conjunction': 'voegwoord', 'Adverb': 'bijwoord',
+    'Imperfect': 'imperfectum (doorgaans een onvoltooide handeling)', 'Perfect': 'perfectum',
+    'Consecutive Perfect': 'perfectum consecutivum',
+    'Consecutive Imperfect': 'imperfectum consecutivum',
+    'Conjunction+Imperfect': 'voegwoord met imperfectum',
+    'Participle': 'deelwoord', 'Participle passive': 'passief deelwoord',
+    'Infinitive': 'infinitief', 'Imperative': 'gebiedende wijs',
+    'Common': 'algemeen', 'Proper': 'eigennaam', 'Personal': 'persoonlijk',
+    'Numerical': 'telwoord', 'Numerical position': 'rangtelwoord',
+    'Gentilic': 'volksaanduiding', 'Title': 'titel', 'Interrogative': 'vragend',
+    'Definite': 'bepaald', 'Directional': 'richting aanduidend',
+    'Paragogic Hé': 'paragogische hé', 'Paragogic Nun': 'paragogische nun',
+    'Conditional': 'voorwaardelijk', 'Interjection': 'tussenwerpsel',
+    'Demonstrative': 'aanwijzend', 'Negative': 'ontkennend',
+    'Object indicator': 'aanduiding van het lijdend voorwerp',
+    'Relative': 'betrekkelijk', 'Consecutive': 'opeenvolgend',
+    'Definite article (Aramaic)': 'bepaald lidwoord (Aramees)',
+    'Definite article (Hebrew)': 'bepaald lidwoord (Hebreeuws)',
+    'First': '1e persoon', 'Second': '2e persoon', 'Third': '3e persoon',
+    'Masculine': 'mannelijk', 'Feminine': 'vrouwelijk',
+    'Either gender': 'geslacht niet onderscheiden', 'Location': 'plaatsnaam',
+    'Singular': 'enkelvoud', 'Plural': 'meervoud', 'Dual': 'tweevoud',
+    'Absolute': 'status absolutus', 'Construct': 'status constructus',
+}
+_HEBREW_MORPHOLOGY_LABELS = {
+    'Function': ('Woordsoort', 'Function'), 'Stem': ('Werkwoordsvorm', 'Verb stem'),
+    'Form': ('Vorm', 'Form'), 'Person': ('Persoon', 'Person'),
+    'Gender': ('Geslacht', 'Gender'), 'Number': ('Getal', 'Number'),
+    'State': ('Status', 'State'),
+}
+
+
+def _structured_hebrew_morphology(code, language):
+    normalized = str(code or '').strip()
+    has_language = len(normalized) > 1 and normalized[0] in {'H', 'A'} and normalized[1].isupper()
+    full_code = normalized if has_language else language + normalized
+    attributes = _hebrew_morphology_catalog()[1].get(full_code)
+    if not attributes:
+        return []
+
+    positions = {}
+    verb = re.fullmatch(
+        r'([HA])?V([A-Za-z])([A-Za-z])(?:(?:([123])([mfc])([sp]))|'
+        r'(?:([mfb])([spd])([acd]))|([ac]))', normalized,
+    )
+    if verb and attributes.get('Function') == 'Verb':
+        positions = {
+            'Function': 'V', 'Stem': verb[2], 'Form': verb[3],
+            'Person': verb[4] or '', 'Gender': verb[5] or verb[7] or '',
+            'Number': verb[6] or verb[8] or '', 'State': verb[9] or verb[10] or '',
+        }
+    noun = re.fullmatch(r'([HA])?N(c)([mfb])([spd])([acd])', normalized)
+    if noun and attributes.get('Function') == 'Noun':
+        positions = {
+            'Function': 'N', 'Form': noun[2], 'Gender': noun[3],
+            'Number': noun[4], 'State': noun[5],
+        }
+    suffix = re.fullmatch(r'([HA])?S(p)([123])([mfb])([sp])', normalized)
+    if suffix and attributes.get('Function') == 'Suffix':
+        positions = {
+            'Function': 'S', 'Form': suffix[2], 'Person': suffix[3],
+            'Gender': suffix[4], 'Number': suffix[5],
+        }
+
+    parts = []
+    if has_language:
+        parts.append({
+            'code': normalized[0],
+            'label_nl': 'Taal', 'label_en': 'Language',
+            'value_nl': 'Hebreeuws' if normalized[0] == 'H' else 'Aramees',
+            'value_en': 'Hebrew' if normalized[0] == 'H' else 'Aramaic',
+        })
+    for field, (label_nl, label_en) in _HEBREW_MORPHOLOGY_LABELS.items():
+        value = attributes.get(field)
+        if not value:
+            continue
+        parts.append({
+            'code': positions.get(field, ''),
+            'label_nl': label_nl, 'label_en': label_en,
+            'value_nl': (
+                'soortnaam' if field == 'Form' and value == 'Common' and attributes.get('Function') == 'Noun'
+                else _HEBREW_MORPHOLOGY_DUTCH.get(value, value)
+            ),
+            'value_en': value,
+            'is_hebrew_stem': field == 'Stem' and full_code.startswith('H'),
+        })
+    return parts
+
+
+def _hebrew_morphology_details(raw_grammar, raw_surface=''):
     details = []
+    language = 'H'
     for code in str(raw_grammar or '').split('/'):
         code = code.strip()
         if not code:
             continue
-        details.append({
+        if len(code) > 1 and code[0] in {'H', 'A'} and code[1].isupper():
+            language = code[0]
+        description = _hebrew_morphology_catalog()[0].get(language + code, '') or _hebrew_morphology_description(code)
+        detail = {
             'code': code,
-            'description': _hebrew_morphology_description(code),
-        })
+            'description': description,
+            'parts': _structured_hebrew_morphology(code, language),
+        }
+        if re.match(r'^H?V', code):
+            stem = re.search(r'\b(Qal|Niphal|Piel|Pual|Hiphil|Hophal|Hithpael)\b', description, re.IGNORECASE)
+            if stem:
+                detail['stem'] = stem.group(1).capitalize()
+        details.append(detail)
+    surfaces = [
+        _clean_hebrew_surface(part)
+        for part in re.split(r'[/\\]', str(raw_surface or ''))
+        if _HEBREW_LETTER_RE.search(part)
+    ]
+    if len(surfaces) == len(details):
+        for detail, surface in zip(details, surfaces):
+            detail['surface'] = surface
     return details
 
 
@@ -1905,6 +2097,34 @@ def _candidate_usage_outline(candidate):
     ]
 
 
+def _candidate_word_type(derivation, grammar):
+    grammar_type = str(grammar or '').split(':', 1)[-1].strip()
+    match = re.match(r'([A-Za-z]+)', grammar_type)
+    type_codes = {
+        'N': 'noun',
+        'V': 'verb',
+        'A': 'adjective',
+        'Adv': 'adverb',
+        'Prep': 'preposition',
+        'Intj': 'interjection',
+        'Conj': 'conjunction',
+        'DemP': 'demonstrative_pronoun',
+        'PerP': 'personal_pronoun',
+        'Intg': 'interrogative_pronoun',
+        'IndP': 'indefinite_pronoun',
+        'RelP': 'relative_pronoun',
+        'Part': 'particle',
+        'Cond': 'conditional_particle',
+        'Neg': 'negative_particle',
+    }
+    part_of_speech = type_codes.get(match.group(1).strip() if match else '')
+    is_primitive_root = bool(re.search(r'\bprimitive root\b', str(derivation or ''), re.IGNORECASE))
+    kind = 'primitive_root' if is_primitive_root else part_of_speech
+    if not kind:
+        return {}
+    return {'kind': kind, 'part_of_speech': part_of_speech or ''}
+
+
 def _candidate_core_payload(strongs_number, language, row_data, primary=False):
     lexicon_entry = _lookup_step_lexicon_entry(strongs_number, language) or {}
     os_entry = _lookup_open_scriptures_entry(strongs_number, language) or {}
@@ -1915,6 +2135,12 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
     short_gloss = str((row_data.get('translation_label') if primary else '') or lexicon_entry.get('short_gloss') or '')
     definition = str(os_entry.get('strongs_def') or (row_data.get('definition') if primary else '') or lexicon_entry.get('definition') or short_gloss)
     kjv_definition = str(os_entry.get('kjv_def') or short_gloss)
+    word_type = _candidate_word_type(os_entry.get('derivation'), lexicon_entry.get('grammar') or row_data.get('grammar'))
+    letters = (
+        _hebrew_letter_data(lemma)
+        if language == 'hebrew' and word_type.get('kind') == 'primitive_root'
+        else []
+    )
     possible_translations = _meaning_list(short_gloss, kjv_definition, lexicon_entry.get('short_gloss') or '')
     structured_definitions = _parse_structured_definitions(lexicon_entry.get('full_entry') or '')
     lexicon_outline = _lexicon_outline_nodes(strongs_number, language, lexicon_entry)
@@ -1925,6 +2151,12 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
         'lemma': lemma,
         'transliteration': transliteration,
         'pronunciation': str(os_entry.get('pron') or ''),
+        'word_type': word_type,
+        'letters': letters,
+        'gematria_value': sum(
+            int(letter.get('value') or 0) for letter in letters
+            if not letter.get('is_section_marker')
+        ),
         'definition': definition,
         'kjv_definition': kjv_definition,
         'derivation': str(os_entry.get('derivation') or ''),
@@ -1939,6 +2171,7 @@ def _candidate_core_payload(strongs_number, language, row_data, primary=False):
             normalized_code.lower(),
             'wlc' if language == 'hebrew' else 'tr',
         ),
+        'ncv_url': ncv_strong_url(normalized_code),
     }
 
 
@@ -1952,12 +2185,19 @@ def _related_root_words(derivation, language, exclude_code):
             continue
         seen.add(normalized_code)
         related = _candidate_core_payload(normalized_code, language, {}, primary=False)
+        letters = _hebrew_letter_data(related['lemma']) if language == 'hebrew' else []
         root_words.append({
             'strongs_number': related['strongs_number'],
             'first_reference': related.get('first_reference') or _first_usage_reference(related['strongs_number'], language),
             'lemma': related['lemma'],
             'transliteration': related['transliteration'],
             'pronunciation': related['pronunciation'],
+            'word_type': related['word_type'],
+            'letters': letters,
+            'gematria_value': sum(
+                int(letter.get('value') or 0) for letter in letters
+                if not letter.get('is_section_marker')
+            ),
             'definition': related['definition'],
             'kjv_definition': related['kjv_definition'],
             'usage_outline': _candidate_usage_outline(related),
@@ -1966,6 +2206,7 @@ def _related_root_words(derivation, language, exclude_code):
                 related.get('possible_translations') or [],
             ),
             'blueletter_url': related['blueletter_url'],
+            'ncv_url': related['ncv_url'],
         })
         if len(root_words) >= 4:
             break
@@ -2023,6 +2264,7 @@ def _lxx_hebrew_equivalents(strongs_number, language):
             'blueletter_url': 'https://www.blueletterbible.org/lexicon/{}/kjv/wlc/0-1/'.format(
                 strongs_code.lower(),
             ),
+            'ncv_url': ncv_strong_url(strongs_code),
             'count': int(item.get('count') or 0),
             'percentage': float(item.get('percentage') or 0),
             'confidence': int(item.get('confidence') or 0),
@@ -2104,6 +2346,8 @@ def _attach_hebrew_outline_counts(outline, translation_counts):
 
 def _candidate_payload(strongs_number, language, row_data, primary=False):
     candidate = _candidate_core_payload(strongs_number, language, row_data, primary=primary)
+    candidate['original_occurrences'] = _stepbible_occurrence_totals(language).get(
+        _normalize_strongs_base_code(strongs_number), {'count': 0, 'verse_count': 0})
     candidate['source_strongs_number'] = _normalize_step_code(strongs_number)
     candidate['outline_meanings'] = _candidate_outline_meanings(
         candidate.get('structured_definitions') or [],
@@ -2371,7 +2615,7 @@ def _parse_stepbible_row(line, language):
         'lemma': '',
         'definition': translation_label,
         'grammar': grammar,
-        'grammar_details': _hebrew_morphology_details(grammar),
+        'grammar_details': _hebrew_morphology_details(grammar, raw_surface),
         'word_components': word_components,
         'strongs_numbers': strongs_numbers,
     }
@@ -2506,7 +2750,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v47:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v57:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2515,6 +2759,16 @@ def original_text_payload(book_name, chapter, verse, reference_system='english')
     bible = BibleTranslation().get(original_bible_id(book_name))
     step_rows = [_parse_stepbible_row(row, language) for row in _stepbible_rows_for_verse(book_name, chapter, verse, reference_system)]
     words = [_token_payload_from_step_row(row, language) for row in step_rows if row and str(row.get('surface_text') or '').strip()]
+    book_number = next(index for index, book in enumerate(BibleBooks, 1) if book.name == book_name)
+    references = (
+        english_hebrew_references(book_name, chapter, verse)
+        if language == 'hebrew' and reference_system == 'english'
+        else ((int(chapter), int(verse)),)
+    )
+    preferred = tuple(book_number * 1000000 + ref_chapter * 1000 + ref_verse for ref_chapter, ref_verse in references)
+    for word in words:
+        for candidate in word['candidates']:
+            candidate['ncv_url'] = ncv_strong_url(candidate['strongs_number'], preferred)
     original_text = ''
     if not words:
         if reference_system != 'hebrew' or language != 'hebrew':
@@ -2548,6 +2802,107 @@ def original_text_payload(book_name, chapter, verse, reference_system='english')
 # Splits a translated verse into alternating filler / word tokens so the original spacing and
 # punctuation can be re-rendered verbatim around the clickable words.
 _WORD_SPLIT_RE = re.compile(r"([^\W\d_]+(?:[\u2019']?[^\W\d_]+)*)", re.UNICODE)
+
+
+def _openvertaling_token_positions(source_text, local_text):
+    source = _WORD_SPLIT_RE.findall(source_text)
+    target = _WORD_SPLIT_RE.findall(local_text)
+    def key(token):
+        value = token.casefold()
+        return 'yhwh' if value == 'jahweh' else value
+    source_keys = [key(token) for token in source]
+    target_keys = [key(token) for token in target]
+    if source_keys == target_keys:
+        return source, target, dict(enumerate(range(len(source))))
+    source_counts, target_counts = Counter(source_keys), Counter(target_keys)
+    positions = {}
+    for block in SequenceMatcher(None, source_keys, target_keys, autojunk=False).get_matching_blocks():
+        if block.size < 3:
+            continue
+        for offset in range(block.size):
+            source_index, target_index = block.a + offset, block.b + offset
+            token = source_keys[source_index]
+            if source_counts[token] == target_counts[token] == 1:
+                positions[source_index] = target_index
+    return source, target, positions
+
+
+def _openvertaling_link_positions(data, local_text):
+    source, target, positions = _openvertaling_token_positions(data['text'], local_text)
+    source_positions = {match.start(): index for index, match in enumerate(_WORD_SPLIT_RE.finditer(data['text']))}
+    candidates = defaultdict(set)
+    for link in data['links']:
+        if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
+            continue
+        text, occurrence, codes = link.get('tekst'), link.get('voorkomen'), link.get('strongs')
+        if (not isinstance(text, str) or not isinstance(occurrence, int) or isinstance(occurrence, bool)
+                or occurrence < 1 or not isinstance(codes, list) or not codes
+                or not all(isinstance(code, str) for code in codes)):
+            continue
+        phrase = _WORD_SPLIT_RE.findall(text)
+        if not phrase or ' '.join(phrase).casefold() != ' '.join(text.split()).casefold():
+            continue
+        normalized_codes = frozenset(_normalize_strongs_base_code(code) for code in codes)
+        if not all(re.fullmatch(r'[HG]\d+', code) for code in normalized_codes):
+            continue
+        pattern = r'(?<!\w)' + r'\s+'.join(re.escape(token) for token in phrase) + r'(?!\w)'
+        starts = [source_positions[match.start()]
+                  for match in re.finditer(pattern, data['text'], flags=re.IGNORECASE)
+                  if match.start() in source_positions]
+        if occurrence > len(starts):
+            continue
+        start = starts[occurrence - 1]
+        mapped = [positions.get(i) for i in range(start, start + len(phrase))]
+        if any(position is None for position in mapped) or mapped != list(range(mapped[0], mapped[0] + len(mapped))):
+            continue
+        candidates[tuple(mapped)].add(normalized_codes)
+    return target, [(positions, next(iter(code_sets))) for positions, code_sets in candidates.items() if len(code_sets) == 1]
+
+
+def translation_strongs_marker_tokens(book, chapter, verse, text, code, source, source_reference,
+                                      reference_system='english', tagged_source='', anchor_language=''):
+    """Return exact translation text fragments with markers at available word links."""
+    code = _normalize_strongs_base_code(code)
+    if not re.fullmatch(r'[HG]\d+', code):
+        raise ValueError("Invalid Strong's number.")
+    display_words = _WORD_SPLIT_RE.findall(text)
+    marked = set()
+    if source == 'openvertaling':
+        data = _openvertaling_alignment_book(book).get(str(source_reference[0]), {}).get(str(source_reference[1]))
+        if data:
+            _, links = _openvertaling_link_positions(data, text)
+            marked.update(positions[-1] for positions, codes in links if code in codes)
+    elif source in TAGGED_BIBLE_SOURCES:
+        segments = _tagged_segments(source, book, *source_reference)
+        source_words = [word for _, words in segments for word in words]
+        if [word.casefold() for word in source_words] == [word.casefold() for word in display_words]:
+            position = 0
+            for codes, words in segments:
+                position += len(words)
+                if words and code in {_normalize_strongs_base_code(value) for value in codes.split()}:
+                    marked.add(position - 1)
+    elif source == 'alignment':
+        alignment = english_alignment_payload(
+            book, chapter, verse, text, tagged_source=tagged_source, allow_scoring=False,
+            reference_system=reference_system, anchor_language=anchor_language,
+        )
+        aligned_words = [token for token in alignment['tokens'] if _WORD_SPLIT_RE.fullmatch(token['text'])]
+        if [token['text'] for token in aligned_words] == display_words:
+            original = original_text_payload(book, chapter, verse, reference_system)
+            words = (original or {}).get('words') or []
+            indexes = [token['word_index'] for token in aligned_words]
+            for position, index in enumerate(indexes):
+                if (0 <= index < len(words)
+                        and any(_normalize_strongs_base_code(candidate.get('strongs_number')) == code
+                                for candidate in words[index].get('candidates') or [])
+                        and (position + 1 == len(indexes) or indexes[position + 1] != index)):
+                    marked.add(position)
+    if not marked:
+        return []
+    parts = _WORD_SPLIT_RE.split(text)
+    return [{'text': part, 'marked': index % 2 == 1 and index // 2 in marked,
+             **({'inferred': True} if source == 'alignment' and index % 2 == 1 and index // 2 in marked else {})}
+            for index, part in enumerate(parts) if part]
 
 # Words that occur in almost every Strong's KJV definition list; matching on them via the
 # lexicon produces noise, so they may only align through the contextual STEPBible gloss.
@@ -2725,7 +3080,7 @@ def english_alignment_payload(book_name, chapter, verse, verse_text, tagged_sour
     tagged_source = str(tagged_source or '').strip().lower()
     digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:24]
     source_key = ':'.join(str(value) for value in openvertaling_reference) if openvertaling_reference else ''
-    cache_key = f'bible_study:alignment:v13:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
+    cache_key = f'bible_study:alignment:v14:{reference_system}:{tagged_source}:{source_key}:{anchor_language}:{int(bool(allow_scoring))}:{book_name}:{chapter}:{verse}:{digest}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -2857,9 +3212,8 @@ def _openvertaling_mapping(book_name, chapter, verse, text, display_words, words
     verse_data = _openvertaling_alignment_book(book_name).get(str(chapter), {}).get(str(verse))
     if not verse_data:
         return None
-    source_text = re.sub(r'\s+', ' ', verse_data['text']).strip()
-    substitute_name = source_text != text and re.sub(r'\bJAHWEH\b', 'YHWH', source_text) == text
-    if source_text != text and not substitute_name:
+    source_tokens, local_tokens, positions = _openvertaling_token_positions(verse_data['text'], text)
+    if not positions or [token.casefold() for token in local_tokens] != [token.casefold() for token in display_words]:
         return None
     occurrences = _original_token_indexes_by_code(words)
     candidates = {}
@@ -2867,19 +3221,19 @@ def _openvertaling_mapping(book_name, chapter, verse, text, display_words, words
         if link.get('reviewstatus') not in {'handmatig_gecontroleerd', 'automatisch_hoog_vertrouwen'}:
             continue
         anchor = link.get('tekst', '')
-        if substitute_name and anchor == 'JAHWEH':
-            anchor = 'YHWH'
         occurrence = link.get('voorkomen')
         codes = link.get('strongs')
         if (not isinstance(anchor, str) or not _WORD_SPLIT_RE.fullmatch(anchor)
-                or not isinstance(occurrence, int) or occurrence < 1
+                or not isinstance(occurrence, int) or isinstance(occurrence, bool) or occurrence < 1
                 or not isinstance(codes, list) or len(codes) != 1):
             continue
-        positions = [index for index, word in enumerate(display_words) if word.casefold() == anchor.casefold()]
+        source_positions = [index for index, word in enumerate(source_tokens) if word.casefold() == anchor.casefold()]
         targets = occurrences.get(_normalize_strongs_base_code(codes[0]), [])
-        if len(positions) < occurrence or len(targets) != 1 or not words[targets[0]].get('clickable'):
+        if len(source_positions) < occurrence or len(targets) != 1 or not words[targets[0]].get('clickable'):
             continue
-        candidates.setdefault(positions[occurrence - 1], set()).add(targets[0])
+        target_position = positions.get(source_positions[occurrence - 1])
+        if target_position is not None:
+            candidates.setdefault(target_position, set()).add(targets[0])
     mapping = [-1] * len(display_words)
     for position, targets in candidates.items():
         if len(targets) == 1:
@@ -2906,7 +3260,8 @@ def _tagged_book(source, book_name):
 
 
 def _tagged_segments(source, book_name, chapter, verse):
-    return (_tagged_book(source, book_name).get(str(chapter)) or {}).get(str(verse)) or []
+    segments = (_tagged_book(source, book_name).get(str(chapter)) or {}).get(str(verse)) or []
+    return _reconcile_tagged_segments(source, book_name, chapter, verse, segments)
 
 
 def _original_token_indexes_by_code(words):
@@ -3449,10 +3804,274 @@ def _tagged_mapping_from_assignments(assignments, display_words):
 _DUTCH_ALIGNMENT_FUNCTION_WORDS = set(
     'de het een en of maar want dat dit die deze er daar hier dan als toen '
     'in op aan bij met naar van voor uit tot door om te ten ter den der des '
-    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie hij hem zijn zij ze haar hun hen '
+    'ik mij me mijn wij we ons onze jij je jou jouw u uw jullie gij gijlieden hij hem zich zijn zij ze haar hun hen '
     'is ben bent zijn was waren wordt worden werd werden heb hebt heeft hebben had hadden '
     'zal zult zullen zou zouden kan kunnen kon konden niet geen ook al nog wel eens'.split()
 )
+_DUTCH_SEPARABLE_PARTICLES = set('af aan door mee na om op terug toe uit weg weder'.split())
+_DUTCH_TAG_ATTACHMENT_WORDS = _DUTCH_ALIGNMENT_FUNCTION_WORDS | _DUTCH_SEPARABLE_PARTICLES
+
+
+def _reconcile_tagged_segments(source, book_name, chapter, verse, segments):
+    """Reconcile low-content Dutch Strong tags with reviewed links and duplicate particles."""
+    if source != 'svv' or not segments:
+        return segments
+
+    working_segments = []
+    for codes, words in segments:
+        words = list(words)
+        if not str(codes or '').strip() and len(words) > 1:
+            working_segments.extend([['', [word]] for word in words])
+        else:
+            working_segments.append([codes, words])
+
+    current_by_code = defaultdict(list)
+    suspicious_codes = set()
+    target_words = []
+    word_segment_indexes = []
+    for segment_index, segment in enumerate(working_segments):
+        codes = [code for code in str((segment or [''])[0] or '').split()
+                 if re.fullmatch(r'[HG]\d+', code)]
+        words = [str(word) for word in (segment or ['', []])[1] or []]
+        if words and all(_loose_word_key(word) in _DUTCH_TAG_ATTACHMENT_WORDS for word in words):
+            suspicious_codes.update(codes)
+        for code in codes:
+            current_by_code[code].append(segment_index)
+        target_words.extend(words)
+        word_segment_indexes.extend([segment_index] * len(words))
+
+    if not suspicious_codes or not target_words:
+        return segments
+
+    def apply_corrections(corrections):
+        if not corrections:
+            return segments
+        corrected = [[codes, list(words)] for codes, words in working_segments]
+        for code, source_segment, target_segment in corrections:
+            corrected[source_segment][0] = ' '.join(
+                existing for existing in corrected[source_segment][0].split() if existing != code
+            )
+            target_codes = corrected[target_segment][0].split()
+            if code not in target_codes:
+                target_codes.append(code)
+                corrected[target_segment][0] = ' '.join(target_codes)
+        return corrected
+
+    def local_particle_corrections():
+        corrections = []
+        for code in suspicious_codes:
+            anchors = []
+            for segment_index in current_by_code.get(code, []):
+                for position, word in enumerate(target_words):
+                    if (word_segment_indexes[position] == segment_index
+                            and _loose_word_key(word) not in _DUTCH_TAG_ATTACHMENT_WORDS):
+                        anchors.append((position, segment_index))
+            for source_segment in current_by_code.get(code, []):
+                words = working_segments[source_segment][1]
+                if not words or not all(
+                    _loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES for word in words
+                ):
+                    continue
+                source_positions = [
+                    position for position, segment_index in enumerate(word_segment_indexes)
+                    if segment_index == source_segment
+                ]
+                distances_by_segment = {}
+                for anchor, target_segment in anchors:
+                    if target_segment == source_segment:
+                        continue
+                    distance = min(abs(anchor - position) for position in source_positions)
+                    distances_by_segment[target_segment] = min(
+                        distance, distances_by_segment.get(target_segment, distance),
+                    )
+                if not distances_by_segment:
+                    continue
+                nearest_distance = min(distances_by_segment.values())
+                nearest = [
+                    target for target, distance in distances_by_segment.items()
+                    if distance == nearest_distance
+                ]
+                if len(nearest) == 1:
+                    corrections.append((code, source_segment, nearest[0]))
+        return corrections
+
+    openvertaling_reference = _openvertaling_gloss_reference(
+        book_name, chapter, verse, 'english',
+    )
+    verse_data = (
+        _openvertaling_alignment_book(book_name)
+        .get(str(openvertaling_reference[0]), {})
+        .get(str(openvertaling_reference[1]))
+        if openvertaling_reference else None
+    )
+    if not verse_data:
+        return apply_corrections(local_particle_corrections())
+    source_words = _WORD_SPLIT_RE.findall(verse_data.get('text') or '')
+    if not source_words:
+        return apply_corrections(local_particle_corrections())
+
+    def dutch_alignment_key(word):
+        key = _loose_word_key(word)
+        for prefix in ('terug', 'weder'):
+            if key.startswith(prefix) and len(key) >= len(prefix) + 3:
+                return key[len(prefix):]
+        return key
+
+    source_keys = [dutch_alignment_key(word) for word in source_words]
+    target_keys = [dutch_alignment_key(word) for word in target_words]
+    source_to_target = {}
+    if source_keys == target_keys:
+        source_to_target = dict(enumerate(range(len(source_words))))
+    else:
+        target_to_source, _ = _transfer_alignment_by_lcs(
+            source_keys, list(range(len(source_keys))), target_keys,
+        )
+
+        source_counts = Counter(source_keys)
+        target_counts = Counter(target_keys)
+
+        def context(keys, position):
+            return tuple(keys[max(0, position - 1):min(len(keys), position + 2)])
+
+        source_contexts = [context(source_keys, position) for position in range(len(source_keys))]
+        target_contexts = [context(target_keys, position) for position in range(len(target_keys))]
+        source_context_counts = Counter(source_contexts)
+        target_context_counts = Counter(target_contexts)
+        for target_position, source_position in enumerate(target_to_source):
+            if source_position < 0:
+                continue
+            source_context = source_contexts[source_position]
+            target_context = target_contexts[target_position]
+            unique_word_match = (
+                source_counts[source_keys[source_position]] == 1
+                and target_counts[target_keys[target_position]] == 1
+            )
+            unique_context_match = (
+                source_context_counts[source_context] == target_context_counts[target_context] == 1
+                and len(source_context) == len(target_context)
+                and all(_loose_words_match(left, right)
+                        for left, right in zip(source_context, target_context))
+            )
+            if (unique_word_match or unique_context_match) and _loose_words_match(
+                source_keys[source_position], target_keys[target_position],
+            ):
+                source_to_target[source_position] = target_position
+
+        for source_position in range(1, len(source_words) - 1):
+            if (source_position not in source_to_target
+                    and source_position - 1 in source_to_target
+                    and source_position + 1 in source_to_target):
+                before = source_to_target[source_position - 1]
+                after = source_to_target[source_position + 1]
+                if after == before + 2:
+                    source_to_target[source_position] = before + 1
+
+    def mapped_target_position(source_position):
+        mapped = source_to_target.get(source_position)
+        if mapped is not None:
+            return mapped
+        for width in range(1, 4):
+            candidates = []
+            for target_position in range(1, len(target_words) - 1):
+                source_left = source_keys[max(0, source_position - width):source_position]
+                target_left = target_keys[max(0, target_position - width):target_position]
+                source_right = source_keys[source_position + 1:source_position + width + 1]
+                target_right = target_keys[target_position + 1:target_position + width + 1]
+                if (not source_left or not source_right or len(source_left) != len(target_left)
+                        or len(source_right) != len(target_right)):
+                    continue
+                if (all(_loose_words_match(left, right) for left, right in zip(source_left, target_left))
+                        and all(_loose_words_match(left, right) for left, right in zip(source_right, target_right))):
+                    candidates.append(target_position)
+            if len(candidates) == 1:
+                return candidates[0]
+        return None
+
+    expected_by_code = defaultdict(list)
+    for source_positions, codes in _openvertaling_link_positions(verse_data, verse_data['text'])[1]:
+        target_positions = []
+        for source_position in source_positions:
+            target_position = mapped_target_position(source_position)
+            if target_position is None:
+                target_positions = []
+                break
+            target_positions.append(target_position)
+
+        if (not target_positions
+                or target_positions != list(range(target_positions[0], target_positions[0] + len(target_positions)))):
+            continue
+
+        content_positions = [
+            position for position in target_positions
+            if _loose_word_key(target_words[position]) not in _DUTCH_TAG_ATTACHMENT_WORDS
+        ]
+        for code in codes & suspicious_codes:
+            tagged_particle_positions = [
+                position for position in target_positions
+                if (_loose_word_key(target_words[position]) in _DUTCH_SEPARABLE_PARTICLES
+                        and code in str(working_segments[word_segment_indexes[position]][0] or '').split())
+            ]
+            anchor_positions = content_positions or tagged_particle_positions
+            anchor_position = anchor_positions[0] if anchor_positions else target_positions[0]
+            expected_by_code[code].append((
+                anchor_position, word_segment_indexes[anchor_position], bool(anchor_positions),
+            ))
+
+    tagged_content_by_code = defaultdict(list)
+    for code in suspicious_codes:
+        for segment_index in current_by_code.get(code, []):
+            for position, word in enumerate(target_words):
+                if (word_segment_indexes[position] == segment_index
+                        and _loose_word_key(word) not in _DUTCH_TAG_ATTACHMENT_WORDS):
+                    tagged_content_by_code[code].append((position, segment_index, True))
+
+    corrections = []
+    for code in suspicious_codes:
+        expected = expected_by_code.get(code, [])
+        for source_segment in current_by_code.get(code, []):
+            words = working_segments[source_segment][1]
+            if not words or not all(
+                _loose_word_key(word) in _DUTCH_TAG_ATTACHMENT_WORDS for word in words
+            ):
+                continue
+            source_positions = [
+                position for position, segment_index in enumerate(word_segment_indexes)
+                if segment_index == source_segment
+            ]
+            is_separable_particle = all(
+                _loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES for word in words
+            )
+            candidates_by_anchor = {
+                (anchor, target_segment, is_content): (min(
+                    abs(anchor - position) for position in source_positions
+                ), anchor, target_segment, is_content)
+                for anchor, target_segment, is_content in (
+                    expected + (tagged_content_by_code[code] if is_separable_particle else [])
+                )
+            }
+            candidates = [
+                *candidates_by_anchor.values()
+            ]
+            if not candidates:
+                continue
+            nearest_distance = min(distance for distance, _, _, _ in candidates)
+            nearest = [item for item in candidates if item[0] == nearest_distance]
+            if len(nearest) > 1 and all(item[3] for item in nearest):
+                preceding = [item for item in nearest if item[1] < min(source_positions)]
+                if len(preceding) == 1:
+                    nearest = preceding
+            tagged_particle_anchor = (
+                len(nearest) == 1
+                and nearest[0][2] in current_by_code.get(code, [])
+                and all(_loose_word_key(word) in _DUTCH_SEPARABLE_PARTICLES
+                        for word in working_segments[nearest[0][2]][1])
+            )
+            if ((is_separable_particle or tagged_particle_anchor or nearest_distance <= 3)
+                    and len(nearest) == 1 and nearest[0][3]
+                    and nearest[0][2] != source_segment):
+                corrections.append((code, source_segment, nearest[0][2]))
+
+    return apply_corrections(corrections)
 
 
 def _translation_alignment_sources(book, chapter, verse, words, language, reference_system='english'):
@@ -3541,18 +4160,26 @@ def _source_anchor_alignment(display_words, sources, language, mapping=None, met
     return result, 'tagged' if direct else 'anchored', evidence
 
 
-@lru_cache(maxsize=4)
-def _tagged_usage_index(source):
+@lru_cache(maxsize=8)
+def _cached_tagged_usage_index(source, path, modified_ns, changed_ns, size):
     """Concordance of how the tagged edition renders each Strong's number, most frequent first."""
-    path = tagged_bible_root() / source / '_usage.json.gz'
-    if not path.exists():
-        return {}
     try:
         with gzip.open(path, 'rt', encoding='utf-8') as handle:
             payload = json.load(handle)
     except (OSError, ValueError, TypeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def _tagged_usage_index(source):
+    path = tagged_bible_root() / source / '_usage.json.gz'
+    try:
+        stat = path.stat()
+    except OSError:
+        return {}
+    return _cached_tagged_usage_index(
+        source, str(path), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size,
+    )
 
 
 def _local_usage_entries(usage_index, code):
@@ -3562,7 +4189,7 @@ def _local_usage_entries(usage_index, code):
             'count': int(entry[1]),
             'references': list(entry[2]) if len(entry) > 2 and isinstance(entry[2], list) else [],
         }
-        for entry in (usage_index.get(_normalize_strongs_base_code(code)) or [])[:12]
+        for entry in (usage_index.get(_normalize_strongs_base_code(code)) or [])
         if isinstance(entry, (list, tuple)) and len(entry) >= 2
     ]
 
@@ -3875,7 +4502,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v44:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v55:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

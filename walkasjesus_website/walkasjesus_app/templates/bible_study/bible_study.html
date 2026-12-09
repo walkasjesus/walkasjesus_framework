@@ -186,8 +186,8 @@
             {% endfor %}
           </div>
 
-          <div id="bs-license-limit-note" class="alert alert-danger text-center bs-license-limit-note" role="alert"{% if not license_limited_names %} style="display:none;"{% endif %}>
-            {% if license_limited_names %}{% blocktrans with names=license_limited_names|join:", " limit=max_verses %}The license for {{ names }} allows at most {{ limit }} verses at a time.{% endblocktrans %}{% endif %}
+          <div id="bs-license-limit-note" class="alert alert-danger text-center bs-license-limit-note" role="alert"{% if not license_limit_exceeded %} style="display:none;"{% endif %}>
+            {% if license_limit_exceeded %}{% blocktrans with names=license_limited_names|join:", " limit=max_verses %}The license for {{ names }} allows at most {{ limit }} verses at a time.{% endblocktrans %}{% endif %}
           </div>
         </form>
 
@@ -203,7 +203,7 @@
             <h6 class="font-weight-bold"><span class="bs-legend-icon"><i class="fa fa-list-ol"></i></span>{% trans 'Verse range' %}</h6>
             <p class="small text-muted mb-1">{% trans 'Use the first search box for a passage such as Gen 1:1 or Genesis 1:1-5. Choose a suggestion, press Enter or click Search. Explicit ranges can extend to the end of the chapter, within the strictest licence limit of the selected translations.' %}</p>
             <p class="small text-muted mb-1">{% trans 'Show whole chapter is available when all selected translations allow it. Previous and Next normally move through verse ranges; in whole-chapter mode they move to the previous or next chapter, also across book boundaries.' %}</p>
-            <p class="small text-muted mb-0">{% trans 'NBV21 and BGT allow at most 5 verses at a time. A red notice below the translation selectors explains the active limit and disappears after 10 seconds; the limit still applies.' %}</p>
+            <p class="small text-muted mb-0">{% trans 'NBV21 and BGT allow at most 5 verses at a time. If you request more, a red notice below the translation selectors explains the limit and disappears after 10 seconds.' %}</p>
           </div>
           <div class="col-md-6 mb-3">
             <h6 class="font-weight-bold"><span class="bs-legend-icon"><i class="fa fa-align-left"></i></span>{% trans 'Continuous text and section headings' %}</h6>
@@ -294,7 +294,7 @@
   <div class="row bible-study-results" id="bs-verse-area" data-book="{{ selected_book }}" data-chapter="{{ selected_chapter }}" data-start-verse="{{ selected_start_verse }}" data-end-verse="{{ selected_end_verse }}">
     <div class="col-12">
     {% for verse in verse_data %}
-      <div class="our-services-wrapper mb-3 bible-study-verse-card">
+      <div class="our-services-wrapper mb-3 bible-study-verse-card" data-verse="{{ verse.verse_num }}">
         <div class="services-inner" style="padding:1rem 1.2rem; align-items:flex-start;">
           <div class="our-services-text w-100">
             <div class="d-flex align-items-center flex-wrap bible-study-verse-actions">
@@ -312,16 +312,19 @@
               <button type="button" class="btn btn-sm commentary-action-btn bible-study-original-toggle-btn mr-2 mb-1{% if show_original_text %} active{% endif %}" data-verse="{{ verse.verse_num }}">
                 <i class="fa fa-language mr-1"></i> {% trans 'Original text' %}
               </button>
+              {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<button type="button" class="btn btn-sm commentary-action-btn bs-naslag-toggle mr-2 mb-1" aria-expanded="false" aria-controls="bs-naslag-panel-{{ verse.verse_num }}" hidden><i class="fa fa-info-circle mr-1" aria-hidden="true"></i> {% trans 'Reference information' %}</button>{% endif %}
               <div class="w-100"></div>
               <div class="row w-100 bible-study-translation-row">
             {% for bible in selected_bibles %}
               <div class="{% if selected_bibles|length == 1 %}col-12{% elif selected_bibles|length == 2 %}col-md-6{% elif selected_bibles|length == 3 %}col-md-4{% else %}col-md-3{% endif %}">
                 <div class="bible-study-translation-card" data-verse="{{ verse.verse_num }}" data-bible-id="{{ bible.id }}">
+                  {% with fallback=bible.verse_fallbacks|get_item:verse.verse_num %}
                   <div class="bible-study-translation-head">
                     <span class="bible-study-translation-title">{{ bible.display_name }}</span>
                     {% with chapter_string=selected_chapter|stringformat:"s" verse_string=verse.verse_num|stringformat:"s" %}
                     {% with current_reference=chapter_string|add:":"|add:verse_string %}
-                    {% with source_reference=bible.verse_references|get_item:verse.verse_num %}
+                    {% with normal_reference=bible.verse_references|get_item:verse.verse_num %}
+                    {% with source_reference=fallback.reference|default:normal_reference %}
                     {% if source_reference == '—' %}
                     <small class="bs-source-reference d-block text-muted">—</small>
                     {% elif source_reference and source_reference != current_reference %}
@@ -330,20 +333,29 @@
                     {% endwith %}
                     {% endwith %}
                     {% endwith %}
+                    {% endwith %}
                     {% with warning=bible.verse_warnings|get_item:verse.verse_num %}
                     {% if warning %}<small class="bs-verse-numbering-warning d-block text-muted">{{ warning }}</small>{% endif %}
                     {% endwith %}
                   </div>
-                  <p class="bs-verse-text js-copy-selectable-line" data-bible-verse-text="1" data-copy-footer="{{ selected_book_label }} {{ selected_chapter }}:{{ verse.verse_num }}" data-copy-group="bs|{{ bible.id }}|{{ selected_book }}|{{ selected_chapter }}" data-copy-book-label="{{ selected_book_label|escape }}" data-copy-chapter="{{ selected_chapter }}" data-copy-verse="{{ verse.verse_num }}" data-copy-text="{{ bible.verse_texts|get_item:verse.verse_num|default:'—'|striptags|escape }}">{{ bible.verse_texts|get_item:verse.verse_num|default:'—'|linebreaksbr }}</p>
+                  {% with normal_text=bible.verse_texts|get_item:verse.verse_num %}
+                  {% with text=fallback.text|default:normal_text %}
+                  <p class="bs-verse-text js-copy-selectable-line" data-bible-verse-text="1"{% if fallback %} data-numbering-unverified="1"{% endif %} data-copy-footer="{{ selected_book_label }} {% if fallback %}{{ fallback.reference }}{% else %}{{ selected_chapter }}:{{ verse.verse_num }}{% endif %}" data-copy-group="bs|{{ bible.id }}|{{ selected_book }}|{{ selected_chapter }}" data-copy-book-label="{{ selected_book_label|escape }}" data-copy-chapter="{{ selected_chapter }}" data-copy-verse="{{ verse.verse_num }}" data-copy-text="{{ text|default:'—'|striptags|escape }}">{{ text|default:'—'|linebreaksbr }}</p>
+                  {% endwith %}
+                  {% endwith %}
+                  {% if forloop.parentloop.last and bible.fallback_error %}<small class="bs-fallback-error d-block text-danger" role="alert">{{ bible.fallback_error }}</small>{% endif %}
+                  {% endwith %}
                   {% if bible.cross_reference_warning %}<small class="bs-cross-reference-warning d-block text-danger" role="alert">{{ bible.cross_reference_warning }}</small>{% endif %}
-                  {% comment %} {% if forloop.parentloop.last and bible.copyright %} {% endcomment %}
-                  <p class="bible-study-copyright mb-0"><small>{{ bible.copyright }}</small></p>
-                  {% comment %} {% endif %} {% endcomment %}
+                  <div class="bs-translation-footer">
+                    {% if forloop.parentloop.last and bible.copyright %}<p class="bible-study-copyright mb-0"><small>{{ bible.copyright }}</small></p>{% endif %}
+                    {% if forloop.parentloop.last and bible.verse_fallbacks %}<details class="bs-numbering-note"><summary aria-label="{% trans 'About verse numbering' %}">*</summary><span class="bs-numbering-note-popup">{% trans "Text in this translation’s own numbering. Its correspondence to the selected Hebrew verse is uncertain; comparison and word links are unavailable." %}</span></details>{% endif %}
+                  </div>
                 </div>
               </div>
             {% endfor %}
               </div>
               <div class="w-100 bible-study-commentary-slot">
+              {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<div id="bs-naslag-panel-{{ verse.verse_num }}" class="bs-naslag-panel w-100 mb-1" hidden><div class="bs-naslag-items"></div><div class="bs-naslag-content"></div></div>{% endif %}
               <div class="scriptura-commentary-panel w-100 mb-1"></div>
               {% if verse.is_ot %}
               <div class="sefaria-commentary-panel w-100 mb-1"></div>
@@ -375,6 +387,7 @@
     <p class="small mb-2">{% trans 'Original-language verse text is loaded from the installed Hebrew and Greek Bible sources in this app. The active source edition is shown above each original-text sentence.' %}</p>
     <p class="small mb-2">{% trans "Verse-aligned original-word tags, glosses, Strong's links, and grammar now come from the local STEPBible dataset submodule" %}: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener noreferrer">STEPBible/STEPBible-Data</a>. {% trans 'The TAGNT and TAHOT source files in that repository are published as CC BY 4.0.' %}</p>
     <p class="small mb-2">{% trans 'Additional OpenVertaling word links (CC0 1.0) come from' %} <a href="https://github.com/William-Carey-Missions/website-open-bijbelvertaling/tree/4c81705660adeec2b9150a89c003fe87f76ea69c/data" target="_blank" rel="noopener noreferrer">Open Vertaling — William Carey Missions</a>.</p>
+    {% if request.LANGUAGE_CODE|slice:':2' == 'nl' %}<p class="small mb-2">{% trans 'Reference information comes from' %} <a href="https://opengodsword.com/" target="_blank" rel="noopener noreferrer">Open Gods Word</a>. {% trans 'Place information includes adapted data from' %} <a href="https://www.openbible.info/geo/" target="_blank" rel="noopener noreferrer">OpenBible.info Bible Geocoding Data</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>).</p>{% endif %}
     <p class="small mb-0">{% trans "Expanded Strong's-style meaning lists and derivation notes are supplemented from the local Open Scriptures Strong's dataset already present in this project. That supplemental dataset remains useful as long as these richer meaning lists stay enabled." %}</p>
   </div>
 </div>

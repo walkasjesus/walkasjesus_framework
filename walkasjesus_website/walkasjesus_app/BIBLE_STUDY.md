@@ -25,7 +25,9 @@ The page renders the first passage server-side, then everything else (changing p
 translations, toggles, panels) happens through AJAX so the API.Bible quota is only spent on
 verses that are actually shown. Without a passage in the URL, Genesis 1 opens by
 default, limited by the selected translations' licences. The passage search starts
-empty; the current passage remains visible above the verses. On desktop (992px and wider), the study container
+empty; the current passage remains visible above the verses. A licence-limit notice
+appears only when a requested range exceeds the selected translations' limit.
+On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
 The Bible Study page currently trials the cream/gold Site Settings styling for
@@ -67,25 +69,83 @@ meanings remain available in English. The searchable meaning list combines
 identical meanings without adding source labels or counts. Choosing a meaning also selects the word, and arrows cycle
 through meanings. In Strong details the first selected Statenvertaling makes
 its meanings the first, open section; otherwise OpenVertaling comes first and
-starts open. Root-word cards follow the same layout. Concordance references in
+starts open. Root-word cards follow the same layout. Each list shows the first
+20 meanings, with the remaining meanings collapsed
+behind a show-all button. Concordance references in
 Strong details open the usual preview in the selected Bible translation. OpenVertaling references
 use its Dutch source numbering, including Psalm superscriptions, and are mapped
 before previewing on both Bible Study and shared detail pages. The original-text
 endpoint supplies the required mapping metadata to detail-page controllers.
 The Dutch Strong details place English usage, KJV wording and Strong's definition
 in a collapsed section, with the translation button inside it.
+The NCV icon next to Blue Letter Bible identifies the Strong number in its
+tooltip and opens a verse containing that number in the NCV app's BHS or CGT
+view. Click the word there to open its details; the app's current link parameters
+do not select a word.
+The icon is hidden when the interface language is English.
+It prefers the current verse when the NCV data identifies it unambiguously,
+otherwise the first indexed occurrence. Links use exact numeric Strong fields
+from the NCV 3.12.0 `HeWoorden`/`bhs` and `GrWoorden`/`CGT` CSV pairs;
+ambiguous or differently formatted Strong fields are excluded. NCV's Hebrew
+alternate verse numbering is matched to the study page's Hebrew numbering.
+Initialize the `data/ncv_data` submodule and restart the website after updating
+it; clear the original-text caches as well. Missing or invalid source data is
+logged and disables the affected links. The NCV website may use a newer dataset
+than the 3.12.0 snapshot used to find the links.
 The result is an exploration, not a contextually verified translation: a meaning
 found elsewhere may not fit the verse or grammatical form. Choices remain in
 memory only while the page is open, including when a panel is closed and reopened.
+Word-part choices can be typed as well as selected, and parts can be reordered
+within a word. When contextual component order is known it follows the displayed
+language; otherwise the original component order is retained. Grammatical plural
+and dual endings are fixed descriptions, not translation choices or extra words.
+Words with a single component share one row with their selection and meaning.
+The apply button shows a snapshot beneath the original words, aligned with their
+columns and using the same translation styling and grammatical-part colors. If
+the selected word order differs from the original, the chosen phrase is also
+shown below the columns. Reset removes the snapshot.
 The current full word rendering is retained by default; combining word parts can
 omit unlinked words such as articles and does not add words automatically.
 OpenVertaling's concordance counts reviewed or high-confidence publisher links
-to individual words that match the bundled verse text; these are not independently
-verified ground-text alignments. See the local Bible data README for regeneration.
-Deploy the updated local Bible data and translations submodules alongside the app.
+to words or contiguous word groups conservatively matched to the bundled verse text; these are not
+independently verified ground-text alignments. Translation counts count linked words
+or word groups, not Hebrew or Greek tokens, and may be incomplete. The SV data
+currently lacks Hosea word tags.
+The separate ground-text total counts primary Strong tags per word from STEPBible
+TAHOT (Leningrad/Qere and restored text, excluding LXX additions) or TAGNT NA28,
+and shows both word occurrences and distinct verses; joined tags are counted once.
+The occurrence button retrieves matching primary-text references on demand, with
+repeated occurrences marked on their shared verse. STEPBible primary references
+use English versification and are mapped to the study page's reference system.
+The underlying edition and manuscript variants can change these totals. The existing
+reference index deduplicates verses and is not used as a word-occurrence count.
+Occurrence previews add a small Strong number after each reliably linked
+translation word or word group in the first selected Bible. OpenVertaling uses
+reviewed or high-confidence publisher links; Statenvertaling and KJV use direct
+tags only when the displayed and tagged word sequences match. Other Dutch and
+English translations use the existing source-derived word alignment, identified
+by a tooltip as an estimate rather than a verified source link. Unsupported editions,
+missing links and uncertain or multi-verse mappings remain unmarked without a notice.
+See the local Bible data README for regeneration. Deploy the updated local Bible,
+tagged Bible and translations submodules alongside the app.
 Previous/next passage controls appear above and below the verses, including
 after AJAX updates and in combined and verse-by-verse modes. Navigating from
 the lower controls scrolls to the beginning of the newly selected passage.
+
+The Dutch Bible Study page also shows a reference-information button beside the verse
+actions for verses listed in the bundled Dutch Open Gods Word articles. The button
+and data requests are omitted in English. Its inline panel
+offers topic buttons and displays short source articles,
+their review status and passage previews; place articles link to the source map
+using its place ID. Article references beyond the first 20 are expandable.
+Articles are indexed using Dutch reference numbering, mapped
+to the study's Hebrew numbering only where unambiguous. Unsupported references
+remain visible but cannot open an incorrect passage. The data import, sources
+and licence information are documented in
+[`data/ogw_reference/README.md`](../data/ogw_reference/README.md).
+The import supports a manual preview and update; workers automatically reload a
+replaced local dataset. The source's place-identification certainty is not a
+human review of the article.
 
 ### Shared panels on other pages
 
@@ -102,6 +162,8 @@ verse range; cross-chapter references get a separate controller per chapter.
 Occurrence buttons open the shared passage preview in the selected translation.
 Its study button and Strong's links navigate to Bible Study on detail pages, while
 the Bible Study page keeps its existing in-page passage navigation.
+On step and Law of Messiah detail pages, each original-text verse header links
+to that verse on Bible Study with original text enabled.
 
 ### Endpoints
 
@@ -113,6 +175,7 @@ the Bible Study page keeps its existing in-page passage navigation.
 | `bible_study_original_text` | Original-language words + Strong's candidates for a verse range |
 | `bible_study_word_alignment` | Maps the words of a translated verse onto original-language word indexes |
 | `bible_study_search` | Full-text search with reverse word study, or local Strong's dictionary/occurrence search |
+| `bible_study_reference` | Local Open Gods Word reference articles associated with the selected verse range |
 
 ### Section headings in combined text
 
@@ -223,9 +286,14 @@ Naardense is treated as Hebrew-numbered for Psalms, Hosea and Joel; the local Co
 Jewish Bible is treated as Hebrew-numbered for Hosea. Other profiles are not
 verified: their technical status and profile limitations appear only in the
 staff-only Bible cache management overview. Unchanged references display without
-a verification warning. At known numbering differences no potentially incorrect
-verse is substituted; visitors see a short message asking them to choose another
-translation. Actual split/merged verse-boundary notices remain visible.
+a verification warning. At known numbering differences with an unverified API.Bible
+mapping, the same-numbered passage is shown in its normal translation card, with
+one asterisk beside each affected translation's copyright explaining that
+correspondence is uncertain. It is not treated as
+a Hebrew match, used for word alignment, or included in cross-reference and
+section-heading associations. API errors remain visible, and licensed range limits
+and merged verse labels still apply. Actual split/merged verse-boundary notices
+remain visible.
 
 Psalm 30:1 is a Hebrew title and has no numbered KJV counterpart; a dash marks
 the absence. For merged or split verse boundaries the complete source verse is
@@ -248,11 +316,13 @@ in [`data/local_bibles/README.md`](../data/local_bibles/README.md). It supplemen
 the existing local Statenvertaling alignment only for the `openvertaling` edition;
 the paraphrase and other translations continue to use their existing alignment.
 
-Only verse text matching the imported source is used, apart from the explicit
-publisher spelling `JAHWEH` → local `YHWH`. A Dutch word must have a supported
+For identical token sequences, punctuation and the publisher spelling `JAHWEH` →
+local `YHWH` do not prevent matching. In changed verses, only tokens unique in
+both texts and in a matching sequence of at least three tokens are considered.
+A Dutch word must have a supported
 review status, one Strong number, an exact word/occurrence anchor, and exactly
 one clickable matching original-language token in the current verse. Ambiguous
-versification, changed text, repeated Strong numbers and multi-number links are
+versification, ambiguous changed text, repeated Strong numbers and multi-number links are
 not guessed. Existing Statenvertaling-derived links take precedence if they
 conflict; the source's remaining eligible links fill gaps. Thus the imported
 record total is not the number of new clickable words.
@@ -494,6 +564,27 @@ Extended codes such as H3867A link to the base H3867 explanation when there is n
 exact variant card. The word and section title form a clickable header with a
 plus/minus indicator to collapse or reopen the analysis. **Grammar explained** and
 **Letter values** are separate disclosures, collapsed by default.
+Hebrew/Aramaic **Grammar explained** breaks STEPBible morphology into source-based
+attributes; supported verb, common noun and personal suffix codes also show the
+corresponding code characters. Hebrew verb stems use the shared stem tooltips.
+Where the STEPBible surface segments and morphology codes align one-to-one,
+each code shows its source word segment; otherwise it is identified with the
+complete word form without guessing a segment. Strong numbers and contextual
+glosses accompany a segment only when all source segments and displayed
+components align. Strong numbers in grammar link to their available explanation
+in the same panel, using the same matching as the component list.
+A possessive suffix explanation already covered by its aligned
+structured analysis is not repeated in the component list; other suffix
+explanations remain. Difficult terms,
+including construct and absolute forms, have accessible explanations on hover
+and focus. Word segments use the original-text Hebrew font and size.
+Hover or focus explanations cover the seven common Hebrew stems and distinguish
+Pulal from Pual; short examples are illustrative, not automatic translations.
+The lower lemma/candidate letter-values
+disclosures share the layout of the English usage overview.
+Aramaic stems do not receive Hebrew-specific explanations. Unknown codes retain
+the existing source description rather than a guessed breakdown. These analyses
+describe the selected occurrence, not every occurrence of its Strong number.
 STEPBible attachment separators (`/` and `\`) are removed
 from Hebrew display lemmas; they are source notation, not Hebrew letters.
 Search details also have a top-right close button
@@ -605,7 +696,7 @@ the pinned revision and print the data version currently in use.
 ## 3. The original-language panel
 
 `original_text_payload(book, chapter, verse)` in `lib/strongs_service.py` builds one payload per
-verse, cached 30 days under `bible_study:original:v21:…`:
+verse, cached 30 days under `bible_study:original:v57:…`:
 
 TAHOT references use the primary English/NRSV verse numbering, with differing Hebrew
 numbers in parentheses (for example `Psa.51.7(51.9)`). Word lookup and occurrence links
@@ -681,7 +772,7 @@ Clicking it opens the integrated **Occurrence Viewer** dialog:
 - The existing **Translate** button still machine-translates lexicon definitions. Translation requests
   are versioned and queued sequentially to avoid provider rate-limit bursts.
 
-Cached 30 days under `bible_study:original-local:v42:<reference-system>:<source>:<book>:<ch>:<v>`.
+Cached 30 days under `bible_study:original-local:v55:<reference-system>:<source>:<book>:<ch>:<v>`.
 
 ### Hebrew composition and letter information
 
@@ -692,6 +783,9 @@ Coloring follows STEPBible component boundaries, supplemented by the morphology 
 lemma checks described below. If the components do not cover the displayed word exactly, it stays
 unsegmented. Vowel points, accents, punctuation and copyable text are preserved.
 The lexical component is not necessarily a reconstructed three-consonant root.
+For unambiguous hollow Piel forms such as Psalm 23:3, the person prefix is
+separated; a repeated final radical remains part of the verb stem rather than
+being presented as an independent service word.
 Hebrew lemmas beside Strong's numbers use the same colors in Bible Study and inline
 details: lexical lemmas are brown, tagged service/grammatical lemmas are gray.
 
@@ -857,6 +951,13 @@ Mapping a run to an original word:
    source word sequence retains direct status; other editions use conservative per-word estimates.
    Punctuation, case, diacritics and OpenVertaling's supported JAHWEH/YHWH substitution do not
    change that identity.
+6. For SVV, a Strong tag attached only to Dutch function words or separable particles may be a
+   phrase-boundary misalignment. The runtime and index builder use reviewed/high-confidence
+   OpenVertaling links from the corresponding verse after the existing versification crosswalk,
+   then move it to a uniquely aligned content word. Dutch `terug-`/`weder-` word forms are treated
+   as alignment equivalents. Separable particles can also be merged into a same-code content-word
+   tag already present in that verse, including when separated from the verb by intervening words.
+   Ambiguous ties and unsupported function-word tags remain unchanged.
 
 ### 4b. `method: "anchored"` — source-derived links for other editions
 
@@ -901,7 +1002,7 @@ A translation that is neither Dutch nor English gets no alignment at all; the en
 `supported: false` and the verse renders as plain text.
 
 Results are cached 30 days under
-`bible_study:alignment:v13:<reference-system>:<source>:<openvertaling-reference>:<anchor-language>:<scoring>:<book>:<ch>:<v>:<sha>`.
+`bible_study:alignment:v14:<reference-system>:<source>:<openvertaling-reference>:<anchor-language>:<scoring>:<book>:<ch>:<v>:<sha>`.
 
 ---
 
@@ -989,9 +1090,9 @@ CrossWire also ships tagged German/French/Spanish/Russian editions if those lang
 | Key prefix | TTL | Contents |
 | --- | --- | --- |
 | `bible_study:v1:…` | `BIBLE_API_CACHE_TIMEOUT_SECONDS` (6 months) | verse text per translation |
-| `bible_study:original:v21:…` | 30 days | original-language payload per verse |
-| `bible_study:original-local:v11:…` | 30 days | same payload enriched with interface-language glosses |
-| `bible_study:alignment:v13:…` | 30 days | translated↔original token mapping with source evidence |
+| `bible_study:original:v57:…` | 30 days | original-language payload per verse |
+| `bible_study:original-local:v55:…` | 30 days | same payload enriched with interface-language glosses |
+| `bible_study:alignment:v14:…` | 30 days | translated↔original token mapping with source evidence |
 | `bible_study:complete-search:v5:…` | 7 days | complete search results with source-derived reverse word study |
 | `bible_study:search:…` | 7 days | API.Bible search results |
 

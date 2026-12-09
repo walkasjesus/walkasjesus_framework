@@ -1581,14 +1581,16 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
 
 
 @lru_cache(maxsize=1)
-def _hebrew_morphology_descriptions():
+def _hebrew_morphology_catalog():
     path = _stepbible_root() / 'Morphology codes' / (
         'TEHMC - Translators Expansion of Hebrew Morphology Codes - STEPBible.org CC BY.txt'
     )
     if not path.exists():
-        return {}
+        logging.getLogger(__name__).error('STEPBible Hebrew morphology codes not found: %s.', path)
+        return {}, {}
 
     descriptions = {}
+    attributes_by_code = {}
     current_code = ''
     awaiting_description = False
     try:
@@ -1604,6 +1606,13 @@ def _hebrew_morphology_descriptions():
                 full_match = re.match(r'^([A-Z][A-Za-z0-9]*)\s+Function=(.*)$', stripped)
                 if full_match:
                     current_code = full_match.group(1)
+                    attributes_by_code[current_code] = {
+                        match.group(1): match.group(2).split(' (hence', 1)[0].strip()
+                        for match in re.finditer(
+                            r'(?:^|;)\s*(Function|Stem|Form|Person|Gender|Number|State)=([^;]+)',
+                            'Function=' + full_match.group(2),
+                        )
+                    }
                     description = _format_hebrew_morphology_attributes(full_match.group(2))
                     if description:
                         descriptions[current_code] = description
@@ -1626,8 +1635,13 @@ def _hebrew_morphology_descriptions():
                     descriptions[current_code] = stripped
                     awaiting_description = False
     except OSError:
-        return {}
-    return descriptions
+        logging.getLogger(__name__).exception('Could not read STEPBible Hebrew morphology codes from %s.', path)
+        return {}, {}
+    return descriptions, attributes_by_code
+
+
+def _hebrew_morphology_descriptions():
+    return _hebrew_morphology_catalog()[0]
 
 
 def _format_hebrew_morphology_attributes(raw_attributes):
@@ -1685,22 +1699,126 @@ def _hebrew_morphology_description(code):
     return descriptions.get(normalized) or descriptions.get('H' + normalized, '')
 
 
-def _hebrew_morphology_details(raw_grammar):
+_HEBREW_MORPHOLOGY_DUTCH = {
+    'Verb': 'werkwoord', 'Noun': 'zelfstandig naamwoord', 'Adjective': 'bijvoeglijk naamwoord',
+    'Suffix': 'suffix', 'Pronoun': 'voornaamwoord', 'Particle': 'partikel',
+    'Preposition': 'voorzetsel', 'Conjunction': 'voegwoord', 'Adverb': 'bijwoord',
+    'Imperfect': 'imperfectum (doorgaans een onvoltooide handeling)', 'Perfect': 'perfectum',
+    'Consecutive Perfect': 'perfectum consecutivum',
+    'Consecutive Imperfect': 'imperfectum consecutivum',
+    'Conjunction+Imperfect': 'voegwoord met imperfectum',
+    'Participle': 'deelwoord', 'Participle passive': 'passief deelwoord',
+    'Infinitive': 'infinitief', 'Imperative': 'gebiedende wijs',
+    'Common': 'algemeen', 'Proper': 'eigennaam', 'Personal': 'persoonlijk',
+    'Numerical': 'telwoord', 'Numerical position': 'rangtelwoord',
+    'Gentilic': 'volksaanduiding', 'Title': 'titel', 'Interrogative': 'vragend',
+    'Definite': 'bepaald', 'Directional': 'richting aanduidend',
+    'Paragogic Hé': 'paragogische hé', 'Paragogic Nun': 'paragogische nun',
+    'Conditional': 'voorwaardelijk', 'Interjection': 'tussenwerpsel',
+    'Demonstrative': 'aanwijzend', 'Negative': 'ontkennend',
+    'Object indicator': 'aanduiding van het lijdend voorwerp',
+    'Relative': 'betrekkelijk', 'Consecutive': 'opeenvolgend',
+    'Definite article (Aramaic)': 'bepaald lidwoord (Aramees)',
+    'Definite article (Hebrew)': 'bepaald lidwoord (Hebreeuws)',
+    'First': '1e persoon', 'Second': '2e persoon', 'Third': '3e persoon',
+    'Masculine': 'mannelijk', 'Feminine': 'vrouwelijk',
+    'Either gender': 'geslacht niet onderscheiden', 'Location': 'plaatsnaam',
+    'Singular': 'enkelvoud', 'Plural': 'meervoud', 'Dual': 'tweevoud',
+    'Absolute': 'status absolutus', 'Construct': 'status constructus',
+}
+_HEBREW_MORPHOLOGY_LABELS = {
+    'Function': ('Woordsoort', 'Function'), 'Stem': ('Werkwoordsvorm', 'Verb stem'),
+    'Form': ('Vorm', 'Form'), 'Person': ('Persoon', 'Person'),
+    'Gender': ('Geslacht', 'Gender'), 'Number': ('Getal', 'Number'),
+    'State': ('Status', 'State'),
+}
+
+
+def _structured_hebrew_morphology(code, language):
+    normalized = str(code or '').strip()
+    has_language = len(normalized) > 1 and normalized[0] in {'H', 'A'} and normalized[1].isupper()
+    full_code = normalized if has_language else language + normalized
+    attributes = _hebrew_morphology_catalog()[1].get(full_code)
+    if not attributes:
+        return []
+
+    positions = {}
+    verb = re.fullmatch(
+        r'([HA])?V([A-Za-z])([A-Za-z])(?:(?:([123])([mfc])([sp]))|'
+        r'(?:([mfb])([spd])([acd]))|([ac]))', normalized,
+    )
+    if verb and attributes.get('Function') == 'Verb':
+        positions = {
+            'Function': 'V', 'Stem': verb[2], 'Form': verb[3],
+            'Person': verb[4] or '', 'Gender': verb[5] or verb[7] or '',
+            'Number': verb[6] or verb[8] or '', 'State': verb[9] or verb[10] or '',
+        }
+    noun = re.fullmatch(r'([HA])?N(c)([mfb])([spd])([acd])', normalized)
+    if noun and attributes.get('Function') == 'Noun':
+        positions = {
+            'Function': 'N', 'Form': noun[2], 'Gender': noun[3],
+            'Number': noun[4], 'State': noun[5],
+        }
+    suffix = re.fullmatch(r'([HA])?S(p)([123])([mfb])([sp])', normalized)
+    if suffix and attributes.get('Function') == 'Suffix':
+        positions = {
+            'Function': 'S', 'Form': suffix[2], 'Person': suffix[3],
+            'Gender': suffix[4], 'Number': suffix[5],
+        }
+
+    parts = []
+    if has_language:
+        parts.append({
+            'code': normalized[0],
+            'label_nl': 'Taal', 'label_en': 'Language',
+            'value_nl': 'Hebreeuws' if normalized[0] == 'H' else 'Aramees',
+            'value_en': 'Hebrew' if normalized[0] == 'H' else 'Aramaic',
+        })
+    for field, (label_nl, label_en) in _HEBREW_MORPHOLOGY_LABELS.items():
+        value = attributes.get(field)
+        if not value:
+            continue
+        parts.append({
+            'code': positions.get(field, ''),
+            'label_nl': label_nl, 'label_en': label_en,
+            'value_nl': (
+                'soortnaam' if field == 'Form' and value == 'Common' and attributes.get('Function') == 'Noun'
+                else _HEBREW_MORPHOLOGY_DUTCH.get(value, value)
+            ),
+            'value_en': value,
+            'is_hebrew_stem': field == 'Stem' and full_code.startswith('H'),
+        })
+    return parts
+
+
+def _hebrew_morphology_details(raw_grammar, raw_surface=''):
     details = []
+    language = 'H'
     for code in str(raw_grammar or '').split('/'):
         code = code.strip()
         if not code:
             continue
-        description = _hebrew_morphology_description(code)
+        if len(code) > 1 and code[0] in {'H', 'A'} and code[1].isupper():
+            language = code[0]
+        description = _hebrew_morphology_catalog()[0].get(language + code, '') or _hebrew_morphology_description(code)
         detail = {
             'code': code,
             'description': description,
+            'parts': _structured_hebrew_morphology(code, language),
         }
         if re.match(r'^H?V', code):
             stem = re.search(r'\b(Qal|Niphal|Piel|Pual|Hiphil|Hophal|Hithpael)\b', description, re.IGNORECASE)
             if stem:
                 detail['stem'] = stem.group(1).capitalize()
         details.append(detail)
+    surfaces = [
+        _clean_hebrew_surface(part)
+        for part in re.split(r'[/\\]', str(raw_surface or ''))
+        if _HEBREW_LETTER_RE.search(part)
+    ]
+    if len(surfaces) == len(details):
+        for detail, surface in zip(details, surfaces):
+            detail['surface'] = surface
     return details
 
 
@@ -2498,7 +2616,7 @@ def _parse_stepbible_row(line, language):
         'lemma': '',
         'definition': translation_label,
         'grammar': grammar,
-        'grammar_details': _hebrew_morphology_details(grammar),
+        'grammar_details': _hebrew_morphology_details(grammar, raw_surface),
         'word_components': word_components,
         'strongs_numbers': strongs_numbers,
     }
@@ -2633,7 +2751,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v54:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v56:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -4386,7 +4504,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v52:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v54:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

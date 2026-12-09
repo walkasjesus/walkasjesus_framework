@@ -1717,6 +1717,57 @@ class NcvStrongLinksTestCase(TestCase):
 
 
 class NcvWordStudyTestCase(SimpleTestCase):
+    def test_stepbible_grammar_uses_original_source_word_segments(self):
+        with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache:
+            mocked_cache.get.return_value = None
+            payload = original_text_payload('Psalms', 23, 3)
+        noun = next(word for word in payload['words'] if word['lookup_key'] == 'נפשי')
+        self.assertEqual(
+            [(item['code'], item['surface']) for item in noun['grammar_details']],
+            [('HNcfsc', 'נַפְשִׁ֥'), ('Sp1bs', 'י')],
+        )
+        verb = next(word for word in payload['words'] if word['lookup_key'] == 'ינחני')
+        self.assertEqual(
+            [(item['code'], item['surface']) for item in verb['grammar_details']],
+            [('HVhi3ms', 'יַֽנְחֵ֥'), ('Sp1bs', 'נִי')],
+        )
+        ambiguous = _hebrew_morphology_details('HNcfsc/Sp1bs', 'נַפְשִׁ֥י')
+        self.assertTrue(all('surface' not in item for item in ambiguous))
+
+    def test_stepbible_verb_code_is_explained_per_component(self):
+        morphology = _hebrew_morphology_details('HVpi3ms')[0]
+        self.assertEqual(
+            [(part['code'], part['value_nl']) for part in morphology['parts']],
+            [
+                ('H', 'Hebreeuws'), ('V', 'werkwoord'), ('p', 'Piel'),
+                ('i', 'imperfectum (doorgaans een onvoltooide handeling)'),
+                ('3', '3e persoon'), ('m', 'mannelijk'), ('s', 'enkelvoud'),
+            ],
+        )
+        self.assertTrue(morphology['parts'][2]['is_hebrew_stem'])
+        self.assertEqual(morphology['parts'][5]['value_en'], 'Masculine')
+
+    def test_stepbible_structures_compound_and_non_finite_codes(self):
+        compound = _hebrew_morphology_details('HR/Ncfsa/Sp3ms')
+        self.assertEqual(
+            [(part['code'], part['value_nl']) for part in compound[1]['parts']],
+            [('N', 'zelfstandig naamwoord'), ('c', 'soortnaam'),
+             ('f', 'vrouwelijk'), ('s', 'enkelvoud'), ('a', 'status absolutus')],
+        )
+        self.assertEqual(compound[2]['parts'][2]['value_nl'], '3e persoon')
+        infinitive = _hebrew_morphology_details('HVqaa')[0]['parts']
+        self.assertEqual([(part['code'], part['value_nl']) for part in infinitive[-2:]],
+                         [('a', 'infinitief'), ('a', 'status absolutus')])
+        participle = _hebrew_morphology_details('HVqrmsa')[0]['parts']
+        self.assertEqual([(part['code'], part['value_nl']) for part in participle[-4:]],
+                         [('r', 'deelwoord'), ('m', 'mannelijk'), ('s', 'enkelvoud'),
+                          ('a', 'status absolutus')])
+        aramaic = _hebrew_morphology_details('AVap3ms/Aafsa')
+        self.assertEqual(aramaic[0]['parts'][0]['value_nl'], 'Aramees')
+        self.assertFalse(aramaic[0]['parts'][2]['is_hebrew_stem'])
+        self.assertEqual(aramaic[1]['parts'][0]['value_nl'], 'bijvoeglijk naamwoord')
+        self.assertEqual(_hebrew_morphology_details('unknown')[0]['parts'], [])
+
     def test_real_hebrew_and_greek_word_forms(self):
         with patch('walkasjesus_app.lib.strongs_service.cache') as mocked_cache:
             mocked_cache.get.return_value = None
@@ -1748,7 +1799,12 @@ class NcvWordStudyTestCase(SimpleTestCase):
         )
         for code, expected in forms:
             with self.subTest(code=code):
-                self.assertEqual(_hebrew_morphology_details(code)[0]['stem'], expected)
+                item = _hebrew_morphology_details(code)[0]
+                self.assertEqual(item['stem'], expected)
+                self.assertTrue(any(
+                    part.get('is_hebrew_stem') and part['value_nl'] == expected
+                    for part in item['parts']
+                ))
         morphology = _hebrew_morphology_details('HNcfsc/AVap3ms')
         self.assertTrue(all('stem' not in item for item in morphology))
 

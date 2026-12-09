@@ -346,22 +346,81 @@
         }).join('');
       }
 
-      function hebrewGematriaHtml(letters, total) {
+      function hebrewGematriaHtml(letters, total, sectionStyle) {
         var letterValues = (letters || []).filter(function(letter) {
           return !letter.is_section_marker;
         }).map(function(letter) {
           return '<span class="bs-hebrew-value-item">' + hebrewLetterDetailsHtml([letter]) +
             '<small>' + escapeHtml(String(letter.value || 0)) + '</small></span>';
         }).join(' + ');
-        return '<details class="bs-hebrew-gematria"><summary><strong>{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total)) + '</strong></summary>' +
+        var title = '{% trans "Letter values (standard gematria)" %}: ' + escapeHtml(String(total));
+        return '<details class="' + (sectionStyle ? 'bs-original-english-section' : 'bs-hebrew-gematria') + '"><summary>' +
+          (sectionStyle ? title : '<strong>' + title + '</strong>') + '</summary>' +
           (letterValues ? '<div class="bs-hebrew-value-breakdown">' + letterValues + '</div>' : '') +
           '<small class="text-muted">{% trans "Counts consonants only; vowel points and cantillation marks do not count. Final letters use their standard letter values." %}</small>' +
           '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p></details>';
       }
 
+      function grammarTermHtml(value, isDutch) {
+        var text = String(value || '');
+        var key = text.toLowerCase().split(' (')[0];
+        var terms = {
+          'status constructus': ['Bij naamwoorden verbindt deze vorm het woord met een volgend woord of een achtervoegsel, vaak als “van” of een bezitsrelatie. Bijvoorbeeld: “huis van de koning”. Bij een infinitief is het een vorm die ook met voorzetsels of achtervoegsels voorkomt.', 'For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes.'],
+          'construct': ['Bij naamwoorden verbindt deze vorm het woord met een volgend woord of een achtervoegsel, vaak als “van” of een bezitsrelatie. Bijvoorbeeld: “huis van de koning”. Bij een infinitief is het een vorm die ook met voorzetsels of achtervoegsels voorkomt.', 'For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes.'],
+          'status absolutus': ['Bij naamwoorden de gewone, niet-constructe vorm; bij een infinitief een aparte werkwoordsvorm. Het betekent niet dat de betekenis absoluut is.', 'For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute.'],
+          'absolute': ['Bij naamwoorden de gewone, niet-constructe vorm; bij een infinitief een aparte werkwoordsvorm. Het betekent niet dat de betekenis absoluut is.', 'For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute.'],
+          'status emphaticus': ['Een Aramese naamwoordsvorm die vaak bepaaldheid aanduidt; de precieze betekenis hangt af van de context.', 'An Aramaic noun form often marking definiteness; its exact meaning depends on context.'],
+          'emphatic': ['Een Aramese naamwoordsvorm die vaak bepaaldheid aanduidt; de precieze betekenis hangt af van de context.', 'An Aramaic noun form often marking definiteness; its exact meaning depends on context.'],
+          'imperfectum': ['Een werkwoordsvorm die vaak een onvoltooide handeling beschrijft. De tijd en betekenis hangen af van de context.', 'A verb form often describing an incomplete action. Its time and meaning depend on context.'],
+          'imperfect': ['Een werkwoordsvorm die vaak een onvoltooide handeling beschrijft. De tijd en betekenis hangen af van de context.', 'A verb form often describing an incomplete action. Its time and meaning depend on context.'],
+          'perfectum': ['Een werkwoordsvorm die vaak een handeling als voltooid beschrijft. Dit betekent niet automatisch verleden tijd.', 'A verb form often presenting an action as complete. It does not automatically mean past tense.'],
+          'perfect': ['Een werkwoordsvorm die vaak een handeling als voltooid beschrijft. Dit betekent niet automatisch verleden tijd.', 'A verb form often presenting an action as complete. It does not automatically mean past tense.'],
+          'infinitief': ['Een onbepaalde werkwoordsvorm, zoals “gaan”; zonder zelfstandig aangeduide persoon.', 'A non-finite verb form, such as “to go”, without a person specified by the form itself.'],
+          'infinitive': ['Een onbepaalde werkwoordsvorm, zoals “gaan”; zonder zelfstandig aangeduide persoon.', 'A non-finite verb form, such as “to go”, without a person specified by the form itself.'],
+          'deelwoord': ['Een werkwoordsvorm die een handeling of toestand beschrijft en ook als naamwoord of bijvoeglijk naamwoord kan functioneren.', 'A verb form describing an action or state that can also function as a noun or adjective.'],
+          'participle': ['Een werkwoordsvorm die een handeling of toestand beschrijft en ook als naamwoord of bijvoeglijk naamwoord kan functioneren.', 'A verb form describing an action or state that can also function as a noun or adjective.']
+        };
+        var description = terms[key];
+        if (!description) { return escapeHtml(text); }
+        var help = text + ': ' + description[isDutch ? 0 : 1];
+        return '<span class="jc-tooltip-host jc-tooltip-immediate bs-grammar-help" tabindex="0" data-jc-tooltip="' +
+          escapeHtml(help) + '" aria-label="' + escapeHtml(help) + '">' + escapeHtml(text) + '</span>';
+      }
+
+      function grammarComponentGroups(word) {
+        var details = (word && word.grammar_details) || [];
+        var consonants = function(value) { return String(value || '').replace(/[^\u05d0-\u05ea]/g, ''); };
+        var components = ((word && word.word_components) || []).filter(function(part) {
+          return consonants(part.surface);
+        });
+        var complete = consonants(word && word.text);
+        if (!complete || !details.length || details.some(function(item) { return !consonants(item.surface); }) ||
+            details.map(function(item) { return consonants(item.surface); }).join('') !== complete ||
+            components.map(function(part) { return consonants(part.surface); }).join('') !== complete) {
+          return [];
+        }
+        var groups = [];
+        var position = 0;
+        for (var index = 0; index < details.length; index += 1) {
+          var target = consonants(details[index].surface);
+          var collected = '';
+          var group = [];
+          while (position < components.length && collected.length < target.length) {
+            var part = components[position++];
+            collected += consonants(part.surface);
+            group.push(part);
+          }
+          if (collected !== target) { return []; }
+          groups.push(group);
+        }
+        return position === components.length ? groups : [];
+      }
+
       function hebrewWordStudyHtml(word) {
         var components = (word && word.word_components) || [];
         var letters = (word && word.hebrew_letters) || [];
+        var allGrammarDetails = (word && word.grammar_details) || [];
+        var grammarGroups = grammarComponentGroups(word);
         var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
         if (!components.length && !letters.length) {
           return '';
@@ -405,6 +464,11 @@
             : '';
           var localMorphology = String(component.local_description || '').trim();
           var morphology = localMorphology || String(component.morphology_description || '').trim();
+          var explainedSuffix = component.role === 'suffix' && /^Ps/i.test(component.morphology_code || '') && grammarGroups.some(function(group, index) {
+            return group.length === 1 && group[0] === component && (allGrammarDetails[index].parts || []).some(function(part) {
+              return part.label_en === 'Function' && part.value_en === 'Suffix';
+            });
+          });
           var morphologyClass = localMorphology ? '' : ' bs-translatable-text';
           var meanings = component.possible_meanings || {};
           var possibleMeanings = String(meanings[isDutch ? 'nl' : 'en'] || '').trim();
@@ -426,19 +490,45 @@
             (contextualHtml ? '<span class="bs-hebrew-component-gloss">' + contextualHtml + '</span>' :
               gloss ? '<span class="bs-hebrew-component-gloss' + glossClass + '">' + escapeHtml(gloss) + '</span>' : '<span></span>') +
             (possibleMeanings ? '<small class="bs-hebrew-component-meanings">' + escapeHtml(meaningsLabel + ': ' + possibleMeanings) + '</small>' : '') +
-            (morphology ? '<small class="bs-hebrew-component-morphology' + morphologyClass + '">' + escapeHtml(morphology) + '</small>' : '') +
+            (morphology && !explainedSuffix ? '<small class="bs-hebrew-component-morphology' + morphologyClass + '">' + escapeHtml(morphology) + '</small>' : '') +
             (originLabels[component.analysis_origin] ? '<small class="bs-hebrew-component-origin">' + escapeHtml(originLabels[component.analysis_origin]) + '</small>' : '') +
           '</div>';
         }).join('');
 
-        var grammarDetails = ((word && word.grammar_details) || []).filter(function(item) {
-          return item && item.description;
-        }).map(function(item) {
+        var grammarDetails = allGrammarDetails.map(function(item, index) {
+          if (!item || (!item.description && !(item.parts || []).length)) { return ''; }
+          var group = grammarGroups[index] || [];
+          var codes = group.map(function(part) { return String(part.strongs_number || ''); }).filter(function(code) { return code; });
+          var gloss = group.map(function(part) {
+            if (Array.isArray(part.display_gloss_parts)) {
+              return part.display_gloss_parts.length ? originalGlossHtml({
+                display_gloss_parts: part.display_gloss_parts, display_gloss_source: word.display_gloss_source
+              }, '') : '';
+            }
+            return escapeHtml(String(part.local_gloss || part.gloss || '').trim());
+          }).filter(function(value) { return value; }).join(' ');
+          var surface = String(item.surface || (word && word.text) || '').trim();
+          var surfaceHtml = surface ? (item.surface ? '' : (isDutch ? 'Volledige woordvorm: ' : 'Full word form: ')) +
+            '<bdi class="bs-original-language-hbo bs-grammar-surface" dir="rtl">' + escapeHtml(surface) + '</bdi>' +
+            (codes.length ? ' <code>' + codes.map(escapeHtml).join(', ') + '</code>' : '') + '<br>' : '';
+          var parts = (item.parts || []).map(function(part) {
+            var label = isDutch ? part.label_nl : part.label_en;
+            var value = isDutch ? part.value_nl : part.value_en;
+            var valueHtml = part.is_hebrew_stem
+              ? originalTextShared().hebrewStemLabelHtml(value) : grammarTermHtml(value, isDutch);
+            return '<li>' + (part.code ? '<strong>' + escapeHtml(part.code) + '</strong> | ' : '') +
+              escapeHtml(label) + ': ' + valueHtml + '</li>';
+          }).join('');
+          if (parts) {
+            return '<div class="mb-2"><p class="mb-1">' + surfaceHtml + (gloss ? gloss + ' — ' : '') + 'STEPBible ' +
+              (isDutch ? 'grammaticacode' : 'grammar code') + ': <strong>' +
+              escapeHtml(String(item.code || '')) + '</strong></p><ul class="mb-1">' + parts + '</ul></div>';
+          }
           var localDescription = String(item.local_description || '').trim();
           var description = localDescription || String(item.description || '');
           var descriptionClass = localDescription ? '' : ' bs-translatable-text';
-          return '<li><code>' + escapeHtml(String(item.code || '')) + '</code>: <span class="' + descriptionClass.trim() + '">' +
-            originalTextShared().hebrewStemLabelHtml(description) + '</span></li>';
+          return '<p class="mb-1">' + surfaceHtml + (gloss ? gloss + ' — ' : '') + '<code>' + escapeHtml(String(item.code || '')) + '</code>: <span class="' + descriptionClass.trim() + '">' +
+            originalTextShared().hebrewStemLabelHtml(description) + '</span></p>';
         }).join('');
 
         var fallbackStems = ((word && word.ncv_analysis) || []).some(function(item) { return item.stem; }) ? [] :
@@ -456,7 +546,7 @@
             return part.role === 'grammatical' && part.surface && !/^H90/.test(part.strongs_number || '');
           }) ? '<p class="small text-muted mb-2">{% trans "No separate lexical root is tagged here; this form consists of attached grammatical parts." %}</p>' : '') +
           fallbackStemHtml +
-          (grammarDetails ? '<details class="bs-hebrew-morphology"><summary><strong>{% trans "Grammar explained" %}</strong></summary><ul class="mb-2">' + grammarDetails + '</ul></details>' : '') +
+          (grammarDetails ? '<details class="bs-hebrew-morphology"><summary><strong>{% trans "Grammar explained" %}</strong></summary>' + grammarDetails + '</details>' : '') +
           ncvGrammarHtml(word, true) +
           (originalGlossNote(word) ? '<p class="small mb-2">' + escapeHtml(originalGlossNote(word)) + '</p>' : '') +
           hebrewGematriaHtml(letters, total) +
@@ -469,17 +559,19 @@
         var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
         var content = analyses.map(function(item, index) {
           var details = (item.details || []).map(function(detail) {
-            return '<li><strong>' + escapeHtml(detail.code) + '</strong> | ' + escapeHtml(detail.description) + '</li>';
+            return '<li><strong>' + escapeHtml(detail.code) + '</strong> | ' + grammarTermHtml(detail.description, true) + '</li>';
           }).join('');
           var stemHtml = item.language === 'H' ? originalTextShared().hebrewStemLabelHtml(item.stem) : escapeHtml(item.stem || '');
           var formMeaning = String(item.stem_meaning || item.gloss || '').trim();
           var meaningLabel = item.stem_meaning ? '' : (isDutch ? ' (deze vorm)' : ' (this form)');
           return '<div class="mb-2">' +
-            '<p class="mb-1">' + (isHebrew ? escapeHtml(item.surface) + ' — ' : (analyses.length > 1 ? (index + 1) + '. ' : '')) +
+            '<p class="mb-1">' + (isHebrew && item.surface ?
+              '<bdi class="bs-original-language-hbo bs-grammar-surface" dir="rtl">' + escapeHtml(item.surface) + '</bdi> — ' :
+              (!isHebrew && analyses.length > 1 ? (index + 1) + '. ' : '')) +
             (isDutch ? 'NCV-parsingcode' : 'NCV parsing code') + ': <strong>' + escapeHtml(item.code) + '</strong></p>' +
             (item.stem ? '<p class="mb-1"><strong>' + (isDutch ? 'Werkwoordsvorm' : 'Verb stem') + ':</strong> ' + stemHtml +
               (formMeaning && formMeaning !== 'NULL' ? ' — ' + escapeHtml(formMeaning) + meaningLabel : '') + '</p>' : '') +
-            (item.aspect ? '<p class="mb-1"><strong>' + (isDutch ? 'Traditioneel aspect' : 'Traditional aspect') + ':</strong> ' + escapeHtml(item.aspect) + '</p>' : '') +
+            (item.aspect ? '<p class="mb-1"><strong>' + (isDutch ? 'Traditioneel aspect' : 'Traditional aspect') + ':</strong> ' + grammarTermHtml(item.aspect, true) + '</p>' : '') +
             (details ? '<ul>' + details + '</ul>' : '') +
             (!item.stem && !item.aspect && item.traditional_code ?
               '<p class="mb-1">' + (isDutch ? 'Traditionele parsing' : 'Traditional parsing') + ': <code>' + escapeHtml(item.traditional_code) + '</code></p>' : '') +
@@ -734,7 +826,7 @@
             ? '<div class="bs-original-detail-section mb-0"><span class="bs-original-detail-label">{% trans "Outline of Biblical Usage" %}</span>' + bibleStudyUsageOutlineItemsHtml(usageOutline, strongsNumber) + '</div>'
             : '';
           var gematriaHtml = options.isRoot && item && item.gematria_value
-            ? hebrewGematriaHtml(item.letters, item.gematria_value)
+            ? hebrewGematriaHtml(item.letters, item.gematria_value, true)
             : '';
           return '<div class="bs-original-root-word">' +
             '<div class="bs-original-root-head">' +
@@ -1441,7 +1533,7 @@
           var lxxHebrewHtml = bibleStudyLxxHebrewEquivalentsHtml(lxxHebrewItems);
           var isPrimitiveRoot = candidate && candidate.word_type && candidate.word_type.kind === 'primitive_root';
           var candidateGematriaHtml = isPrimitiveRoot && candidate.gematria_value
-            ? hebrewGematriaHtml(candidate.letters, candidate.gematria_value)
+            ? hebrewGematriaHtml(candidate.letters, candidate.gematria_value, true)
             : '';
 
           html += (searchDetails ? '<details class="bs-original-candidate bs-search-candidate-disclosure" open' : '<div class="bs-original-candidate"') +

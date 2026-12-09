@@ -611,7 +611,8 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-original-word-btn,
-    :is(.bible-study-shell, .waj-study-panels) .bs-original-word-punct {
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-word-punct,
+    :is(.bible-study-shell, .waj-study-panels) .bs-grammar-surface {
       font-size: 1.05rem;
       line-height: 1.35;
     }
@@ -944,6 +945,19 @@
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology ul {
       margin-top: 0.2rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-grammar-help {
+      border-bottom: 1px dotted currentColor;
+      cursor: help;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-grammar-help::after {
+      width: 230px;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-grammar-help:focus::after {
+      opacity: 1;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-value-breakdown {

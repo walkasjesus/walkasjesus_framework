@@ -576,6 +576,23 @@ Extended codes such as H3867A link to the base H3867 explanation when there is n
 exact variant card. The word and section title form a clickable header with a
 plus/minus indicator to collapse or reopen the analysis. **Grammar explained** and
 **Letter values** are separate disclosures, collapsed by default.
+Hebrew/Aramaic **Grammar explained** breaks STEPBible morphology into source-based
+attributes; supported verb, common noun and personal suffix codes also show the
+corresponding code characters. Hebrew verb stems use the shared stem tooltips.
+Where the STEPBible surface segments and morphology codes align one-to-one,
+each code shows its source word segment; otherwise it is identified with the
+complete word form without guessing a segment. Strong numbers and contextual
+glosses accompany a segment only when all source segments and displayed
+components align. A possessive suffix explanation already covered by its aligned
+structured analysis is not repeated in the component list; other suffix
+explanations remain. Difficult terms,
+including construct and absolute forms, have accessible explanations on hover
+and focus. NCV word parts retain their own source spelling. Both use the
+original-text Hebrew font and size. The lower lemma/candidate letter-values
+disclosures share the layout of the English usage overview.
+Aramaic stems do not receive Hebrew-specific explanations. Unknown codes retain
+the existing source description rather than a guessed breakdown. These analyses
+describe the selected occurrence, not every occurrence of its Strong number.
 STEPBible attachment separators (`/` and `\`) are removed
 from Hebrew display lemmas; they are source notation, not Hebrew letters.
 Search details also have a top-right close button

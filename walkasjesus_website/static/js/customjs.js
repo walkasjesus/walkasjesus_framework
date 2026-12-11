@@ -2626,18 +2626,38 @@ $(document).ready(function(){
             }
             $chapter.append(controller.bibleStudyOriginalPanelsHtml(state, verse));
           }
-          controller.fetchBibleStudyOriginalRange(state, function(payload, errorMessage) {
-            if (!payload) {
-              $panel.data('studyOriginalLoaded', false);
-              $chapter.empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
-              return;
-            }
-            state.dutchToHebrew = payload.dutch_to_hebrew;
-            controller.applyBibleStudyOriginalPayloadToDom(state, payload);
-            if (chapter < endChapter) {
-              loadChapter(chapter + 1);
-            }
-          });
+          function loadVerses(verse) {
+            var chunkEnd = Math.min(endVerse, verse === startVerse ? verse : verse + 2);
+            var verseState = $.extend({}, state, {startVerse: verse, endVerse: chunkEnd});
+            controller.fetchBibleStudyOriginalRange(verseState, function(payload, errorMessage) {
+              if (!payload) {
+                $panel.data('studyOriginalLoaded', false);
+                $chapter.find('.bible-study-original-row').filter(function() {
+                  return Number($(this).data('verse')) >= verse;
+                }).each(function() {
+                  var $row = $(this);
+                  $row.find('.bs-original-word-detail')
+                    .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+                  if (!$row.find('.bible-study-original-shell').data('originalPreview')) {
+                    $row.find('.bs-original-sentence')
+                      .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+                  }
+                  $row.find('.bs-original-word-cloud').empty();
+                });
+                return;
+              }
+              state.dutchToHebrew = payload.dutch_to_hebrew;
+              controller.applyBibleStudyOriginalPayloadToDom(state, payload);
+              if (chunkEnd < endVerse) {
+                loadVerses(chunkEnd + 1);
+              } else if (chapter < endChapter) {
+                loadChapter(chapter + 1);
+              }
+            }, function(preview) {
+              controller.applyBibleStudyOriginalPreviewToDom(state, preview);
+            });
+          }
+          loadVerses(startVerse);
         }
 
         if (chapter === endChapter) {

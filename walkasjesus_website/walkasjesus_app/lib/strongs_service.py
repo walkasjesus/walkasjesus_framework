@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
+import requests
 from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.core.cache import cache
 
@@ -670,8 +671,24 @@ def _parse_token_with_transliteration(value):
     return raw, ''
 
 
+def _stepbible_index_cache_key(language, index_name):
+    file_map = _STEPBIBLE_OT_FILES if language == 'hebrew' else _STEPBIBLE_NT_FILES
+    directory = _stepbible_root() / 'Translators Amalgamated OT+NT'
+    files = []
+    for filename in dict.fromkeys(file_map.values()):
+        path = directory / filename
+        stat = path.stat()
+        files.append((str(path), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+    digest = hashlib.sha256(repr(files).encode('utf-8')).hexdigest()
+    return f'bible_study:stepbible-{index_name}:v1:{language}:{digest}'
+
+
 @lru_cache(maxsize=2)
 def _stepbible_usage_index(language):
+    cache_key = _stepbible_index_cache_key(language, 'usage')
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
     file_map = _STEPBIBLE_OT_FILES if language == 'hebrew' else _STEPBIBLE_NT_FILES
     exact_usage = {}
     base_usage = {}
@@ -701,10 +718,12 @@ def _stepbible_usage_index(language):
                     if normalized_base_code and normalized_base_code != base_code:
                         base_usage.setdefault(normalized_base_code, []).append(reference)
 
-    return {
+    result = {
         'exact': {code: _dedupe_preserve_order(refs) for code, refs in exact_usage.items()},
         'base': {code: _dedupe_preserve_order(refs) for code, refs in base_usage.items()},
     }
+    cache.set(cache_key, result, ORIGINAL_TEXT_CACHE_TIMEOUT)
+    return result
 
 
 @lru_cache(maxsize=2)
@@ -745,10 +764,16 @@ def _stepbible_occurrence_index(language):
 
 @lru_cache(maxsize=2)
 def _stepbible_occurrence_totals(language):
-    return {
+    cache_key = _stepbible_index_cache_key(language, 'totals')
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    result = {
         code: {'count': sum(verses.values()), 'verse_count': len(verses)}
         for code, verses in _stepbible_occurrence_index(language).items()
     }
+    cache.set(cache_key, result, ORIGINAL_TEXT_CACHE_TIMEOUT)
+    return result
 
 
 def ground_text_occurrences(code):
@@ -2258,6 +2283,10 @@ def _lxx_hebrew_equivalents(strongs_number, language):
                 or open_scriptures.get('xlit')
                 or ''
             ).strip(),
+            'pronunciation': str(open_scriptures.get('pron') or ''),
+            'word_type': _candidate_word_type(open_scriptures.get('derivation'), lexicon_entry.get('grammar')),
+            'original_occurrences': _stepbible_occurrence_totals('hebrew').get(
+                _normalize_strongs_base_code(strongs_code), {'count': 0, 'verse_count': 0}),
             'definition': definition,
             'possible_meanings': _candidate_outline_meanings(structured_definitions, possible_translations),
             'usage_outline': usage_outline,
@@ -2621,6 +2650,29 @@ def _parse_stepbible_row(line, language):
     }
 
 
+def original_text_preview_payload(book_name, chapter, verse, reference_system='english'):
+    language = original_language_code(book_name)
+    bible = BibleTranslation().get(original_bible_id(book_name))
+    words = []
+    for row in _stepbible_rows_for_verse(book_name, chapter, verse, reference_system):
+        columns = row.split('\t', 2)
+        raw_surface = columns[1] if len(columns) > 1 else ''
+        surface = (_parse_token_with_transliteration(raw_surface)[0]
+                   if language == 'greek' else _clean_hebrew_surface(raw_surface))
+        if surface.strip():
+            words.append({'text': surface, 'sentence_text': surface})
+
+    if not words and (reference_system != 'hebrew' or language != 'hebrew'):
+        text = bible.verses(BibleLibBibleBooks[book_name], chapter, verse, chapter, verse) or ''
+        words = [{'text': token, 'sentence_text': token} for token in _WORD_RE.findall(text) if token.strip()]
+
+    return {
+        'language_code': 'hbo' if language == 'hebrew' else 'grc',
+        'source_bible_name': getattr(bible, 'name', ''),
+        'words': words,
+    }
+
+
 def _hebrew_analysis_may_be_incomplete(surface, grammar, components):
     letters = _hebrew_letter_data(surface)
     if not letters:
@@ -2750,7 +2802,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v57:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v58:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -4223,14 +4275,21 @@ def _add_openvertaling_usage(payload):
     index, unavailable = _openvertaling_usage_index()
     sv_index = _tagged_usage_index('svv')
 
+    def enrich_related_word(word):
+        code = word.get('strongs_number') or word.get('strong')
+        return {
+            **word,
+            'local_usage': _local_usage_entries(sv_index, code),
+            'openvertaling_usage': _local_usage_entries(index, code),
+        }
+
     def enrich_candidate(candidate):
         result = dict(candidate)
         code = _normalize_strongs_base_code(candidate.get('strongs_number'))
         result['openvertaling_usage'] = _local_usage_entries(index, code)
-        result['root_words'] = [
-            {**root, 'local_usage': _local_usage_entries(sv_index, root.get('strongs_number')),
-             'openvertaling_usage': _local_usage_entries(index, root.get('strongs_number'))}
-            for root in candidate.get('root_words') or []
+        result['root_words'] = [enrich_related_word(root) for root in candidate.get('root_words') or []]
+        result['lxx_hebrew_equivalents'] = [
+            enrich_related_word(item) for item in candidate.get('lxx_hebrew_equivalents') or []
         ]
         return result
 
@@ -4493,6 +4552,27 @@ def search_result_word_study(results, query, tagged_source='', allow_scoring=Fal
     return {'candidates': list(found.values()), 'unaligned_results': unaligned}
 
 
+def _translate_original_glosses(texts, language_code):
+    from walkasjesus_app.views.user_preferences import _translate_google_batch
+
+    keys = {
+        text: 'bible_study:gloss-translation:v1:' + hashlib.sha256(
+            f'{language_code}:{text}'.encode('utf-8')
+        ).hexdigest()
+        for text in texts
+    }
+    cached = cache.get_many(keys.values())
+    missing = [text for text in texts if keys[text] not in cached]
+    if missing:
+        translated = _translate_google_batch(missing, language_code, batch_only=True)
+        if len(translated) != len(missing) or any(not isinstance(item, str) or not item.strip() for item in translated):
+            raise ValueError('Incomplete original-text translation response')
+        new_values = {keys[text]: value for text, value in zip(missing, translated)}
+        cache.set_many(new_values, ORIGINAL_TEXT_CACHE_TIMEOUT)
+        cached.update(new_values)
+    return [cached[keys[text]] for text in texts]
+
+
 def localized_original_text_payload(book_name, chapter, verse, language_code='en', reference_system='english'):
     """Original-language payload enriched with glosses from a tagged edition in the UI language."""
     source = GLOSS_SOURCE_BY_LANGUAGE.get(str(language_code or '').strip().lower()[:2])
@@ -4502,7 +4582,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v55:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v57:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -4585,14 +4665,14 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             if morphology.get('description'):
                 unresolved_morphology.append((morphology, str(morphology['description']).strip()))
 
+    translation_failed = False
     if unresolved_words or unresolved_components or unresolved_morphology:
         try:
-            from walkasjesus_app.views.user_preferences import _translate_google_batch
             texts_to_translate = _dedupe_preserve_order(
                 text for _, text in unresolved_words + unresolved_components + unresolved_morphology if text
             )
             if texts_to_translate:
-                translated = _translate_google_batch(texts_to_translate, language_code)
+                translated = _translate_original_glosses(texts_to_translate, language_code)
                 translated_by_text = dict(zip(texts_to_translate, translated))
                 for word, text in unresolved_words:
                     if translated_by_text.get(text):
@@ -4603,8 +4683,9 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
                 for morphology, text in unresolved_morphology:
                     if translated_by_text.get(text):
                         morphology['local_description'] = translated_by_text[text].strip()
-        except Exception:
-            pass
+        except (requests.RequestException, ValueError):
+            logging.getLogger(__name__).exception('Cannot translate original-text glosses and grammar.')
+            translation_failed = True
 
     enriched['local_language'] = str(language_code or '')[:2]
     enriched['local_source_name'] = _local_source_name(language_code)
@@ -4624,6 +4705,6 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
     enriched['selected_word'] = next((word for word in enriched['words'] if word['clickable']), None)
     enriched = _original_display_glosses(enriched, book_name, chapter, verse, 'nl', reference_system)
     enriched = _add_openvertaling_usage(enriched)
-    if not enriched['openvertaling_usage_unavailable']:
+    if not enriched['openvertaling_usage_unavailable'] and not translation_failed:
         cache.set(cache_key, enriched, ORIGINAL_TEXT_CACHE_TIMEOUT)
     return enriched

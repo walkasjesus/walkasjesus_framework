@@ -5,6 +5,8 @@
   'use strict';
   var bibleStudyOriginalCache = {};
   var bibleStudyOriginalPending = {};
+  var bibleStudyOriginalPreviewCache = {};
+  var bibleStudyOriginalPreviewPending = {};
   var bsTranslateCache = {};
   var previewSequence = 0;
   function positionNumberingNote($note) {
@@ -141,7 +143,7 @@
         return '<div class="row w-100 bible-study-original-row" data-verse="' + escapeHtml(String(verseNumber)) + '">' +
           '<div class="col-lg-6 mb-2">' +
           '<div class="bible-study-original-card bible-study-original-shell" data-verse="' + escapeHtml(String(verseNumber)) + '" data-range-key="' + escapeHtml(rangeKey) + '">' +
-          '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border">{% trans "Hover / click words" %}</span></div>' +
+          '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border bs-original-interactive-badge" hidden>{% trans "Hover / click words" %}</span></div>' +
           '<div class="bs-original-sentence">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-original-word-cloud">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-meaning-applied" hidden></div>' +
@@ -792,14 +794,15 @@
             '<div class="bs-original-root-head">' +
               (detailUrl ? '<a class="bs-original-strong-link" href="' + escapeHtml(detailUrl) + '"><strong>' + escapeHtml(strongsNumber) + '</strong></a>' : '<strong>' + escapeHtml(strongsNumber) + '</strong>') +
               ((item && item.lemma) ? '<span class="bs-unique-hebrew-css ' + originalTextShared().hebrewLemmaClass(item) + '">' + escapeHtml(item.lemma) + '</span>' : '') +
-              ((!options.isRoot && item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
+              ((!options.isRoot && !options.isHebrewEquivalent && item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
               (metaBits.length ? '<span class="bs-original-count-badge">' + metaBits.join(' · ') + '</span>' : '') +
               bibleStudyExternalLexiconLinksHtml(item, strongsNumber) +
             '</div>' +
-            (options.isRoot && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
-            (options.isRoot && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
-            (options.isRoot ? bibleStudyWordTypeHtml(item) : '') +
-            (options.isRoot && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+            ((options.isRoot || options.isHebrewEquivalent) && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
+            ((options.isRoot || options.isHebrewEquivalent) && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
+            ((options.isRoot || options.isHebrewEquivalent) ? bibleStudyWordTypeHtml(item) : '') +
+            (options.isHebrewEquivalent ? bibleStudyGroundOccurrencesHtml(item, 'hbo') : '') +
+            ((options.isRoot || options.isHebrewEquivalent) && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
               ? bibleStudyDutchSourcesHtml(item) + bibleStudyEnglishSectionHtml(item, meaningsHtml)
               : definitionHtml + meaningsHtml + usageOutlineHtml) +
             gematriaHtml +
@@ -829,7 +832,7 @@
 
       function bibleStudyLxxHebrewEquivalentsHtml(items) {
         return (items || []).map(function(item) {
-          return bibleStudyRelatedWordCardHtml(item, { showCountMeta: true, showUsageOutline: true });
+          return bibleStudyRelatedWordCardHtml(item, { showCountMeta: true, showUsageOutline: true, isHebrewEquivalent: true });
         }).join('');
       }
 
@@ -963,7 +966,7 @@
         var source = languageCode === 'hbo' ? 'TAHOT' : 'TAGNT NA28';
         var text = '{% trans "in __VERSES__ verses" %}'
           .replace('__VERSES__', String(occurrences.verse_count));
-        var code = String(candidate.strongs_number || '');
+        var code = String(candidate.strongs_number || candidate.strong || '');
         var count = Number(occurrences.count) || 0;
         var button = count && code
           ? '<button type="button" class="bs-original-occurrence-button bs-ground-occurrence-button" data-strongs="' +
@@ -1629,6 +1632,26 @@
         maybeApplyStrongsTranslation($detailCard);
       }
 
+      function applyBibleStudyOriginalPreviewToDom(state, payload) {
+        $.each((payload && payload.verses) || {}, function(verseNumber, versePayload) {
+          var rangeKey = bibleStudyOriginalRangeKey(state);
+          var $shell = $root.find('.bible-study-original-shell[data-verse="' + verseNumber + '"]').filter(function() {
+            return $(this).attr('data-range-key') === rangeKey;
+          });
+          var words = versePayload && versePayload.words;
+          if (!$shell.length || $shell.data('versePayload') || !Array.isArray(words) || !words.length) {
+            return;
+          }
+          var languageCode = versePayload.language_code;
+          var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
+          $shell.data('originalPreview', true);
+          $shell.find('.bs-original-sentence').attr('class', sentenceClass).html(
+            '<div class="bs-original-source-badge">' + escapeHtml(String(versePayload.source_bible_name || '')) + '</div>' +
+            buildOriginalSentenceHtml(words, languageCode)
+          );
+        });
+      }
+
       function applyBibleStudyOriginalPayloadToDom(state, payload) {
         var verses = (payload && payload.verses) || {};
         $.each(verses, function(verseNumber, versePayload) {
@@ -1662,6 +1685,7 @@
           var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
 
           $shell.data('versePayload', versePayload || {});
+          $shell.find('.bs-original-interactive-badge').removeAttr('hidden');
           $shell.data('experimentState', $.extend({}, state));
           $shell.find('.bs-meaning-experiment').off('toggle.meaning').on('toggle.meaning', function() {
             if (this.open) {
@@ -1732,7 +1756,49 @@
         return payload;
       }
 
-      function fetchBibleStudyOriginalRange(state, onDone) {
+      function fetchBibleStudyOriginalPreviewRange(state, onPreview) {
+        var rangeKey = bibleStudyOriginalRangeKey(state);
+        if (bibleStudyOriginalPreviewCache[rangeKey]) {
+          onPreview(bibleStudyOriginalPreviewCache[rangeKey]);
+          return;
+        }
+        if (bibleStudyOriginalPreviewPending[rangeKey]) {
+          bibleStudyOriginalPreviewPending[rangeKey].push(onPreview);
+          return;
+        }
+        bibleStudyOriginalPreviewPending[rangeKey] = [onPreview];
+        $.ajax({
+          type: 'POST',
+          url: String($('body').data('original-text-url')),
+          timeout: 20000,
+          dataType: 'json',
+          data: {
+            csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
+            book: state.book,
+            chapter: state.chapter,
+            start_verse: state.startVerse,
+            end_verse: state.endVerse,
+            reference_system: options.referenceSystem || 'english',
+            preview: '1'
+          },
+          success: function(payload) {
+            var callbacks = bibleStudyOriginalPreviewPending[rangeKey];
+            delete bibleStudyOriginalPreviewPending[rangeKey];
+            if (!payload || !payload.verses || typeof payload.verses !== 'object') {
+              console.error('Invalid original-text preview:', payload);
+              return;
+            }
+            bibleStudyOriginalPreviewCache[rangeKey] = payload;
+            callbacks.forEach(function(callback) { callback(payload); });
+          },
+          error: function(xhr, status) {
+            delete bibleStudyOriginalPreviewPending[rangeKey];
+            console.error('Failed to load original-text preview:', status, xhr.status, xhr.responseText);
+          }
+        });
+      }
+
+      function fetchBibleStudyOriginalRange(state, onDone, onPreview) {
         var rangeKey = bibleStudyOriginalRangeKey(state);
         if (bibleStudyOriginalCache[rangeKey]) {
           window.setTimeout(function() {
@@ -1741,6 +1807,9 @@
           return;
         }
 
+        if (onPreview) {
+          fetchBibleStudyOriginalPreviewRange(state, onPreview);
+        }
         if (bibleStudyOriginalPending[rangeKey]) {
           bibleStudyOriginalPending[rangeKey].push(onDone);
           return;
@@ -1753,11 +1822,11 @@
         }
 
         var merged = { verses: {} };
-        function fetchNext(startVerse) {
+        function fetchNext(startVerse, retry) {
           $.ajax({
             type: 'POST',
             url: String($('body').data('original-text-url')),
-            timeout: 20000,
+            timeout: 60000,
             dataType: 'json',
             data: {
               csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
@@ -1803,8 +1872,12 @@
                 finish(merged);
               }
             },
-            error: function(xhr) {
-              console.error('Failed to load original text:', xhr.status, xhr.responseText);
+            error: function(xhr, status) {
+              console.error('Failed to load original text:', status, xhr.status, xhr.responseText);
+              if (status === 'timeout' && !retry) {
+                fetchNext(startVerse, true);
+                return;
+              }
               finish(null, (xhr.responseJSON && xhr.responseJSON.error) || '{% trans "Could not load text at the moment." %}');
             }
           });
@@ -2298,6 +2371,7 @@
           renderOriginalWordDetail($target, payload, 0, true);
         },
         bibleStudyOriginalPanelsHtml: bibleStudyOriginalPanelsHtml,
+        applyBibleStudyOriginalPreviewToDom: applyBibleStudyOriginalPreviewToDom,
         applyBibleStudyOriginalPayloadToDom: applyBibleStudyOriginalPayloadToDom,
         fetchBibleStudyOriginalRange: fetchBibleStudyOriginalRange,
         selectBibleStudyOriginalWord: selectBibleStudyOriginalWord,

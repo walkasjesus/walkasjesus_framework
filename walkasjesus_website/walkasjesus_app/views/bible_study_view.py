@@ -42,6 +42,7 @@ from walkasjesus_app.lib.strongs_service import (
     english_alignment_payload,
     ground_text_occurrences,
     localized_original_text_payload,
+    original_text_preview_payload,
     _hebrew_verse_index,
     english_hebrew_references,
     hebrew_english_references,
@@ -2181,13 +2182,22 @@ class BibleStudyOriginalTextView(View):
         if book_name not in _VALID_BOOK_NAMES:
             return JsonResponse({'error': 'Invalid book'}, status=400)
 
+        preview = request.POST.get('preview') == '1'
+        reference_system = 'hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english'
         verses = {}
         for verse in range(start_verse, end_verse + 1):
-            verses[str(verse)] = localized_original_text_payload(
-                book_name, chapter, verse, getattr(request, 'LANGUAGE_CODE', 'en'),
-                reference_system='hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english',
-            )
+            if preview:
+                verses[str(verse)] = original_text_preview_payload(
+                    book_name, chapter, verse, reference_system=reference_system,
+                )
+            else:
+                verses[str(verse)] = localized_original_text_payload(
+                    book_name, chapter, verse, getattr(request, 'LANGUAGE_CODE', 'en'),
+                    reference_system=reference_system,
+                )
 
+        if preview:
+            return JsonResponse({'verses': verses})
         payload = _compact_original_references(verses) if request.POST.get('compact_references') == '1' else {'verses': verses}
         if request.POST.get('include_reference_metadata') == '1':
             payload['dutch_to_hebrew'] = _study_reference_metadata()['dutch_to_hebrew']

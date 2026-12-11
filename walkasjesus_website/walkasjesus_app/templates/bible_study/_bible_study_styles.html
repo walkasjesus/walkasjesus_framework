@@ -559,10 +559,13 @@
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-original-sentence-token {
-      cursor: pointer;
       border-radius: 0.45rem;
       padding: 0 0.18rem;
       transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-original-sentence-token[data-clickable="1"] {
+      cursor: pointer;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-original-sentence-token.is-hovered,

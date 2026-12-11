@@ -410,7 +410,7 @@ _BROWSER_HEADERS = {
 }
 
 
-def _translate_google_batch(texts, target_language):
+def _translate_google_batch(texts, target_language, *, batch_only=False):
     """Translate a list of texts using Google Translate's extension endpoint (supports multiple q)."""
     if not texts:
         return []
@@ -426,7 +426,7 @@ def _translate_google_batch(texts, target_language):
             params={'client': 'dict-chrome-ex', 'sl': 'en', 'tl': target},
             data=data,
             headers=_BROWSER_HEADERS,
-            timeout=15,
+            timeout=3 if batch_only else 15,
         )
         response.raise_for_status()
         res = response.json()
@@ -435,8 +435,12 @@ def _translate_google_batch(texts, target_language):
                 return [' '.join(str(x) for x in res)]
             elif len(res) == len(texts):
                 return [str(x) for x in res]
+        if batch_only:
+            raise ValueError('Unexpected batch translation response')
     except Exception as exc:
         logger.warning('clients5 batch translation failed: %s', exc)
+        if batch_only:
+            raise
 
     # 2. Fallback: translate.googleapis.com/translate_a/single (item by item)
     results = []

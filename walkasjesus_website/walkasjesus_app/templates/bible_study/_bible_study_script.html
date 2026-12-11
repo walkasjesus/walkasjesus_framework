@@ -79,6 +79,7 @@
   });
   var bibleStudyOriginalPanelsHtml = originalPanels.bibleStudyOriginalPanelsHtml;
   var applyBibleStudyOriginalPayloadToDom = originalPanels.applyBibleStudyOriginalPayloadToDom;
+  var applyBibleStudyOriginalPreviewToDom = originalPanels.applyBibleStudyOriginalPreviewToDom;
   var fetchBibleStudyOriginalRange = originalPanels.fetchBibleStudyOriginalRange;
   var selectBibleStudyOriginalWord = originalPanels.selectBibleStudyOriginalWord;
   var syncOriginalSentenceHover = originalPanels.syncOriginalSentenceHover;
@@ -2569,8 +2570,12 @@
         }
         var $row = $('.bible-study-original-row[data-verse="' + verseNumber + '"]');
         if (!payload) {
-          $row.find('.bs-original-sentence, .bs-original-word-detail')
+          $row.find('.bs-original-word-detail')
             .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+          if (!$row.find('.bible-study-original-shell').data('originalPreview')) {
+            $row.find('.bs-original-sentence')
+              .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+          }
           $row.find('.bs-original-word-cloud').empty();
           return;
         }
@@ -2579,6 +2584,8 @@
         }
         updateOriginalPanelsVisibility();
         syncBibleStudyOriginalToggleButtons();
+      }, function(preview) {
+        applyBibleStudyOriginalPreviewToDom(state, preview);
       });
     });
   }

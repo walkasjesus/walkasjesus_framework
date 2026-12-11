@@ -812,6 +812,20 @@ class BibleStudyPassagesTest(TestCase):
         self.assertEqual(original.call_args.kwargs['reference_system'], 'hebrew')
 
     @patch('walkasjesus_app.views.bible_study_view.localized_original_text_payload')
+    @patch('walkasjesus_app.views.bible_study_view.original_text_preview_payload')
+    def test_original_endpoint_returns_preview_without_waiting_for_details(self, preview, original):
+        preview.return_value = {'language_code': 'hbo', 'words': [{'text': 'word'}]}
+        response = self.client.post(reverse('commandments:bible_study_original_text'), {
+            'book': 'Psalms', 'chapter': 30, 'start_verse': 1, 'end_verse': 2,
+            'reference_system': 'hebrew', 'preview': '1',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'verses': {'1': preview.return_value, '2': preview.return_value}})
+        self.assertEqual(preview.call_count, 2)
+        preview.assert_any_call('Psalms', 30, 1, reference_system='hebrew')
+        original.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.localized_original_text_payload')
     def test_original_endpoint_compacts_repeated_references_without_losing_groups(self, original):
         refs = [f'Gen.1:{i}' for i in range(1, 13)]
         groups = [refs[:2], refs[2:5], refs[5:9], refs[9:]]

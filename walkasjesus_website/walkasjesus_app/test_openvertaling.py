@@ -18,8 +18,10 @@ from walkasjesus_app.models.bibles import BibleTranslation, LocalOpenVertalingBi
 from walkasjesus_app.lib.strongs_service import (
     _normalize_strongs_base_code, _openvertaling_alignment_book, _openvertaling_gloss_reference,
     _original_display_glosses, _add_openvertaling_usage, english_alignment_payload, original_text_payload,
+    original_text_preview_payload,
     localized_original_text_payload, strongs_word_detail, strongs_word_summary, strongs_occurrence_word_detail,
     _stepbible_occurrence_index, _stepbible_occurrence_totals, _load_openvertaling_usage_index, ground_text_occurrences,
+    _stepbible_usage_index,
     _openvertaling_mapping, _WORD_SPLIT_RE, translation_strongs_marker_tokens, _parse_hebrew_word_components,
     _reconcile_tagged_segments, _tagged_segments, _tagged_usage_index,
 )
@@ -33,6 +35,71 @@ from walkasjesus_app.views.user_preferences import ScripturaCommentaryProxyView
 
 
 class OpenVertalingTest(SimpleTestCase):
+    def test_original_preview_matches_full_text_and_source(self):
+        for book, chapter, verse, system in (
+            ('Genesis', 1, 1, 'hebrew'),
+            ('Psalms', 30, 1, 'hebrew'),
+            ('Psalms', 30, 1, 'english'),
+            ('John', 1, 1, 'hebrew'),
+        ):
+            with self.subTest(book=book, chapter=chapter, verse=verse, system=system):
+                preview = original_text_preview_payload(book, chapter, verse, system)
+                full = original_text_payload(book, chapter, verse, system)
+                self.assertEqual(preview['language_code'], full['language_code'])
+                self.assertEqual(preview['source_bible_name'], full['source_bible_name'])
+                self.assertEqual(
+                    [word['sentence_text'] for word in preview['words']],
+                    [word['sentence_text'] for word in full['words']],
+                )
+
+    @patch('walkasjesus_app.lib.strongs_service._stepbible_rows_for_verse', return_value=[])
+    @patch('walkasjesus_app.lib.strongs_service.BibleTranslation')
+    def test_original_preview_respects_missing_row_fallback(self, translations, rows):
+        bible = SimpleNamespace(name='Original', verses=Mock(return_value='λόγος, θεός'))
+        translations.return_value.get.return_value = bible
+        preview = original_text_preview_payload('John', 1, 1, 'english')
+        self.assertEqual([word['text'] for word in preview['words']], ['λόγος', ',', 'θεός'])
+        bible.verses.assert_called_once()
+        bible.verses.reset_mock()
+        preview = original_text_preview_payload('Psalms', 30, 1, 'hebrew')
+        self.assertEqual(preview['words'], [])
+        bible.verses.assert_not_called()
+
+    @override_settings(CACHES={'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'step-index-cache-tests',
+    }})
+    def test_step_indexes_are_reused_and_invalidated_when_source_changes(self):
+        self.addCleanup(_stepbible_usage_index.cache_clear)
+        self.addCleanup(_stepbible_occurrence_totals.cache_clear)
+        _stepbible_usage_index.cache_clear()
+        _stepbible_occurrence_totals.cache_clear()
+        cache.clear()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source_dir = root / 'Translators Amalgamated OT+NT'
+            source_dir.mkdir()
+            source = source_dir / 'test.txt'
+            source.write_text('Gen.1.1#1=word\tH1\n', encoding='utf-8')
+            with patch('walkasjesus_app.lib.strongs_service._stepbible_root', return_value=root), \
+                 patch('walkasjesus_app.lib.strongs_service._STEPBIBLE_OT_FILES', {'Genesis': 'test.txt'}), \
+                 patch('walkasjesus_app.lib.strongs_service._stepbible_occurrence_index',
+                       return_value={'H1': {'Gen.1.1': 2}}) as occurrences:
+                first = _stepbible_usage_index('hebrew')
+                self.assertEqual(first['exact']['H1'], ['Gen.1:1'])
+                self.assertEqual(_stepbible_occurrence_totals('hebrew')['H1']['count'], 2)
+                _stepbible_usage_index.cache_clear()
+                _stepbible_occurrence_totals.cache_clear()
+                with patch.object(Path, 'open', side_effect=AssertionError('source was reread')):
+                    self.assertEqual(_stepbible_usage_index('hebrew'), first)
+                    self.assertEqual(_stepbible_occurrence_totals('hebrew')['H1']['count'], 2)
+                occurrences.assert_called_once()
+                source.write_text('Gen.1.2#1=word\tH2\n', encoding='utf-8')
+                _stepbible_usage_index.cache_clear()
+                _stepbible_occurrence_totals.cache_clear()
+                self.assertEqual(_stepbible_usage_index('hebrew')['exact']['H2'], ['Gen.1:2'])
+                _stepbible_occurrence_totals('hebrew')
+                self.assertEqual(occurrences.call_count, 2)
+
     def test_ground_count_label_translates_with_placeholders(self):
         template = Template('{% load i18n %}{% trans "in __VERSES__ verses" %}')
         with translation.override('nl'):
@@ -410,6 +477,22 @@ class OpenVertalingTest(SimpleTestCase):
                    side_effect=OSError('missing')), self.assertLogs('walkasjesus_app.lib.strongs_service', level='ERROR'):
             result = _add_openvertaling_usage(payload)
         self.assertTrue(result['openvertaling_usage_unavailable'])
+        self.assertEqual(payload, before)
+
+    @patch('walkasjesus_app.lib.strongs_service._openvertaling_usage_index')
+    @patch('walkasjesus_app.lib.strongs_service._tagged_usage_index')
+    def test_greek_equivalents_receive_their_own_dutch_usage(self, sv_usage, ov_usage):
+        sv_usage.return_value = {'H1697': [['woord', 2, ['Gen.1:1']]]}
+        ov_usage.return_value = ({'H1697': [['woorden', 3, ['Gen.1:2']]]}, False)
+        payload = {'words': [{'clickable': True, 'candidates': [{
+            'strongs_number': 'G3056',
+            'lxx_hebrew_equivalents': [{'strong': 'H01697', 'confidence': 94}],
+        }]}]}
+        before = copy.deepcopy(payload)
+        equivalent = _add_openvertaling_usage(payload)['words'][0]['candidates'][0]['lxx_hebrew_equivalents'][0]
+        self.assertEqual(equivalent['local_usage'][0]['references'], ['Gen.1:1'])
+        self.assertEqual(equivalent['openvertaling_usage'][0]['references'], ['Gen.1:2'])
+        self.assertEqual(equivalent['confidence'], 94)
         self.assertEqual(payload, before)
 
     def test_contextual_glosses_and_hebrew_verb_agreement(self):

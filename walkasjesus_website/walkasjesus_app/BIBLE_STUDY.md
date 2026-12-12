@@ -152,31 +152,22 @@ references; on laws it follows the rabbi commentary (or the Bible references
 when no commentary exists).
 Initial HTML rendering does not fetch Sefaria data. A dedicated asynchronous
 endpoint reads the raw, canonical English title, bypassing translated model
-descriptors, and matches it and the primary passage against
-Sefaria's English topic aliases, including common verb/noun forms. A meaningful
-title keyword can also match the start of a longer alias, for example "yoked"
-finds "Yoke of Heaven"; the suggested query stays "Yoke" rather than claiming
-that specific interpretation. Generic filler such as "importance" is excluded.
-It reads the
-public-domain primary text from the bundled tagged KJV, not a remote Bible API
-or the visitor's selected translation. Steps use their first primary reference;
+descriptors. It extracts words directly from the title and public-domain
+primary text in the bundled tagged KJV; neither a Sefaria topic nor a Sefaria
+request is needed to suggest a word. Steps use their first primary reference;
 laws use the first key NT reference, falling back to the first key OT reference.
-Up to six deduplicated keywords favour title matches and longer matching phrases;
-successful suggestions are cached for a day. Missing primary references are
-explicitly reported and use the title alone; missing local text and upstream
-errors produce retryable errors inside the card.
-Aliases matching the same phrase share one keyword. Narrative mentions of
-Jesus/Christ/Messiah contribute only when explicitly present in the title;
-KJV idioms such as "at hand" do not create unrelated Hands topics.
-Common theological concepts supplement the topic catalog, so meaningful terms
-such as striving, perfection, holiness, holy, conduct and called remain searchable
-even without an exact topic title. KJV "conversation" is read as conduct;
-grammatical words such as "because" are excluded. Specific concepts take priority
-over generic God/Lord matches. Catalog synonyms do not replace these explicit
-concepts with a different label. Known interface translations are supplied locally;
-other labels keep the existing automatic translation and original-text toggle.
-Detail fragment caches also vary by the actual render language, independently
-of the canonical English keyword cache.
+
+Up to six deduplicated suggestions prioritize specific title words, reserve a
+place for the primary passage where possible and use repeated passage words
+first. Common grammatical filler is excluded, related inflections are grouped,
+and generic God/Lord matches follow more specific terms. KJV idioms such as
+"at hand" are ignored and "conversation" is interpreted as conduct. These are
+heuristic suggestions, not a guaranteed semantic analysis of the passage.
+Missing primary references are explicitly reported and use the title alone;
+missing local text produces a retryable error inside the card. Known interface
+translations are supplied locally; other labels keep the existing automatic
+translation and original-text toggle. Detail fragment caches vary by the actual
+render language.
 
 Detail study actions share the public control styles: keyword buttons, English
 usage translation, passage-study links, pagination, related topics and Sefaria

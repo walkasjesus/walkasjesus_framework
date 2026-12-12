@@ -39,8 +39,8 @@ from walkasjesus_app.lib.strongs_service import (
     psalm_hebrew_reference,
     psalm_verse_mapping,
 )
-from walkasjesus_app.lib.sefaria import _topic_excerpt, detail_jewish_keywords, jewish_word_explanation
-from walkasjesus_app.views.detail_jewish_sources_view import _primary_passage_text
+from walkasjesus_app.lib.sefaria import _topic_excerpt, jewish_word_explanation
+from walkasjesus_app.views.detail_jewish_sources_view import _primary_passage_text, detail_keywords
 from walkasjesus_app.models import Commandment, LawOfMessiah, LawOfMessiahBibleReference, PrimaryBibleReference
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
@@ -86,24 +86,51 @@ class DetailJewishSourcesTest(TestCase):
         cache.clear()
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
-    def test_keywords_use_title_and_primary_passage_with_aliases(self, topic_index):
+    def test_keywords_use_title_and_primary_passage_without_topic_index(self, topic_index):
         topic_index.return_value = self.topics
-        keywords = detail_jewish_keywords(
+        keywords = detail_keywords(
             'Repent and believe the gospel', 'Repent ye and believe. Love your neighbor. Be righteous. Godhead.',
         )
-        self.assertEqual([item['query'] for item in keywords], ['Repentance', 'Faith', 'Love', 'Justice'])
-        self.assertEqual([item['source'] for item in keywords], ['both', 'both', 'primary', 'primary'])
-        self.assertEqual(keywords[0]['title'], 'Repentance (Teshuvah)')
+        self.assertEqual([item['query'] for item in keywords], ['Repent', 'Believe', 'Gospel', 'Love', 'Neighbor', 'Righteous'])
+        self.assertEqual([item['source'] for item in keywords], ['both', 'both', 'title', 'primary', 'primary', 'primary'])
+        topic_index.assert_not_called()
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_narrative_idioms_do_not_become_unrelated_keywords(self, topic_index):
         topic_index.return_value = self.topics
-        keywords = detail_jewish_keywords(
+        keywords = detail_keywords(
             'Repent', 'From that time Jesus began to preach: Repent, for the kingdom of heaven is at hand.',
         )
-        self.assertEqual([item['query'] for item in keywords], ['Repentance'])
-        explicit = detail_jewish_keywords('Time', 'From that time Jesus began to preach.')
-        self.assertEqual([item['query'] for item in explicit], ['Time'])
+        self.assertEqual([item['query'] for item in keywords], ['Repent', 'Preach', 'Kingdom', 'Heaven'])
+        explicit = detail_keywords('Time', 'From that time Jesus began to preach.')
+        self.assertEqual(explicit[0]['query'], 'Time')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_treat_keyword_precedes_meaningless_topic_matches_for_step_38(self, topic_index):
+        topic_index.return_value = self.topics + [
+            {'slug': 'therefore', 'title': 'Therefore', 'names': ['Therefore']},
+            {'slug': 'like-jacob', 'title': 'Like Jacob', 'names': ['Like Jacob']},
+        ]
+        self.step.title = 'Treat others as you would like to be treated yourself'
+        self.step.save(update_fields=['title'])
+        reference = self.step.primarybiblereference_set.first()
+        reference.book = 'Matthew'
+        reference.begin_chapter = reference.end_chapter = 7
+        reference.begin_verse = reference.end_verse = 12
+        reference.save()
+        for language in ('nl', 'en'):
+            with self.subTest(language=language), translation.override(language):
+                self.client.cookies['django_language'] = language
+                response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+                self.assertEqual(response.status_code, 200)
+                keywords = response.json()['keywords']
+                self.assertEqual(keywords[0]['query'], 'Treat')
+                self.assertEqual(keywords[0]['dictionary_query'], 'Treat')
+                self.assertEqual(keywords[0]['translated_title'], 'Behandel' if language == 'nl' else 'Treat')
+                self.assertNotIn('Therefore', [item['query'] for item in keywords])
+                self.assertNotIn('Like', [item['query'] for item in keywords])
+        self.assertEqual(detail_keywords('Treating others', '')[0]['query'], 'Treat')
+        self.assertEqual(detail_keywords('Treated with care', '')[0]['query'], 'Treat')
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_title_keywords_can_find_multiword_topics_without_generic_filler(self, topic_index):
@@ -112,22 +139,22 @@ class DetailJewishSourcesTest(TestCase):
             {'slug': 'importance', 'title': 'Importance', 'names': ['Importance']},
             {'slug': 'things', 'title': 'Things', 'names': ['Things']},
         ]
-        keywords = detail_jewish_keywords(
+        keywords = detail_keywords(
             'Being Unequally Yoked in Matters of Godly Importance', 'God. These things matter.',
         )
-        self.assertEqual([item['query'] for item in keywords], ['Yoke', 'God'])
+        self.assertEqual([item['query'] for item in keywords], ['Yoke', 'Unequally', 'Godly', 'God'])
         self.assertEqual(keywords[0]['title'], 'Yoke')
-        self.assertEqual(keywords[1]['source'], 'both')
+        self.assertEqual(keywords[-1]['source'], 'primary')
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_keywords_are_bounded_and_deduplicated(self, topic_index):
         topic_index.return_value = self.topics + [{
             'slug': 'mercy-other', 'title': 'Mercy (trait)', 'names': ['Mercy'],
         }]
-        keywords = detail_jewish_keywords(
+        keywords = detail_keywords(
             'Pray and forgive', 'Righteousness, love, mercy, hope, wisdom, and Godhead.',
         )
-        self.assertEqual([item['query'] for item in keywords[:2]], ['Prayer', 'Forgiveness'])
+        self.assertEqual([item['query'] for item in keywords[:2]], ['Pray', 'Forgive'])
         self.assertEqual(len(keywords), 6)
         self.assertEqual(len({item['query'] for item in keywords}), 6)
         self.assertNotIn('God', [item['query'] for item in keywords])
@@ -137,8 +164,8 @@ class DetailJewishSourcesTest(TestCase):
         topic_index.return_value = self.topics + [{
             'slug': 'god-alias', 'title': 'God', 'names': ['Blessed'],
         }]
-        keywords = detail_jewish_keywords('Blessed are they who hunger for righteousness', '')
-        self.assertEqual(keywords[0]['query'], 'Justice')
+        keywords = detail_keywords('Blessed are they who hunger for righteousness', '')
+        self.assertEqual([item['query'] for item in keywords], ['Blessed', 'Hunger', 'Righteousness'])
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_dictionary_keywords_preserve_title_words_instead_of_sefaria_topic_names(self, topic_index):
@@ -146,17 +173,17 @@ class DetailJewishSourcesTest(TestCase):
             {'slug': 'tzaddik', 'title': 'Tsaddik', 'names': ['Righteousness']},
             {'slug': 'ol-malchut-shamayim', 'title': 'Ol Malchut Shamayim', 'names': ['Yoke of Heaven']},
         ]
-        keywords = detail_jewish_keywords('Hunger for righteousness and being yoked', '')
-        self.assertEqual([item['query'] for item in keywords], ['Tsaddik', 'Yoke'])
-        self.assertEqual([item['dictionary_query'] for item in keywords], ['Righteousness', 'Yoke'])
-        primary = detail_jewish_keywords('Blessed', 'They thirst for righteousness.')
-        self.assertEqual(primary[0]['dictionary_query'], 'Righteousness')
+        keywords = detail_keywords('Hunger for righteousness and being yoked', '')
+        self.assertEqual([item['query'] for item in keywords], ['Hunger', 'Righteousness', 'Yoke'])
+        self.assertEqual([item['dictionary_query'] for item in keywords], ['Hunger', 'Righteousness', 'Yoke'])
+        primary = detail_keywords('Blessed', 'They thirst for righteousness.')
+        self.assertEqual(primary[-1]['dictionary_query'], 'Righteousness')
         self.step.title = 'Hunger for righteousness'
         self.step.save(update_fields=['title'])
         self.client.cookies['django_language'] = 'nl'
         with translation.override('nl'):
             response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
-        keyword = response.json()['keywords'][0]
+        keyword = next(item for item in response.json()['keywords'] if item['query'] == 'Righteousness')
         self.assertEqual(keyword['dictionary_query'], 'Righteousness')
         self.assertEqual(keyword['translated_dictionary_title'], 'Gerechtigheid')
 
@@ -209,7 +236,7 @@ class DetailJewishSourcesTest(TestCase):
         response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['primary_reference'], 'Mark 1:15')
-        self.assertEqual([item['query'] for item in response.json()['keywords'][:2]], ['Repentance', 'Faith'])
+        self.assertEqual([item['query'] for item in response.json()['keywords'][:2]], ['Repent', 'Believe'])
         self.assertEqual(response.json()['keywords'][0]['source'], 'both')
         self.assertFalse(response.json()['warning'])
 
@@ -250,15 +277,40 @@ class DetailJewishSourcesTest(TestCase):
                 self.assertIn('error', response.json())
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
-    def test_upstream_failure_does_not_cache_a_successful_empty_result(self, topic_index):
-        topic_index.side_effect = [requests.RequestException('unavailable'), self.topics]
+    def test_keyword_endpoint_does_not_depend_on_sefaria_availability(self, topic_index):
+        topic_index.side_effect = requests.RequestException('unavailable')
         url = reverse('commandments:commandment_jewish_sources', args=[self.step.pk])
-        with self.assertLogs('walkasjesus_app.views.detail_jewish_sources_view', level='WARNING'):
-            response = self.client.get(url)
-        self.assertEqual(response.status_code, 503)
-        retry = self.client.get(url)
-        self.assertEqual(retry.status_code, 200)
-        self.assertTrue(retry.json()['keywords'])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['keywords'])
+        topic_index.assert_not_called()
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index', side_effect=requests.RequestException('unavailable'))
+    def test_unlisted_title_and_primary_words_remain_searchable(self, topic_index):
+        keywords = detail_keywords('Nurture friendships and cultivate patience',
+                                   'Encourage neighbors and share kindness.')
+        self.assertEqual([item['query'] for item in keywords],
+                         ['Nurture', 'Friendships', 'Cultivate', 'Patience', 'Encourage', 'Neighbors'])
+        self.assertTrue(all(item['query'] == item['dictionary_query'] and not item['slug'] for item in keywords))
+        topic_index.assert_not_called()
+
+    def test_title_variants_are_deduplicated_and_primary_terms_reserved(self):
+        keywords = detail_keywords('Encourage and encouraging friends with kindness and patience and courage',
+                                   'Show mercy and kindness to strangers.')
+        self.assertEqual(sum(item['query'].lower().startswith('encourag') for item in keywords), 1)
+        self.assertEqual(len(keywords), 6)
+        self.assertEqual(keywords[-1]['source'], 'primary')
+
+    def test_short_meaningful_title_word_and_empty_inputs(self):
+        keywords = detail_keywords('Go and preach the gospel', 'Jesus said go and preach.')
+        self.assertEqual([item['query'] for item in keywords[:3]], ['Go', 'Preach', 'Gospel'])
+        self.assertEqual(keywords[0]['source'], 'both')
+        self.assertEqual(detail_keywords('Therefore, be as you are', ''), [])
+
+    def test_primary_king_james_verb_forms_are_searchable(self):
+        keywords = detail_keywords('Go and preach the gospel', 'He that believeth and speaketh.')
+        self.assertEqual([item['query'] for item in keywords],
+                         ['Go', 'Preach', 'Gospel', 'Believe', 'Speak'])
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'sefaria-tests'}})

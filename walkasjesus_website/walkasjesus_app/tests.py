@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
+import requests
 from bible_lib import BibleBooks as BibleLibBibleBooks
 from django.conf import settings
 from django.contrib import admin
@@ -43,6 +44,7 @@ from walkasjesus_app.lib.strongs_service import (
     _refine_kjv_assignments,
     _step_reference_to_display,
     _stepbible_rows_for_verse,
+    _translate_original_glosses,
     english_alignment_payload,
     localized_original_text_payload,
     original_text_payload,
@@ -64,6 +66,7 @@ from walkasjesus_app.views.user_preferences import (
     ScripturaCommentaryProxyView,
     _append_unique_commentary,
     _translate_commentary_text,
+    _translate_google_batch,
 )
 from walkasjesus_app.views.user_preferences import BibleTranslationsForLanguageView
 
@@ -824,7 +827,43 @@ class EnglishWordAlignmentTestCase(TestCase):
     },
 })
 class DutchOriginalTextTestCase(TestCase):
-    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang: texts)
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    def test_original_gloss_translations_are_reused_across_verses(self, translate):
+        cache.clear()
+        translate.side_effect = [['een', 'twee'], ['drie']]
+        self.assertEqual(_translate_original_glosses(['one', 'two'], 'nl'), ['een', 'twee'])
+        self.assertEqual(_translate_original_glosses(['two', 'three'], 'nl'), ['twee', 'drie'])
+        self.assertEqual(translate.call_count, 2)
+        translate.assert_called_with(['three'], 'nl', batch_only=True)
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    @patch('walkasjesus_app.lib.strongs_service._add_openvertaling_usage')
+    @patch('walkasjesus_app.lib.strongs_service._original_display_glosses')
+    @patch('walkasjesus_app.lib.strongs_service._tagged_usage_index', return_value={})
+    @patch('walkasjesus_app.lib.strongs_service._tagged_run_assignments', return_value=[])
+    @patch('walkasjesus_app.lib.strongs_service._tagged_segments', return_value=[])
+    @patch('walkasjesus_app.lib.strongs_service.original_text_payload')
+    def test_translation_timeout_returns_text_without_caching_incomplete_translation(
+        self, original, segments, assignments, usage, glosses, add_usage, translate,
+    ):
+        cache.clear()
+        original.return_value = {'words': [{
+            'text': 'word', 'clickable': True, 'context_gloss': 'beginning',
+            'candidates': [], 'word_components': [], 'hebrew_letters': [], 'grammar_details': [],
+        }]}
+        glosses.side_effect = lambda payload, *args: payload
+        add_usage.side_effect = lambda payload: {**payload, 'openvertaling_usage_unavailable': False}
+        translate.side_effect = [requests.Timeout('timeout'), ['begin']]
+
+        with self.assertLogs('walkasjesus_app.lib.strongs_service', level='ERROR'):
+            first = localized_original_text_payload('Genesis', 1, 1, 'nl')
+        self.assertEqual(first['words'][0]['text'], 'word')
+        second = localized_original_text_payload('Genesis', 1, 1, 'nl')
+        self.assertEqual(second['words'][0]['local_gloss'], 'begin')
+        self.assertEqual(translate.call_count, 2)
+        self.assertTrue(translate.call_args.kwargs['batch_only'])
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang, **kwargs: texts)
     def test_localized_payload_uses_linked_openvertaling_without_replacing_concordance(self, translate):
         payload = localized_original_text_payload('Genesis', 29, 32, 'nl')
         word = next(word for word in payload['words'] if any(
@@ -1587,7 +1626,7 @@ class DutchOriginalTextTestCase(TestCase):
     @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
     def test_dutch_payload_localizes_grammatical_component_glosses(self, mock_translate_batch):
         cache.clear()
-        mock_translate_batch.side_effect = lambda texts, language: [f'NL: {text}' for text in texts]
+        mock_translate_batch.side_effect = lambda texts, language, **kwargs: [f'NL: {text}' for text in texts]
         word = localized_original_text_payload('Leviticus', 26, 36, 'nl')['words'][1]
 
         self.assertEqual([part['local_gloss'] for part in word['word_components']], ['NL: in', 'jullie'])
@@ -1968,6 +2007,13 @@ class StrongsServiceFallbackTestCase(TestCase):
                         'percentage': 9.9,
                         'confidence': 63,
                     },
+                    {
+                        'strong': 'H6258',
+                        'transliteration': 'attah',
+                        'count': 20,
+                        'percentage': 2.0,
+                        'confidence': 40,
+                    },
                 ],
             }
         }
@@ -1982,6 +2028,12 @@ class StrongsServiceFallbackTestCase(TestCase):
         self.assertGreater(len(candidate['lxx_hebrew_equivalents'][0]['possible_meanings']), 0)
         self.assertGreater(len(candidate['lxx_hebrew_equivalents'][0]['usage_outline']), 0)
         self.assertIn('/lexicon/h1697/', candidate['lxx_hebrew_equivalents'][0]['blueletter_url'])
+        equivalent = candidate['lxx_hebrew_equivalents'][2]
+        self.assertEqual(equivalent['transliteration'], 'attah')
+        self.assertEqual(equivalent['pronunciation'], "at-taw'")
+        self.assertEqual(equivalent['word_type']['kind'], 'adverb')
+        self.assertEqual(equivalent['original_occurrences'], {'count': 433, 'verse_count': 422})
+        self.assertEqual(equivalent['count'], 20)
 
     def test_original_text_payload_dedupes_normalized_strongs_candidates(self):
         payload = original_text_payload('JohnFirstBook', 2, 3)
@@ -3296,6 +3348,24 @@ class BibleStudyLanguageCoverageTestCase(SimpleTestCase):
 
 
 class CommentaryTranslationViewTestCase(SimpleTestCase):
+    @patch('walkasjesus_app.views.user_preferences.requests.post')
+    def test_batch_translation_can_translate_dutch_to_english(self, post):
+        post.return_value.json.return_value = ['repentance']
+        self.assertEqual(_translate_google_batch(['bekering'], 'en', batch_only=True, source_language='nl'),
+                         ['repentance'])
+        self.assertEqual(post.call_args.kwargs['params']['sl'], 'nl')
+        self.assertEqual(post.call_args.kwargs['params']['tl'], 'en')
+
+    @patch('walkasjesus_app.views.user_preferences.requests.get')
+    @patch('walkasjesus_app.views.user_preferences.requests.post')
+    def test_original_text_batch_timeout_does_not_retry_each_word(self, post, get):
+        post.side_effect = requests.Timeout('timeout')
+        with self.assertLogs('walkasjesus_app.views.user_preferences', level='WARNING'):
+            with self.assertRaises(requests.Timeout):
+                _translate_google_batch(['one', 'two'], 'nl', batch_only=True)
+        self.assertEqual(post.call_args.kwargs['timeout'], 3)
+        get.assert_not_called()
+
     @patch('walkasjesus_app.views.user_preferences._translate_commentary_text')
     def test_translation_endpoint_machine_translates_commentary_text(self, mock_translate_commentary_text):
         cache.clear()
@@ -3339,6 +3409,31 @@ class CommentaryTranslationViewTestCase(SimpleTestCase):
         self.assertEqual(payload['translations']['seed'], 'zaad')
         self.assertEqual(payload['translations']['sowing'], 'zaaien')
         mock_translate_batch.assert_called_once_with(['seed', 'sowing'], 'nl')
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    def test_strict_translation_does_not_return_original_on_provider_failure(self, translate_batch):
+        cache.clear()
+        translate_batch.side_effect = requests.Timeout('unavailable')
+        with self.assertLogs('walkasjesus_app.views.user_preferences', level='ERROR'):
+            response = self.client.post(reverse('commandments:commentary_translate'), {
+                'texts': json.dumps(['seed']), 'target_language': 'nl', 'strict': '1',
+            })
+        self.assertEqual(response.status_code, 503)
+        translate_batch.assert_called_once_with(['seed'], 'nl', batch_only=True)
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    def test_strict_translation_returns_translated_texts(self, translate_batch):
+        cache.clear()
+        translate_batch.return_value = ['zaad']
+        response = self.client.post(reverse('commandments:commentary_translate'), {
+            'texts': json.dumps(['seed', 'seed']), 'target_language': 'nl', 'strict': '1',
+        })
+        self.assertEqual(response.json()['translations'], {'seed': 'zaad'})
+        translate_batch.assert_called_once_with(['seed'], 'nl', batch_only=True)
+        self.client.post(reverse('commandments:commentary_translate'), {
+            'texts': json.dumps(['seed']), 'target_language': 'nl', 'strict': '1',
+        })
+        self.assertEqual(translate_batch.call_count, 1)
 
 
 class CommentaryCoverageForGenesisTestCase(TestCase):

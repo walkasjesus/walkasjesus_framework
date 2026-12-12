@@ -1,0 +1,28 @@
+{% load i18n static %}
+<div id="jewishsources" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+    <div class="our-services-wrapper mb-60">
+        <div class="services-inner">
+            <div class="our-services-img">
+                <img src="{% static 'images/s_jew.png' %}" width="65" alt="">
+            </div>
+            <div class="our-services-text waj-study-panels law-filter-card detail-jewish-sources" data-detail-jewish-context-url="{{ jewish_context_url }}">
+                <h4>{% trans 'Jewish Sources' %}</h4>
+                <p class="small text-muted">{% trans 'Explore Jewish perspectives using keywords from the title and primary Bible passage (KJV). These are thematic connections, not an explanation of this commandment.' %}</p>
+                <div class="detail-jewish-keywords detail-study-keywords bs-sefaria-section mb-3" aria-live="polite" aria-busy="true">
+                    <div class="bs-sefaria-content">
+                        <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {% trans 'Loading keyword suggestions...' %}
+                    </div>
+                </div>
+                <div class="bs-word-search-panel bs-search-method-panel mb-3" data-search-kind="sefaria">
+                    <label for="bs-sefaria-search-input" class="form-label">{% trans 'Search Sefaria texts, topics and terms. Sefaria is an online library of Jewish texts.' %}</label>
+                    {% include "bible_study/_search_translation_note.html" %}
+                    <div class="bs-word-search-row">
+                        <input id="bs-sefaria-search-input" class="form-control bible-study-number-input" type="text" maxlength="120" placeholder="{% trans 'Search Jewish sources' %}">
+                        <button id="bs-sefaria-search-btn" type="button" class="btn commentary-action-btn bs-word-search-btn"><i class="fa fa-search"></i> {% trans 'Search' %}</button>
+                    </div>
+                </div>
+                <div id="bs-sefaria-search-results" class="bs-sefaria-section" aria-live="polite"></div>
+            </div>
+        </div>
+    </div>
+</div>

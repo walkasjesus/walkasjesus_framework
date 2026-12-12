@@ -1,0 +1,5 @@
+{% load i18n %}
+{% get_current_language as search_note_language %}
+{% if search_note_language|slice:":2" == 'nl' %}
+<p class="sefaria-attribution bs-search-translation-note mb-2"><em>{% trans 'Dutch search terms are automatically translated into English.' %}</em></p>
+{% endif %}

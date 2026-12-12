@@ -3,6 +3,7 @@ from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.translation import override
+from unittest.mock import patch
 
 from walkasjesus_app.models import (
     BibleBooks,
@@ -59,6 +60,62 @@ class DutchTranslationPagesTest(TestCase):
 
     def setUp(self):
         cache.clear()
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_detail_jewish_sources_render_without_loading_sefaria(self, topic_index):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = 'nl'
+        with override('nl'):
+            pages = [
+                ('commandments:detail', 'commandments:commandment_jewish_sources', self.step_id),
+                ('commandments:law_of_messiah_detail', 'commandments:law_of_messiah_jewish_sources', self.law_id),
+            ]
+            for page_name, context_name, pk in pages:
+                with self.subTest(page_name=page_name):
+                    response = self.client.get(reverse(page_name, args=[pk]))
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, 'Joodse Bronnen')
+                    self.assertContains(response, 'href="#jewishsources"')
+                    self.assertContains(response, 'images/s_jew.png')
+                    self.assertContains(response, '<h4>Strong-woordenboek</h4>')
+                    self.assertContains(response, 'href="#strongdictionary"')
+                    self.assertContains(response, 'images/s_aleph.png')
+                    self.assertContains(response, f'data-dictionary-search-url="{reverse("commandments:bible_study_search")}"')
+                    self.assertContains(response, f'data-detail-jewish-context-url="{reverse(context_name, args=[pk])}"')
+                    html = response.content.decode()
+                    dictionary = html[html.index('id="strongdictionary"'):html.index('id="jewishsources"')]
+                    self.assertIn('id="detail-dictionary-search-input"', dictionary)
+                    self.assertNotIn('bs-dictionary-search-bible', dictionary)
+                    self.assertLess(html.index('id="biblereferences"'), html.index('id="jewishsources"'))
+        topic_index.assert_not_called()
+
+    def test_law_jewish_sources_follow_rabbi_commentary(self):
+        law = LawOfMessiah.objects.get(pk=self.law_id)
+        law.commentary_rudolph = 'Rabbi commentary'
+        law.save(update_fields=['commentary_rudolph'])
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = 'en'
+        with override('en'):
+            response = self.client.get(reverse('commandments:law_of_messiah_detail', args=[self.law_id]))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertLess(html.index('id="commentary"'), html.index('id="jewishsources"'))
+        self.assertLess(html.index('href="#commentary"'), html.index('href="#jewishsources"'))
+
+    def test_detail_jewish_sources_labels_follow_the_render_language(self):
+        for page_name, pk in [
+            ('commandments:detail', self.step_id),
+            ('commandments:law_of_messiah_detail', self.law_id),
+        ]:
+            for language, label in [('nl', 'Joodse Bronnen'), ('en', 'Jewish Sources'), ('nl', 'Joodse Bronnen')]:
+                with self.subTest(page_name=page_name, language=language), override(language):
+                    self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                    response = self.client.get(reverse(page_name, args=[pk]))
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, f'<h4>{label}</h4>')
+                    html = response.content.decode()
+                    self.assertEqual(html.count('class="sefaria-attribution bs-search-translation-note mb-2"'),
+                                     2 if language == 'nl' else 0)
+                    if language == 'nl':
+                        self.assertContains(response, '<em>Nederlandse zoektermen worden automatisch naar het Engels vertaald.</em>', count=2)
 
     def test_site_settings_offer_translated_typography_controls(self):
         for language, labels in [

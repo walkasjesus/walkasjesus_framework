@@ -39,8 +39,719 @@ from walkasjesus_app.lib.strongs_service import (
     psalm_hebrew_reference,
     psalm_verse_mapping,
 )
+from walkasjesus_app.lib.sefaria import _topic_excerpt, detail_jewish_keywords, jewish_word_explanation
+from walkasjesus_app.views.detail_jewish_sources_view import _primary_passage_text
+from walkasjesus_app.models import Commandment, LawOfMessiah, LawOfMessiahBibleReference, PrimaryBibleReference
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
+
+
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'detail-jewish-tests'}})
+class DetailJewishSourcesTest(TestCase):
+    topics = [
+        {'slug': 'teshuvah', 'title': 'Repentance (Teshuvah)', 'names': ['Repentance', 'Repent']},
+        {'slug': 'faith', 'title': 'Faith', 'names': ['Faith', 'Belief', 'Believing']},
+        {'slug': 'love', 'title': 'Love', 'names': ['Love']},
+        {'slug': 'prayer', 'title': 'Prayer', 'names': ['Prayer']},
+        {'slug': 'forgiveness', 'title': 'Forgiveness', 'names': ['Forgiveness', 'Forgiving']},
+        {'slug': 'justice', 'title': 'Justice', 'names': ['Justice', 'Righteousness']},
+        {'slug': 'mercy', 'title': 'Mercy', 'names': ['Mercy']},
+        {'slug': 'hope', 'title': 'Hope', 'names': ['Hope']},
+        {'slug': 'wisdom', 'title': 'Wisdom', 'names': ['Wisdom']},
+        {'slug': 'god', 'title': 'God', 'names': ['God']},
+        {'slug': 'beliefs', 'title': 'Beliefs', 'names': ['Belief', 'Believing']},
+        {'slug': 'hands', 'title': 'Hands', 'names': ['Hands']},
+        {'slug': 'time', 'title': 'Time', 'names': ['Time']},
+        {'slug': 'jesus', 'title': 'Jesus', 'names': ['Jesus']},
+    ]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.step = Commandment.objects.create(id=9876, title='Repent and believe the gospel')
+        PrimaryBibleReference.objects.create(
+            commandment=cls.step, book='Mark',
+            begin_chapter=1, begin_verse=15, end_chapter=1, end_verse=15,
+        )
+        cls.law = LawOfMessiah.objects.create(id='TEST-JEW', title='Love your neighbor')
+        cls.nt = LawOfMessiahBibleReference.objects.create(
+            law_of_messiah=cls.law, reference_type=LawOfMessiahBibleReference.TYPE_KEY_NT,
+            book='Mark', begin_chapter=1, begin_verse=15, end_chapter=1, end_verse=15,
+        )
+        cls.ot = LawOfMessiahBibleReference.objects.create(
+            law_of_messiah=cls.law, reference_type=LawOfMessiahBibleReference.TYPE_KEY_OT,
+            book='Leviticus', begin_chapter=19, begin_verse=18, end_chapter=19, end_verse=18,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_keywords_use_title_and_primary_passage_with_aliases(self, topic_index):
+        topic_index.return_value = self.topics
+        keywords = detail_jewish_keywords(
+            'Repent and believe the gospel', 'Repent ye and believe. Love your neighbor. Be righteous. Godhead.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Repentance', 'Faith', 'Love', 'Justice'])
+        self.assertEqual([item['source'] for item in keywords], ['both', 'both', 'primary', 'primary'])
+        self.assertEqual(keywords[0]['title'], 'Repentance (Teshuvah)')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_narrative_idioms_do_not_become_unrelated_keywords(self, topic_index):
+        topic_index.return_value = self.topics
+        keywords = detail_jewish_keywords(
+            'Repent', 'From that time Jesus began to preach: Repent, for the kingdom of heaven is at hand.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Repentance'])
+        explicit = detail_jewish_keywords('Time', 'From that time Jesus began to preach.')
+        self.assertEqual([item['query'] for item in explicit], ['Time'])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_title_keywords_can_find_multiword_topics_without_generic_filler(self, topic_index):
+        topic_index.return_value = self.topics + [
+            {'slug': 'ol-malchut-shamayim', 'title': 'Ol Malchut Shamayim', 'names': ['Ol Malchut Shamayim', 'Yoke of Heaven']},
+            {'slug': 'importance', 'title': 'Importance', 'names': ['Importance']},
+            {'slug': 'things', 'title': 'Things', 'names': ['Things']},
+        ]
+        keywords = detail_jewish_keywords(
+            'Being Unequally Yoked in Matters of Godly Importance', 'God. These things matter.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Yoke', 'God'])
+        self.assertEqual(keywords[0]['title'], 'Yoke')
+        self.assertEqual(keywords[1]['source'], 'both')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_keywords_are_bounded_and_deduplicated(self, topic_index):
+        topic_index.return_value = self.topics + [{
+            'slug': 'mercy-other', 'title': 'Mercy (trait)', 'names': ['Mercy'],
+        }]
+        keywords = detail_jewish_keywords(
+            'Pray and forgive', 'Righteousness, love, mercy, hope, wisdom, and Godhead.',
+        )
+        self.assertEqual([item['query'] for item in keywords[:2]], ['Prayer', 'Forgiveness'])
+        self.assertEqual(len(keywords), 6)
+        self.assertEqual(len({item['query'] for item in keywords}), 6)
+        self.assertNotIn('God', [item['query'] for item in keywords])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_specific_title_concepts_precede_generic_divine_aliases(self, topic_index):
+        topic_index.return_value = self.topics + [{
+            'slug': 'god-alias', 'title': 'God', 'names': ['Blessed'],
+        }]
+        keywords = detail_jewish_keywords('Blessed are they who hunger for righteousness', '')
+        self.assertEqual(keywords[0]['query'], 'Justice')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_dictionary_keywords_preserve_title_words_instead_of_sefaria_topic_names(self, topic_index):
+        topic_index.return_value = [
+            {'slug': 'tzaddik', 'title': 'Tsaddik', 'names': ['Righteousness']},
+            {'slug': 'ol-malchut-shamayim', 'title': 'Ol Malchut Shamayim', 'names': ['Yoke of Heaven']},
+        ]
+        keywords = detail_jewish_keywords('Hunger for righteousness and being yoked', '')
+        self.assertEqual([item['query'] for item in keywords], ['Tsaddik', 'Yoke'])
+        self.assertEqual([item['dictionary_query'] for item in keywords], ['Righteousness', 'Yoke'])
+        primary = detail_jewish_keywords('Blessed', 'They thirst for righteousness.')
+        self.assertEqual(primary[0]['dictionary_query'], 'Righteousness')
+        self.step.title = 'Hunger for righteousness'
+        self.step.save(update_fields=['title'])
+        self.client.cookies['django_language'] = 'nl'
+        with translation.override('nl'):
+            response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        keyword = response.json()['keywords'][0]
+        self.assertEqual(keyword['dictionary_query'], 'Righteousness')
+        self.assertEqual(keyword['translated_dictionary_title'], 'Gerechtigheid')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_a14_uses_canonical_title_in_both_interface_languages(self, topic_index):
+        topic_index.return_value = self.topics + [
+            {'slug': 'wholeness', 'title': 'Wholeness', 'names': ['Perfection']},
+            {'slug': 'holiness', 'title': 'Holiness', 'names': ['Holiness']},
+            {'slug': 'ki', 'title': 'Ki', 'names': ['Because']},
+            {'slug': 'speeches1', 'title': 'Speeches', 'names': ['Conversation']},
+        ]
+        self.law.title = "Aspiring to God's Perfection & Holiness"
+        self.law.save(update_fields=['title'])
+        self.nt.book = 'PeterFirstBook'
+        self.nt.begin_verse = 15
+        self.nt.end_verse = 16
+        self.nt.save()
+        expected = {'Striving', 'Perfection', 'Holiness', 'Holy', 'Conduct', 'Called'}
+        for language in ('nl', 'en'):
+            with self.subTest(language=language), translation.override(language):
+                self.client.cookies['django_language'] = language
+                if language == 'nl':
+                    self.assertNotEqual(LawOfMessiah.objects.get(pk=self.law.pk).title, "Aspiring to God's Perfection & Holiness")
+                response = self.client.get(reverse('commandments:law_of_messiah_jewish_sources', args=[self.law.pk]))
+                self.assertEqual(response.status_code, 200)
+                keywords = response.json()['keywords']
+                self.assertEqual({item['query'] for item in keywords}, expected)
+                self.assertEqual(len(keywords), 6)
+                self.assertEqual([item['query'] for item in keywords[:3]], ['Striving', 'Perfection', 'Holiness'])
+                if language == 'nl':
+                    self.assertEqual({item['translated_title'] for item in keywords}, {
+                        'Streven', 'Perfectie', 'Heiligheid', 'Heilig', 'Levenswandel', 'Geroepen',
+                    })
+
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._tagged_book')
+    def test_primary_passage_reads_only_its_local_verse_range(self, tagged_book):
+        tagged_book.return_value = {
+            '1': {'1': [['', ['outside']]], '2': [['G1', ['repent']]], '3': [['G2', ['believe']]]},
+            '2': {'1': [['G3', ['love']]], '2': [['', ['outside']]]},
+        }
+        reference = SimpleNamespace(
+            book='Mark', begin_chapter=1, begin_verse=2, end_chapter=2, end_verse=1,
+        )
+        self.assertEqual(_primary_passage_text(reference), 'repent believe love')
+        tagged_book.assert_called_once_with('kjv', 'Mark')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_step_endpoint_uses_bundled_primary_text(self, topic_index):
+        topic_index.return_value = self.topics
+        response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['primary_reference'], 'Mark 1:15')
+        self.assertEqual([item['query'] for item in response.json()['keywords'][:2]], ['Repentance', 'Faith'])
+        self.assertEqual(response.json()['keywords'][0]['source'], 'both')
+        self.assertFalse(response.json()['warning'])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._primary_passage_text')
+    def test_law_endpoint_prefers_key_nt_and_then_key_ot(self, passage_text, topic_index):
+        topic_index.return_value = self.topics
+        passage_text.return_value = 'Love thy neighbour as thyself.'
+        url = reverse('commandments:law_of_messiah_jewish_sources', args=[self.law.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(passage_text.call_args.args[0].pk, self.nt.pk)
+        self.assertEqual(response.json()['keywords'][0]['source'], 'both')
+        self.nt.delete()
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(passage_text.call_args.args[0].pk, self.ot.pk)
+        self.assertEqual(response.json()['primary_reference'], 'Leviticus 19:18')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_missing_primary_passage_explicitly_uses_title_only(self, topic_index):
+        topic_index.return_value = self.topics
+        self.step.primarybiblereference_set.all().delete()
+        response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['warning'])
+        self.assertFalse(response.json()['primary_reference'])
+        self.assertTrue(all(item['source'] == 'title' for item in response.json()['keywords']))
+
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._tagged_book')
+    def test_missing_local_text_is_an_explicit_error(self, tagged_book):
+        for chapters in ({}, {'1': {'15': [['G1', []]]}}):
+            with self.subTest(chapters=chapters):
+                tagged_book.return_value = chapters
+                with self.assertLogs('walkasjesus_app.views.detail_jewish_sources_view', level='WARNING'):
+                    response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+                self.assertEqual(response.status_code, 503)
+                self.assertIn('error', response.json())
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_upstream_failure_does_not_cache_a_successful_empty_result(self, topic_index):
+        topic_index.side_effect = [requests.RequestException('unavailable'), self.topics]
+        url = reverse('commandments:commandment_jewish_sources', args=[self.step.pk])
+        with self.assertLogs('walkasjesus_app.views.detail_jewish_sources_view', level='WARNING'):
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 503)
+        retry = self.client.get(url)
+        self.assertEqual(retry.status_code, 200)
+        self.assertTrue(retry.json()['keywords'])
+
+
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'sefaria-tests'}})
+class SefariaWordExplanationTest(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_exact_topics_related_teshuvah_and_public_domain_dictionary(self, get_json):
+        def response(path, params=None):
+            if '/api/words/' in path:
+                return [
+                    {'headword': 'שׁוּב I', 'parent_lexicon': 'Jastrow Dictionary',
+                     'parent_lexicon_details': {'version_title': 'London, Luzac, 1903'},
+                     'content': {'senses': [{'definition': '<i>to return</i> (<i>to God</i>)<i>; to repent</i>. '
+                                                           '<a href="/Sotah">Sotah</a>'}]},
+                     'refs': ['Sotah 10b:12']},
+                    {'headword': 'שׁוּב', 'parent_lexicon': 'Klein Dictionary',
+                     'content': {'senses': [{'definition': 'copyrighted'}]}},
+                ]
+            if '/api/name/' in path:
+                return {'completion_objects': [
+                    {'title': 'שוב', 'key': 'returning', 'type': 'Topic'},
+                    {'title': 'שובה', 'key': 'shabbat-shuvah', 'type': 'Topic'},
+                ]}
+            if '/api/topics/' in path:
+                slug = path.rsplit('/', 1)[-1]
+                return {'slug': slug, 'primaryTitle': {'en': slug}, 'numSources': 3, 'refs': [
+                    {'ref': 'Example 1:1', 'order': {'curatedPrimacy': {'en': 1}},
+                     'descriptions': {'en': {'title': 'Example'}}}
+                ]}
+            self.fail(path)
+
+        get_json.side_effect = response
+        result = jewish_word_explanation('שׁוּב', 'H7725')
+        self.assertEqual(result['dictionary'][0]['meanings'], ['to return (to God); to repent'])
+        self.assertEqual(len(result['dictionary']), 1)
+        self.assertEqual([topic['title'] for topic in result['topics']], ['returning', 'teshuvah'])
+        self.assertTrue(result['topics'][1]['related'])
+        self.assertEqual(result['unavailable'], [])
+        count = get_json.call_count
+        self.assertEqual(jewish_word_explanation('שׁוּב', 'H7725'), result)
+        self.assertEqual(get_json.call_count, count)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_lazy_curated_sources_and_verified_public_domain_version(self, get_json):
+        def response(path, params=None):
+            if '/api/words/' in path:
+                return []
+            if '/api/name/' in path:
+                return {'completion_objects': [{'title': 'דפק', 'key': 'knocking', 'type': 'Topic'}]}
+            if '/api/topics/' in path:
+                return {'slug': 'knocking', 'primaryTitle': {'en': 'Knocking'},
+                        'refs': [
+                            {'ref': 'Example 1:1', 'order': {'curatedPrimacy': {'en': 1}},
+                             'descriptions': {'en': {'title': 'Notable source'}}},
+                            {'ref': 'Other 1:1', 'order': {'curatedPrimacy': {'en': 2}},
+                             'descriptions': {'en': {'title': 'Excluded source'}}},
+                            {'ref': 'Example 1:2', 'order': {},
+                             'descriptions': {'en': {'title': 'Not curated'}}},
+                        ]}
+            if path == '/api/index/':
+                return [{'contents': [
+                    {'title': 'Example', 'primary_category': 'Commentary'},
+                    {'title': 'Other', 'primary_category': 'Talmud'},
+                ]}]
+            if '/api/texts/' in path:
+                if params.get('ven'):
+                    return {'license': 'Public Domain', 'versionTitle': 'Old edition',
+                            'text': '<b>Public explanation</b>'}
+                return {'license': 'CC-BY-NC', 'versionTitle': 'Restricted edition',
+                        'text': 'Restricted text',
+                        'versions': [{'license': 'Public Domain', 'language': 'en',
+                                      'actualLanguage': 'en', 'versionTitle': 'Old edition'}]}
+            self.fail(path)
+
+        get_json.side_effect = response
+        url = reverse('commandments:bible_study_sefaria')
+        params = {'lemma': 'דָּפַק', 'strong': 'H1849'}
+        result = self.client.get(url, params).json()
+        self.assertNotIn('sources', result['topics'][0])
+        self.assertFalse(any('/api/texts/' in call.args[0] or '/api/index/' in call.args[0]
+                             for call in get_json.call_args_list))
+        params.update(stage='topic', topic='knocking')
+        self.assertEqual(self.client.get(url, params).json()['categories'],
+                         [{'name': 'Commentary', 'count': 1}, {'name': 'Talmud', 'count': 1}])
+        self.assertFalse(any('/api/texts/' in call.args[0] for call in get_json.call_args_list))
+        params.update(stage='category', category='Commentary')
+        self.assertEqual(self.client.get(url, params).json()['sources'],
+                         [{'ref': 'Example 1:1', 'title': 'Notable source'}])
+        params.update(stage='source', ref='Other 1:1')
+        self.assertEqual(self.client.get(url, params).status_code, 400)
+        params['ref'] = 'Example 1:1'
+        result = self.client.get(url, params).json()
+        self.assertEqual(result['excerpt']['text'], 'Public explanation')
+        self.assertEqual(result['excerpt']['version'], 'Old edition')
+        self.assertNotIn('Restricted text', str(result))
+        count = get_json.call_count
+        self.assertEqual(self.client.get(url, params).json(), result)
+        self.assertEqual(get_json.call_count, count)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_topic_without_notable_sources_is_not_returned(self, get_json):
+        def response(path, params=None):
+            if '/api/words/' in path:
+                return []
+            if '/api/name/' in path:
+                return {'completion_objects': [{'title': 'דפק', 'key': 'knocking', 'type': 'Topic'}]}
+            return {'slug': 'knocking', 'primaryTitle': {'en': 'Knocking'},
+                    'refs': [{'ref': 'Example 1:1', 'order': {}}]}
+        get_json.side_effect = response
+        self.assertEqual(jewish_word_explanation('דָּפַק', 'H1849')['topics'], [])
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_source_without_public_domain_edition_is_not_shown(self, get_json):
+        get_json.return_value = {
+            'license': 'CC-BY-NC', 'versionTitle': 'Restricted edition', 'text': 'Restricted text',
+            'versions': [{'license': 'CC-BY-NC', 'language': 'en', 'versionTitle': 'Restricted edition'}],
+        }
+        self.assertIsNone(_topic_excerpt([{'ref': 'Example 1:1'}]))
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_empty_reusable_edition_does_not_hide_another_available_edition(self, get_json):
+        get_json.side_effect = [
+            {'license': 'CC0', 'versionTitle': 'Empty', 'text': [],
+             'versions': [{'license': 'CC0', 'language': 'en', 'versionTitle': 'Empty'},
+                          {'license': 'Public Domain', 'language': 'en', 'versionTitle': 'Available'}]},
+            {'license': 'Public Domain', 'versionTitle': 'Available', 'text': [['Available text']]},
+        ]
+        self.assertEqual(_topic_excerpt([{'ref': 'Example 1:1'}])['text'], 'Available text')
+        self.assertEqual(get_json.call_args.args[1]['ven'], 'Available')
+
+    @patch('walkasjesus_app.lib.sefaria.jewish_topic_sources')
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_category_omits_empty_and_restricted_sources_and_caches_text(self, get_json, topic_sources):
+        topic_sources.return_value = {'Talmud': [
+            {'ref': 'Allowed 1:1', 'title': 'Available'},
+            {'ref': 'Empty 1:1', 'title': 'Empty'},
+            {'ref': 'Restricted 1:1', 'title': 'Restricted'},
+        ]}
+        def response(path, params=None):
+            if 'Restricted' in path:
+                return {'versions': [{'license': 'CC-BY-NC', 'language': 'en', 'versionTitle': 'Restricted'}]}
+            return {'license': 'CC0', 'versionTitle': 'Community',
+                    'versions': [{'license': 'CC0', 'language': 'en', 'versionTitle': 'Community'}],
+                    'text': [['Available text']] if 'Allowed' in path else [[]]}
+        get_json.side_effect = response
+        url = reverse('commandments:bible_study_sefaria')
+        params = {'stage': 'category', 'lemma': 'שוב', 'strong': 'H7725', 'topic': 'teshuvah', 'category': 'Talmud'}
+        result = self.client.get(url, params).json()
+        self.assertEqual(result['sources'], [{'ref': 'Allowed 1:1', 'title': 'Available'}])
+        self.assertEqual(result['external_sources'], [])
+        count = get_json.call_count
+        self.client.get(url, params)
+        self.assertEqual(get_json.call_count, count)
+
+    @patch('walkasjesus_app.lib.sefaria._cached_excerpt', return_value=None)
+    @patch('walkasjesus_app.lib.sefaria.jewish_topic_sources')
+    def test_word_commentary_without_reusable_text_preserves_external_sources(self, topic_sources, excerpt):
+        sources = [{'ref': 'Commentary 1:1', 'title': 'Justice and righteousness'},
+                   {'ref': 'Commentary 1:2', 'title': 'The pursuit of justice'}]
+        topic_sources.return_value = {'Commentary': sources}
+        params = {'stage': 'category', 'lemma': 'צֶדֶק', 'strong': 'H6664',
+                  'topic': 'justice', 'category': 'Commentary'}
+        url = reverse('commandments:bible_study_sefaria')
+        response = self.client.get(url, params)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'sources': [], 'external_sources': sources})
+        self.assertEqual(excerpt.call_count, 2)
+        self.assertEqual(self.client.get(url, {**params, 'category': 'Other'}).status_code, 400)
+        self.assertEqual(excerpt.call_count, 2)
+
+    @patch('walkasjesus_app.lib.sefaria.jewish_topic_sources')
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_category_network_failure_is_explicit_and_can_be_retried(self, get_json, topic_sources):
+        topic_sources.return_value = {'Talmud': [{'ref': 'Example 1:1', 'title': 'Example'}]}
+        get_json.side_effect = requests.Timeout('unavailable')
+        params = {'stage': 'category', 'lemma': 'שוב', 'strong': 'H7725', 'topic': 'teshuvah', 'category': 'Talmud'}
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            for _ in range(2):
+                self.assertEqual(self.client.get(reverse('commandments:bible_study_sefaria'), params).status_code, 503)
+        self.assertEqual(get_json.call_count, 2)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_full_topic_index_finds_exact_hebrew_titles_not_fuzzy_topics(self, get_json):
+        def response(path, params=None):
+            if '/api/words/' in path:
+                return []
+            if '/api/name/' in path:
+                return {'completion_objects': []}
+            if path == '/api/topics':
+                return [{'slug': 'knocking', 'primaryTitle': {'en': 'Knocking', 'he': 'דפק'}},
+                        {'slug': 'other', 'primaryTitle': {'en': 'Other', 'he': 'דפקה'}}]
+            return {'slug': 'knocking', 'primaryTitle': {'en': 'Knocking'}, 'refs': [
+                {'ref': 'Example 1:1', 'order': {'curatedPrimacy': {'en': 1}},
+                 'descriptions': {'en': {'title': 'Example'}}},
+            ]}
+        get_json.side_effect = response
+        self.assertEqual([item['slug'] for item in jewish_word_explanation('דפק', 'H1849')['topics']], ['knocking'])
+        self.assertTrue(any(call.args[0] == '/api/topics' and call.args[1]['limit'] == '0'
+                            for call in get_json.call_args_list))
+
+    @patch('walkasjesus_app.lib.sefaria._cached_excerpt')
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    @patch('walkasjesus_app.lib.sefaria.requests.post')
+    def test_search_handles_current_hit_ids_topics_terms_and_pagination(self, post, get_json, excerpt):
+        post.return_value = Mock()
+        def search_response(url, json, timeout):
+            ref = 'Example 2:2' if json.get('start') == 10 else 'Example 2:1'
+            return Mock(json=Mock(return_value={'hits': {'total': {'value': 25}, 'hits': [
+                {'_id': ref + ' (A version (with parentheses) [en])',
+                 'highlight': {'naive_lemmatizer': ['Restricted highlight']}},
+                {'_id': ref + ' (Other version [en])'},
+            ]}}))
+        post.side_effect = search_response
+        def response(path, params=None):
+            if path == '/api/index/':
+                return [{'title': 'Example', 'primary_category': 'Midrash'}]
+            if path == '/api/topics':
+                return [{'slug': 'teshuvah', 'primaryTitle': {'en': 'Repentance (Teshuvah)', 'he': 'תשובה'}},
+                        {'slug': 'laws-of-repentance', 'primaryTitle': {'en': 'Laws of Teshuvah'}}]
+            if path == '/api/topics/teshuvah':
+                return {'slug': 'teshuvah', 'refs': [
+                    {'ref': 'Other 1:1', 'order': {'curatedPrimacy': {'en': 1}},
+                     'descriptions': {'en': {'title': 'Notable source'}}},
+                ]}
+            if path == '/api/topics/laws-of-repentance':
+                return {'slug': 'laws-of-repentance', 'refs': [
+                    {'ref': 'Other 1:2', 'order': {},
+                     'descriptions': {'en': {'title': 'Ordinary source'}}},
+                ]}
+            if path == '/api/terms/Teshuvah':
+                return {'name': 'Teshuvah', 'titles': [{'text': 'תשובה'}]}
+            self.fail(path)
+        get_json.side_effect = response
+        excerpt.return_value = {'text': 'Reusable text', 'license': 'CC0'}
+        params = {'stage': 'search', 'q': 'teshuvah'}
+        url = reverse('commandments:bible_study_sefaria')
+        response = self.client.get(url, params)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data['next_offset'], 10)
+        self.assertEqual(data['sources'][0]['ref'], 'Example 2:1')
+        self.assertEqual(data['sources'][0]['category'], 'Midrash')
+        self.assertEqual(len(data['sources']), 1)
+        self.assertEqual(data['topics'][0]['slug'], 'teshuvah')
+        self.assertTrue(data['topics'][0]['has_notable_sources'])
+        self.assertTrue(data['topics'][0]['url'].endswith('?tab=notable-sources'))
+        self.assertFalse(data['topics'][1]['has_notable_sources'])
+        self.assertTrue(data['topics'][1]['url'].endswith('?tab=sources'))
+        excerpt.assert_called_once_with('Example 2:1')
+        self.assertEqual(data['term']['titles'], ['תשובה'])
+        self.assertNotIn('Restricted highlight', str(data))
+        self.client.get(url, params)
+        self.assertEqual(post.call_count, 1)
+        topic_requests = sum('/api/topics/' in call.args[0] for call in get_json.call_args_list)
+        params['offset'] = 10
+        next_page = self.client.get(url, params).json()
+        self.assertEqual(next_page['sources'][0]['ref'], 'Example 2:2')
+        self.assertEqual(next_page['topics'], [])
+        self.assertEqual(sum('/api/topics/' in call.args[0] for call in get_json.call_args_list), topic_requests)
+        self.assertEqual(post.call_args.kwargs['json']['start'], 10)
+        params['offset'] = 0
+        self.assertEqual(self.client.get(url, params).json()['sources'][0]['ref'], 'Example 2:1')
+
+    @patch('walkasjesus_app.lib.sefaria._curated_topic', side_effect=requests.Timeout('unavailable'))
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    @patch('walkasjesus_app.lib.sefaria._catalog_categories', return_value={})
+    @patch('walkasjesus_app.lib.sefaria.requests.post')
+    def test_search_topic_classification_failure_is_visible_and_retryable(
+            self, post, catalog, topic_index, curated_topic):
+        post.return_value.json.return_value = {'hits': {'total': 0, 'hits': []}}
+        topic_index.return_value = [{'slug': 'teshuvah', 'names': ['Teshuvah']}]
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            for _ in range(2):
+                self.assertEqual(self.client.get(reverse('commandments:bible_study_sefaria'), {
+                    'stage': 'search', 'q': 'teshuvah',
+                }).status_code, 503)
+        self.assertEqual(curated_topic.call_count, 2)
+
+    @patch('walkasjesus_app.lib.sefaria._cached_excerpt', return_value=None)
+    @patch('walkasjesus_app.lib.sefaria._group_topic_sources')
+    @patch('walkasjesus_app.lib.sefaria._curated_topic')
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_search_category_without_reusable_text_preserves_external_source_links(
+            self, topic_index, curated_topic, topic_sources, excerpt):
+        source = {'ref': 'Example 1:1', 'title': 'Days of repentance'}
+        topic_index.return_value = [{'slug': 'the-ten-days-of-repentance'}]
+        curated_topic.return_value = {'sources': [source]}
+        topic_sources.return_value = {'Kabbalah': [source]}
+        result = self.client.get(reverse('commandments:bible_study_sefaria'), {
+            'stage': 'search-category', 'topic': 'the-ten-days-of-repentance', 'category': 'Kabbalah',
+        }).json()
+        self.assertEqual(result['sources'], [])
+        self.assertEqual(result['external_sources'], [source])
+        excerpt.assert_called_once_with('Example 1:1')
+
+    @patch('walkasjesus_app.views.bible_study_view._translate_google_batch')
+    @patch('walkasjesus_app.lib.sefaria.requests.post')
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_related_topics_are_lazy_visible_deduplicated_and_cached(self, get_json, post, translate):
+        yom_kippur = {'topic': 'yom-kippur', 'title': {'en': 'Yom Kippur', 'he': 'יום כיפור'},
+                      'shouldDisplay': True}
+        def response(path, params=None):
+            if path == '/api/topics':
+                return [{'slug': 'teshuvah', 'primaryTitle': {'en': 'Repentance'}},
+                        {'slug': 'the-ten-days-of-repentance', 'primaryTitle': {'en': 'Days of Repentance'}}]
+            self.assertEqual(params, {'with_links': '1', 'annotate_links': '1', 'group_related': '1'})
+            slug = path.rsplit('/', 1)[-1]
+            return {'slug': slug, 'links': {
+                'related-to': {'shouldDisplay': True, 'links': [
+                    yom_kippur, yom_kippur,
+                    {'topic': slug, 'title': {'en': 'Self'}},
+                    {'topic': 'hidden', 'title': {'en': 'Hidden'}, 'shouldDisplay': False},
+                    {'topic': '../unsafe', 'title': {'en': 'Unsafe'}},
+                    {'topic': 'missing-title', 'title': {}},
+                ]},
+                'is-a': {'shouldDisplay': False, 'links': [
+                    {'topic': 'holidays', 'title': {'en': 'Holidays'}},
+                ]},
+            }}
+        get_json.side_effect = response
+        params = {'stage': 'search-related', 'q': 'repentance', 'query_language': 'en'}
+        url = reverse('commandments:bible_study_sefaria')
+        result = self.client.get(url, params).json()
+        self.assertEqual(result['related_topics'], [
+            {'slug': 'yom-kippur', 'title': 'Yom Kippur', 'hebrew_title': 'יום כיפור'},
+        ])
+        count = get_json.call_count
+        self.assertEqual(self.client.get(url, params).json(), result)
+        self.assertEqual(get_json.call_count, count)
+        post.assert_not_called()
+        translate.assert_not_called()
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_related_topic_failures_are_visible_and_can_be_retried(self, get_json):
+        get_json.side_effect = [
+            [{'slug': 'teshuvah', 'primaryTitle': {'en': 'Repentance'}}],
+            requests.Timeout('unavailable'),
+            {'slug': 'teshuvah', 'links': {}},
+        ]
+        params = {'stage': 'search-related', 'q': 'repentance', 'query_language': 'en'}
+        url = reverse('commandments:bible_study_sefaria')
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            self.assertEqual(self.client.get(url, params).status_code, 503)
+        self.assertEqual(self.client.get(url, params).json()['related_topics'], [])
+        self.assertEqual(get_json.call_count, 3)
+        self.assertEqual(self.client.get(url, {**params, 'q': 'x'}).status_code, 400)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_related_topics_reject_malformed_upstream_links(self, get_json):
+        get_json.side_effect = [
+            [{'slug': 'teshuvah', 'primaryTitle': {'en': 'Repentance'}}],
+            {'slug': 'teshuvah', 'links': {'related-to': {'shouldDisplay': True, 'links': 'invalid'}}},
+        ]
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            self.assertEqual(self.client.get(reverse('commandments:bible_study_sefaria'), {
+                'stage': 'search-related', 'q': 'repentance', 'query_language': 'en',
+            }).status_code, 503)
+
+    @patch('walkasjesus_app.lib.sefaria.requests.post')
+    def test_search_rejects_invalid_input_and_surfaces_timeout(self, post):
+        url = reverse('commandments:bible_study_sefaria')
+        for params in ({'q': 'x'}, {'q': 'test', 'offset': '-1'}, {'q': 'test', 'offset': '201'},
+                       {'q': 'test', 'offset': 'invalid'}):
+            self.assertEqual(self.client.get(url, {'stage': 'search', **params}).status_code, 400)
+        post.assert_not_called()
+        post.side_effect = requests.Timeout('unavailable')
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            self.assertEqual(self.client.get(url, {'stage': 'search', 'q': 'test'}).status_code, 503)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_search_topics_reuse_lazy_curated_categories_and_licensed_excerpts(self, get_json):
+        def response(path, params=None):
+            if path == '/api/topics':
+                return [{'slug': 'the-ten-days-of-repentance',
+                         'primaryTitle': {'en': 'The Ten Days of Repentance'}}]
+            if path == '/api/topics/the-ten-days-of-repentance':
+                return {'slug': 'the-ten-days-of-repentance', 'refs': [
+                    {'ref': 'Example 1:1', 'order': {'curatedPrimacy': {'en': 1}},
+                     'descriptions': {'en': {'title': 'Returning to God'}}},
+                    {'ref': 'Example 1:2', 'order': {},
+                     'descriptions': {'en': {'title': 'Not curated'}}},
+                ]}
+            if path == '/api/index/':
+                return [{'title': 'Example', 'primary_category': 'Halakhah'}]
+            if path == '/api/texts/Example%201%3A1':
+                return {'license': 'CC0', 'versionTitle': 'Community', 'text': 'A reusable explanation',
+                        'versions': [{'license': 'CC0', 'language': 'en', 'versionTitle': 'Community'}]}
+            self.fail(path)
+        get_json.side_effect = response
+        url = reverse('commandments:bible_study_sefaria')
+        params = {'topic': 'the-ten-days-of-repentance'}
+        result = self.client.get(url, {**params, 'stage': 'search-topic'}).json()
+        self.assertTrue(result['has_notable_sources'])
+        self.assertEqual(result['categories'], [{'name': 'Halakhah', 'count': 1}])
+        self.assertTrue(result['url'].endswith('?tab=notable-sources'))
+        self.assertFalse(any('/api/texts/' in call.args[0] for call in get_json.call_args_list))
+        result = self.client.get(url, {**params, 'stage': 'search-category', 'category': 'Halakhah'}).json()
+        self.assertEqual(result['sources'], [{'ref': 'Example 1:1', 'title': 'Returning to God'}])
+        result = self.client.get(url, {**params, 'stage': 'search-source',
+                                      'category': 'Halakhah', 'ref': 'Example 1:1'}).json()
+        self.assertEqual(result['excerpt']['text'], 'A reusable explanation')
+        self.assertEqual(sum('/api/topics/the-ten-days-of-repentance' == call.args[0]
+                             for call in get_json.call_args_list), 1)
+        self.assertEqual(self.client.get(url, {**params, 'stage': 'search-source',
+                                              'category': 'Halakhah', 'ref': 'Example 1:2'}).status_code, 400)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_search_topic_without_curated_sources_only_links_to_full_collection(self, get_json):
+        get_json.side_effect = [
+            [{'slug': 'laws-of-repentance'}],
+            {'slug': 'laws-of-repentance', 'refs': [
+                {'ref': 'Example 1:1', 'descriptions': {'en': {'title': 'Ordinary source'}}, 'order': {}},
+            ]},
+        ]
+        result = self.client.get(reverse('commandments:bible_study_sefaria'), {
+            'stage': 'search-topic', 'topic': 'laws-of-repentance',
+        }).json()
+        self.assertFalse(result['has_notable_sources'])
+        self.assertEqual(result['categories'], [])
+        self.assertTrue(result['url'].endswith('/laws-of-repentance?tab=sources'))
+        self.assertEqual(get_json.call_count, 2)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_search_topic_rejects_invalid_slugs_and_reports_retryable_failure(self, get_json):
+        url = reverse('commandments:bible_study_sefaria')
+        self.assertEqual(self.client.get(url, {'stage': 'search-topic', 'topic': '../unsafe'}).status_code, 400)
+        get_json.assert_not_called()
+        get_json.side_effect = [
+            [{'slug': 'teshuvah'}], requests.Timeout('unavailable'),
+            {'slug': 'teshuvah', 'refs': []},
+        ]
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            self.assertEqual(self.client.get(url, {'stage': 'search-topic', 'topic': 'teshuvah'}).status_code, 503)
+        self.assertEqual(self.client.get(url, {'stage': 'search-topic', 'topic': 'teshuvah'}).status_code, 200)
+
+    @patch('walkasjesus_app.views.bible_study_view.jewish_source_search')
+    @patch('walkasjesus_app.views.bible_study_view._translate_google_batch')
+    def test_dutch_search_translates_query_displays_both_and_caches_translation(self, translate, search):
+        translate.return_value = ['repentance']
+        search.return_value = {'sources': [], 'topics': [], 'next_offset': 10}
+        url = reverse('commandments:bible_study_sefaria')
+        params = {'stage': 'search', 'q': 'bekering', 'query_language': 'nl'}
+        result = self.client.get(url, params).json()
+        self.assertEqual(result['query'], 'bekering')
+        self.assertEqual(result['search_query'], 'repentance')
+        self.assertTrue(result['query_translated'])
+        translate.assert_called_once_with(['bekering'], 'en', batch_only=True, source_language='nl')
+        search.assert_called_once_with('repentance', 0)
+        self.client.get(url, {**params, 'offset': 10})
+        self.assertEqual(translate.call_count, 1)
+        search.assert_called_with('repentance', 10)
+
+    @patch('walkasjesus_app.views.bible_study_view.jewish_source_search')
+    @patch('walkasjesus_app.views.bible_study_view._translate_google_batch')
+    def test_hebrew_and_english_queries_are_not_translated(self, translate, search):
+        search.return_value = {'sources': [], 'topics': []}
+        for query, language in (('תשובה', 'nl'), ('repentance', 'en')):
+            result = self.client.get(reverse('commandments:bible_study_sefaria'), {
+                'stage': 'search', 'q': query, 'query_language': language,
+            }).json()
+            self.assertEqual(result['search_query'], query)
+            self.assertFalse(result['query_translated'])
+        translate.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.jewish_source_search')
+    @patch('walkasjesus_app.views.bible_study_view._translate_google_batch')
+    def test_query_translation_failure_does_not_search_untranslated_dutch(self, translate, search):
+        translate.side_effect = requests.Timeout('translation unavailable')
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            response = self.client.get(reverse('commandments:bible_study_sefaria'), {
+                'stage': 'search', 'q': 'bekering', 'query_language': 'nl',
+            })
+        self.assertEqual(response.status_code, 503)
+        search.assert_not_called()
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_failures_are_reported_and_not_cached(self, get_json):
+        get_json.side_effect = requests.Timeout('Sefaria unavailable')
+        with self.assertLogs('walkasjesus_app.lib.sefaria', level='ERROR'):
+            first = jewish_word_explanation('דָּפַק', 'H1849')
+            second = jewish_word_explanation('דָּפַק', 'H1849')
+        self.assertEqual(first['unavailable'], ['dictionary', 'topics'])
+        self.assertEqual(second['unavailable'], first['unavailable'])
+        self.assertEqual(get_json.call_count, 4)
+
+    @patch('walkasjesus_app.lib.sefaria._get_json')
+    def test_endpoint_rejects_non_hebrew_and_non_hebrew_strongs(self, get_json):
+        url = reverse('commandments:bible_study_sefaria')
+        for data in ({'lemma': '../unsafe', 'strong': 'H7725'}, {'lemma': 'שוב', 'strong': 'G123'}):
+            self.assertEqual(self.client.get(url, data).status_code, 400)
+        get_json.assert_not_called()
 
 
 class BibleStudyNaslagTest(SimpleTestCase):
@@ -810,6 +1521,20 @@ class BibleStudyPassagesTest(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(original.call_args.kwargs['reference_system'], 'hebrew')
+
+    @patch('walkasjesus_app.views.bible_study_view.localized_original_text_payload')
+    @patch('walkasjesus_app.views.bible_study_view.original_text_preview_payload')
+    def test_original_endpoint_returns_preview_without_waiting_for_details(self, preview, original):
+        preview.return_value = {'language_code': 'hbo', 'words': [{'text': 'word'}]}
+        response = self.client.post(reverse('commandments:bible_study_original_text'), {
+            'book': 'Psalms', 'chapter': 30, 'start_verse': 1, 'end_verse': 2,
+            'reference_system': 'hebrew', 'preview': '1',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'verses': {'1': preview.return_value, '2': preview.return_value}})
+        self.assertEqual(preview.call_count, 2)
+        preview.assert_any_call('Psalms', 30, 1, reference_system='hebrew')
+        original.assert_not_called()
 
     @patch('walkasjesus_app.views.bible_study_view.localized_original_text_payload')
     def test_original_endpoint_compacts_repeated_references_without_losing_groups(self, original):

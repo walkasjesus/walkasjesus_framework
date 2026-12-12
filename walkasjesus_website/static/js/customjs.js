@@ -2574,6 +2574,45 @@ $(document).ready(function(){
       };
     }
 
+    var detailKeywordRequests = {};
+    $('.detail-jewish-sources, .detail-dictionary-sources').each(function() {
+      var $root = $(this);
+      var selectedBible = $('#drpBibleTranslation option:selected');
+      var state = {bibles: selectedBible.length ? [{
+        id: String(selectedBible.val() || ''),
+        displayName: $.trim(selectedBible.text())
+      }] : []};
+      var controller = window.WAJBibleStudyPanels.create($root, detailStudyPanelOptions($root, state));
+      var $keywords = $root.find('.detail-study-keywords');
+      var isDutch = getCommentaryLanguage().slice(0, 2) === 'nl';
+
+      function loadSuggestions() {
+        $keywords.attr('aria-busy', 'true').children('.bs-sefaria-content').empty()
+          .append($('<i class="fa fa-spinner fa-spin mr-1" aria-hidden="true"></i>'))
+          .append(document.createTextNode(isDutch ? 'Kernwoorden laden...' : 'Loading keyword suggestions...'));
+        var url = String($root.attr('data-detail-jewish-context-url'));
+        if (!detailKeywordRequests[url]) {
+          detailKeywordRequests[url] = $.ajax({url: url, dataType: 'json', timeout: 15000});
+        }
+        detailKeywordRequests[url].done(function(data) {
+          controller.renderDetailKeywordSuggestions(data);
+        }).fail(function(xhr, status) {
+          delete detailKeywordRequests[url];
+          console.error('Failed to load detail keyword suggestions:', status, xhr.status);
+          $keywords.removeAttr('aria-busy').children('.bs-sefaria-content').empty()
+            .append($('<p class="text-danger" role="alert"></p>').text(
+              (xhr.responseJSON && xhr.responseJSON.error) || (isDutch
+                ? 'Kernwoorden konden niet worden voorbereid. Probeer het opnieuw.'
+                : 'Could not prepare keyword suggestions. Please try again.')))
+            .append($('<button type="button" class="btn btn-sm commentary-action-btn detail-jewish-context-retry"></button>')
+              .text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+        });
+      }
+
+      $root.on('click', '.detail-jewish-context-retry', loadSuggestions);
+      loadSuggestions();
+    });
+
     function loadDetailStudyOriginal($panel, details) {
       var selectedBible = $('#drpBibleTranslation option:selected');
       var bibles = selectedBible.length ? [{
@@ -2626,18 +2665,38 @@ $(document).ready(function(){
             }
             $chapter.append(controller.bibleStudyOriginalPanelsHtml(state, verse));
           }
-          controller.fetchBibleStudyOriginalRange(state, function(payload, errorMessage) {
-            if (!payload) {
-              $panel.data('studyOriginalLoaded', false);
-              $chapter.empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
-              return;
-            }
-            state.dutchToHebrew = payload.dutch_to_hebrew;
-            controller.applyBibleStudyOriginalPayloadToDom(state, payload);
-            if (chapter < endChapter) {
-              loadChapter(chapter + 1);
-            }
-          });
+          function loadVerses(verse) {
+            var chunkEnd = Math.min(endVerse, verse === startVerse ? verse : verse + 2);
+            var verseState = $.extend({}, state, {startVerse: verse, endVerse: chunkEnd});
+            controller.fetchBibleStudyOriginalRange(verseState, function(payload, errorMessage) {
+              if (!payload) {
+                $panel.data('studyOriginalLoaded', false);
+                $chapter.find('.bible-study-original-row').filter(function() {
+                  return Number($(this).data('verse')) >= verse;
+                }).each(function() {
+                  var $row = $(this);
+                  $row.find('.bs-original-word-detail')
+                    .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+                  if (!$row.find('.bible-study-original-shell').data('originalPreview')) {
+                    $row.find('.bs-original-sentence')
+                      .empty().append($('<p class="text-danger" role="alert"></p>').text(errorMessage));
+                  }
+                  $row.find('.bs-original-word-cloud').empty();
+                });
+                return;
+              }
+              state.dutchToHebrew = payload.dutch_to_hebrew;
+              controller.applyBibleStudyOriginalPayloadToDom(state, payload);
+              if (chunkEnd < endVerse) {
+                loadVerses(chunkEnd + 1);
+              } else if (chapter < endChapter) {
+                loadChapter(chapter + 1);
+              }
+            }, function(preview) {
+              controller.applyBibleStudyOriginalPreviewToDom(state, preview);
+            });
+          }
+          loadVerses(startVerse);
         }
 
         if (chapter === endChapter) {

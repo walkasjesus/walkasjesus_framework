@@ -5,8 +5,13 @@
   'use strict';
   var bibleStudyOriginalCache = {};
   var bibleStudyOriginalPending = {};
+  var bibleStudyOriginalPreviewCache = {};
+  var bibleStudyOriginalPreviewPending = {};
   var bsTranslateCache = {};
   var previewSequence = 0;
+  var sefariaTabSequence = 0;
+  var searchScrollVersion = 0;
+  var searchScrollTarget = null;
   function positionNumberingNote($note) {
     window.requestAnimationFrame(function() {
       if (!$note.is('[open]')) { return; }
@@ -69,6 +74,27 @@
     }
   });
   window.WAJBibleStudyPanels = {
+    scrollToSearchResult: function(target, onlyIfActive) {
+      if (!target || (onlyIfActive && target !== searchScrollTarget)) { return; }
+      searchScrollTarget = target;
+      var version = ++searchScrollVersion;
+      var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function scroll() {
+        if (version !== searchScrollVersion || !target.isConnected || !target.getBoundingClientRect().height) { return; }
+        var nav = document.getElementById('ftco-navbar');
+        var top = target.getBoundingClientRect().top + window.pageYOffset;
+        var navOffset = 0;
+        if (nav) {
+          var rect = nav.getBoundingClientRect();
+          navOffset = window.getComputedStyle(nav).position === 'fixed'
+            ? Math.max(0, rect.bottom) : (top > 350 ? rect.height : 0);
+        }
+        window.scrollTo({top: Math.max(0, Math.round(top - navOffset - 12)), behavior: reducedMotion ? 'auto' : 'smooth'});
+      }
+      window.requestAnimationFrame(scroll);
+      // The theme changes the menu's height and position while scrolling.
+      window.setTimeout(scroll, reducedMotion ? 50 : 700);
+    },
     numberingNoteHtml: function() {
       var note = '{% trans "Text in this translation’s own numbering. Its correspondence to the selected Hebrew verse is uncertain; comparison and word links are unavailable." as bs_fallback_note %}{{ bs_fallback_note|escapejs }}';
       return '<details class="bs-numbering-note"><summary aria-label="{% trans "About verse numbering" %}">*</summary><span class="bs-numbering-note-popup">' +
@@ -104,6 +130,16 @@
       var bsStrongsTranslationRequestVersion = 0;
       var meaningExperiments = {};
       var BS_OCCURRENCE_CHUNK_SIZE = 25;
+      var sefariaSearchRequest = null;
+      var sefariaSearchVersion = 0;
+      var sefariaSearchQuery = '';
+      var sefariaSearchLanguage = 'en';
+      var sefariaSearchTopics = [];
+      var sefariaSearchTerm = null;
+      var dictionarySearchRequest = null;
+      var dictionarySearchVersion = 0;
+      var dictionaryCandidates = [];
+      var dictionarySelection = {};
 
       function originalTextShared() { return window.WAJOriginalTextShared; }
       function currentBibleStudyState() { return options.getState(); }
@@ -134,14 +170,14 @@
         var spinnerSource = bibleStudyOriginalCache[rangeKey] || bibleStudyOriginalCache[verseKey] ? 'cache' : 'api';
         var uiLang = String($root.data('commentary-language') || '').slice(0, 2);
         var translateBtnHtml = (uiLang && uiLang !== 'en' && uiLang !== 'nl')
-          ? '<button type="button" class="btn btn-sm btn-outline-secondary bs-strongs-translate-btn mt-1 mb-1" data-verse="' + escapeHtml(String(verseNumber)) + '" title="{% trans "Auto-translate definitions to your language" %}">' +
+          ? '<button type="button" class="btn btn-sm commentary-action-btn bs-strongs-translate-btn mt-1 mb-1" data-verse="' + escapeHtml(String(verseNumber)) + '" title="{% trans "Auto-translate definitions to your language" %}">' +
             '<i class="fa fa-language mr-1"></i><span class="bs-translate-btn-label">{% trans "Translate" %}</span>' +
             '</button>'
           : '';
         return '<div class="row w-100 bible-study-original-row" data-verse="' + escapeHtml(String(verseNumber)) + '">' +
           '<div class="col-lg-6 mb-2">' +
           '<div class="bible-study-original-card bible-study-original-shell" data-verse="' + escapeHtml(String(verseNumber)) + '" data-range-key="' + escapeHtml(rangeKey) + '">' +
-          '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border">{% trans "Hover / click words" %}</span></div>' +
+          '<div class="bible-study-original-head"><span class="bible-study-translation-title">{% trans "Original text" %}</span><span class="badge badge-light border bs-original-interactive-badge" hidden>{% trans "Hover / click words" %}</span></div>' +
           '<div class="bs-original-sentence">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-original-word-cloud">' + verseSpinnerHtml(spinnerSource) + '</div>' +
           '<div class="bs-meaning-applied" hidden></div>' +
@@ -792,16 +828,18 @@
             '<div class="bs-original-root-head">' +
               (detailUrl ? '<a class="bs-original-strong-link" href="' + escapeHtml(detailUrl) + '"><strong>' + escapeHtml(strongsNumber) + '</strong></a>' : '<strong>' + escapeHtml(strongsNumber) + '</strong>') +
               ((item && item.lemma) ? '<span class="bs-unique-hebrew-css ' + originalTextShared().hebrewLemmaClass(item) + '">' + escapeHtml(item.lemma) + '</span>' : '') +
-              ((!options.isRoot && item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
+              ((!options.isRoot && !options.isHebrewEquivalent && item && item.transliteration) ? '<span class="text-muted">' + escapeHtml(item.transliteration) + '</span>' : '') +
               (metaBits.length ? '<span class="bs-original-count-badge">' + metaBits.join(' · ') + '</span>' : '') +
               bibleStudyExternalLexiconLinksHtml(item, strongsNumber) +
             '</div>' +
-            (options.isRoot && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
-            (options.isRoot && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
-            (options.isRoot ? bibleStudyWordTypeHtml(item) : '') +
-            (options.isRoot && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+            ((options.isRoot || options.isHebrewEquivalent) && item.transliteration ? '<p class="small mb-1">{% trans "Transliteration" %}: ' + escapeHtml(item.transliteration) + '</p>' : '') +
+            ((options.isRoot || options.isHebrewEquivalent) && item.pronunciation ? '<p class="small mb-1">{% trans "Pronunciation" %}: ' + escapeHtml(item.pronunciation) + '</p>' : '') +
+            ((options.isRoot || options.isHebrewEquivalent) ? bibleStudyWordTypeHtml(item) : '') +
+            (options.isHebrewEquivalent ? bibleStudyGroundOccurrencesHtml(item, 'hbo') : '') +
+            ((options.isRoot || options.isHebrewEquivalent) && String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
               ? bibleStudyDutchSourcesHtml(item) + bibleStudyEnglishSectionHtml(item, meaningsHtml)
               : definitionHtml + meaningsHtml + usageOutlineHtml) +
+            bibleStudySefariaSectionHtml(item) +
             gematriaHtml +
           '</div>';
       }
@@ -829,7 +867,7 @@
 
       function bibleStudyLxxHebrewEquivalentsHtml(items) {
         return (items || []).map(function(item) {
-          return bibleStudyRelatedWordCardHtml(item, { showCountMeta: true, showUsageOutline: true });
+          return bibleStudyRelatedWordCardHtml(item, { showCountMeta: true, showUsageOutline: true, isHebrewEquivalent: true });
         }).join('');
       }
 
@@ -963,7 +1001,7 @@
         var source = languageCode === 'hbo' ? 'TAHOT' : 'TAGNT NA28';
         var text = '{% trans "in __VERSES__ verses" %}'
           .replace('__VERSES__', String(occurrences.verse_count));
-        var code = String(candidate.strongs_number || '');
+        var code = String(candidate.strongs_number || candidate.strong || '');
         var count = Number(occurrences.count) || 0;
         var button = count && code
           ? '<button type="button" class="bs-original-occurrence-button bs-ground-occurrence-button" data-strongs="' +
@@ -989,11 +1027,924 @@
             ? '<div class="bs-original-detail-section"><span class="bs-original-detail-label">{% trans "Strongs Definitions" %}</span><p class="mb-0 bs-translatable-text">' +
                 escapeHtml(candidate.definition) + '</p></div>' : '') + (extraHtml || '');
         return content ? '<details class="bs-original-english-section"><summary>{% trans "Outline of Biblical Usage in English" %}</summary>' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary bs-strongs-translate-btn mt-1 mb-1' +
+          '<button type="button" class="btn btn-sm commentary-action-btn bs-strongs-translate-btn mt-1 mb-1' +
           (bsStrongsTranslationActive ? ' active' : '') + '"><i class="fa fa-language mr-1"></i><span class="bs-translate-btn-label">' +
           (bsStrongsTranslationActive ? '{% trans "Show original" %}' : '{% trans "Translate" %}') + '</span></button>' +
           content + '</details>' : '';
       }
+
+      function bibleStudySefariaSectionHtml(candidate) {
+        var lemma = String((candidate && candidate.lemma) || '');
+        var strong = String((candidate && (candidate.strongs_number || candidate.strong)) || '');
+        if (!lemma || !/^H\d+$/i.test(strong)) { return ''; }
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        return '<details class="bs-original-english-section bs-sefaria-section" data-lemma="' + escapeHtml(lemma) +
+          '" data-strong="' + escapeHtml(strong) + '"><summary>' +
+          (isDutch ? 'Joodse toelichting' : 'Jewish perspectives') +
+          '</summary><div class="bs-sefaria-content" aria-live="polite"></div></details>';
+      }
+
+      function translateSefaria($content, suppliedTranslations) {
+        var language = String($root.data('commentary-language') || '').slice(0, 2);
+        var $texts = $content.find('.bs-sefaria-text');
+        if (!language || language === 'en' || !$texts.length) { return; }
+        var isDutch = language === 'nl';
+        var $scope = $content.closest('.bs-sefaria-section');
+        var $host = $scope.children('.bs-sefaria-content');
+        var $note = $host.children('.bs-sefaria-translation-status');
+        if (!$note.length) {
+          $note = $('<p class="sefaria-attribution bs-sefaria-translation-status"></p>').prependTo($host);
+        }
+        var originals = [];
+        $texts.each(function() {
+          var text = $(this).text().trim();
+          if ($(this).data('sefariaOriginal')) { return; }
+          $(this).data('sefariaOriginal', text);
+          if (text && originals.indexOf(text) === -1) { originals.push(text); }
+        });
+        if (!originals.length) { return; }
+        $note.text(isDutch ? 'Vertaling laden…' : 'Loading translation…');
+        var supplied = suppliedTranslations || {};
+        function applyTranslations(data) {
+          var translations = $.extend({}, (data && data.translations) || {}, supplied);
+          if (!originals.every(function(text) { return typeof translations[text] === 'string' && translations[text].trim(); })) {
+            $scope.data('sefariaTranslationFailed', true);
+            $note.addClass('text-danger').text(isDutch ? 'Vertaling kon niet worden geladen.' : 'Translation could not be loaded.');
+            return;
+          }
+          $texts.each(function() {
+            var original = $(this).data('sefariaOriginal');
+            $(this).data('sefariaTranslated', translations[original])
+              .text($scope.data('sefariaShowingOriginal') ? original : translations[original]);
+          });
+          function updateNote() {
+            var showingOriginal = !!$scope.data('sefariaShowingOriginal');
+            $note.empty().append($('<em></em>').text(showingOriginal
+              ? (isDutch ? 'Originele Engelse tekst. ' : 'Original English text. ')
+              : ($scope.data('sefariaTranslationFailed')
+                ? (isDutch ? 'Een deel van de vertaling kon niet worden geladen. ' : 'Some translations could not be loaded. ')
+                : (isDutch ? 'Automatisch vertaald vanuit het Engels. ' : 'Automatically translated from English. '))));
+            $('<a href="#" class="commentary-original-toggle"></a>')
+              .text(showingOriginal ? (isDutch ? 'Toon vertaling' : 'Show translation') : (isDutch ? 'Toon originele tekst' : 'Show original'))
+              .appendTo($note).on('click', function(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                $scope.data('sefariaShowingOriginal', !showingOriginal);
+                $scope.find('.bs-sefaria-text').each(function() {
+                  var original = $(this).data('sefariaOriginal');
+                  var translated = $(this).data('sefariaTranslated');
+                  if (original && translated) { $(this).text(!showingOriginal ? original : translated); }
+                });
+                updateNote();
+              });
+          }
+          updateNote();
+        }
+        var missing = originals.filter(function(text) { return !supplied[text]; });
+        if (!missing.length) { applyTranslations({translations: supplied}); return; }
+        $.ajax({
+          type: 'POST',
+          url: String($root.data('commentary-translate-url') || ''),
+          dataType: 'json',
+          data: {
+            csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
+            texts: JSON.stringify(missing),
+            target_language: language,
+            strict: '1'
+          },
+          success: applyTranslations,
+          error: function(xhr) {
+            console.error('Failed to translate Sefaria information:', xhr.status, xhr.responseText);
+            $scope.data('sefariaTranslationFailed', true);
+            $note.addClass('text-danger').attr('role', 'alert')
+              .text(isDutch ? 'Vertaling kon niet worden geladen.' : 'Translation could not be loaded.');
+          }
+        });
+      }
+
+      function sefariaTopicTabHtml(topic, searchTopic) {
+        var id = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        return {
+          tab: '<button type="button" class="bs-sefaria-tab" role="tab" id="' + id + '" aria-controls="' + id +
+            '-panel" aria-selected="false" tabindex="-1"><span class="bs-sefaria-text">' + escapeHtml(topic.title) +
+            '</span></button>',
+          panel: '<div class="bs-sefaria-tabpanel bs-sefaria-topic" data-topic="' + escapeHtml(topic.slug) +
+            '"' + (searchTopic ? ' data-search-topic="1"' : '') +
+            ' id="' + id + '-panel" role="tabpanel" aria-labelledby="' + id + '" hidden>' +
+            '<p class="small mt-2">' + escapeHtml(topic.hebrew_title) + '</p>' +
+            (topic.related ? '<p class="small">' + (isDutch ? 'Verwant onderwerp; de betekenis hangt af van de context.' : 'Related topic; meaning depends on context.') + '</p>' : '') +
+            '<div class="bs-sefaria-stage-content"></div></div>'
+        };
+      }
+
+      function renderSefaria($section, data) {
+        $section.removeData('sefariaTranslationFailed');
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var topics = data.topics || [];
+        var entries = data.dictionary || [];
+        var unavailable = data.unavailable || [];
+        var tabs = '';
+        var panels = '';
+        var html = '';
+        if (topics.length) {
+          topics.forEach(function(topic) {
+            var topicHtml = sefariaTopicTabHtml(topic, false);
+            tabs += topicHtml.tab;
+            panels += topicHtml.panel;
+          });
+        }
+        if (entries.length) {
+          var dictionaryId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+          tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + dictionaryId + '" aria-controls="' +
+            dictionaryId + '-panel" aria-selected="false" tabindex="-1">' + (isDutch ? 'Woordenboek' : 'Dictionary') + '</button>';
+          panels += '<div class="bs-sefaria-tabpanel" role="tabpanel" id="' + dictionaryId +
+            '-panel" aria-labelledby="' + dictionaryId + '" hidden><p class="small text-muted mt-2">' + (isDutch
+            ? 'Gelijkgeschreven woorden kunnen verschillen; niet elke betekenis past in dit vers.'
+            : 'Words with the same spelling can differ; not every meaning fits this verse.') + '</p>';
+          entries.forEach(function(entry) {
+            panels += '<p class="mb-1"><a href="' + escapeHtml(entry.url) + '" target="_blank" rel="noopener noreferrer">Jastrow: ' +
+              escapeHtml(entry.headword) + '</a> <small>(1903, public domain)</small></p><ul>';
+            (entry.meanings || []).forEach(function(meaning) {
+              panels += '<li class="bs-sefaria-text">' + escapeHtml(meaning) + '</li>';
+            });
+            panels += '</ul>';
+            if (entry.references && entry.references.length) {
+              panels += '<p class="small">' + (isDutch ? 'Bronnen' : 'Sources') + ': ' + entry.references.map(function(ref) {
+                return '<a href="https://www.sefaria.org/' + encodeURIComponent(ref.replace(/ /g, '_')) +
+                  '" target="_blank" rel="noopener noreferrer">' + escapeHtml(ref) + '</a>';
+              }).join(', ') + '</p>';
+            }
+          });
+          panels += '</div>';
+        }
+        var searchQuery = topics.length ? String(topics[0].title || '').trim() : '';
+        if (searchQuery.length >= 2 && searchQuery.length <= 120) {
+          var searchId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+          tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + searchId +
+            '" aria-controls="' + searchId + '-panel" aria-selected="false" tabindex="-1">' +
+            (isDutch ? 'Zoekresultaten' : 'Search results') + '</button>';
+          panels += '<div class="bs-sefaria-tabpanel bs-sefaria-search-result-panel bs-sefaria-word-search-panel" role="tabpanel" id="' +
+            searchId + '-panel" aria-labelledby="' + searchId + '" data-query="' + escapeHtml(searchQuery) + '" hidden></div>';
+          var relatedHtml = sefariaRelatedTabHtml(searchQuery, 'en');
+          tabs += relatedHtml.tab;
+          panels += relatedHtml.panel;
+        }
+        if (tabs) {
+          html += '<div class="bs-sefaria-tabs" role="tablist" aria-label="' +
+            (isDutch ? 'Joodse toelichting' : 'Jewish perspectives') + '">' + tabs + '</div>' + panels;
+        }
+        if (unavailable.length) {
+          html += '<p class="text-danger" role="alert">' + (isDutch ? 'Een deel van de Sefaria-informatie kon niet worden geladen.' : 'Some Sefaria information could not be loaded.') + '</p>';
+        } else if (!topics.length && !entries.length) {
+          html += '<p class="text-muted">' + (isDutch ? 'Geen aanbevolen bronnen gevonden voor dit woord.' : 'No notable sources found for this word.') + '</p>';
+        }
+        html += '<div class="bs-sefaria-footer">';
+        topics.forEach(function(topic) {
+          html += '<a class="btn btn-sm commentary-action-btn mt-2 mb-2 mr-1" href="' + escapeHtml(topic.url) +
+            '?tab=notable-sources" target="_blank" rel="noopener noreferrer">' +
+            (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') + '</a>';
+        });
+        html += '<p class="small text-muted mb-0">- ' + (isDutch ? 'Joodse toelichting aangeboden door' : 'Jewish perspectives provided by') +
+          ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer">Sefaria</a>' +
+          ' (' + (isDutch ? 'geselecteerde verwijzingen' : 'selected links') +
+          ': <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)</p></div>';
+        $section.find('.bs-sefaria-content').html(html);
+        translateSefaria($section.children('.bs-sefaria-content'));
+        $section.find('.bs-sefaria-tab').first().trigger('click');
+      }
+
+      function onSefariaToggle(event) {
+        var section = event.target;
+        var $section = $(section);
+        if (!section.matches('.bs-sefaria-section, .bs-sefaria-category, .bs-sefaria-source') || !section.open ||
+            $section.closest('.bs-sefaria-search-result-panel').length ||
+            (!$section.closest('.bs-sefaria-section').is('[data-lemma]') &&
+             !$section.closest('.bs-sefaria-topic').is('[data-search-topic]')) ||
+            (!$root[0].contains(section) && !$preview[0].contains(section))) { return; }
+        loadSefariaStage($section);
+      }
+
+      function sefariaCategoryLabel(category) {
+        if (String($root.data('commentary-language') || '').slice(0, 2) !== 'nl') { return category; }
+        var labels = {Mishnah: 'Misjna', Tanakh: 'Tenach', Commentary: 'Commentaar', Halakhah: 'Halacha',
+          Talmud: 'Talmoed', Midrash: 'Midrasj', Liturgy: 'Liturgie', 'Jewish Thought': 'Joods gedachtegoed',
+          Kabbalah: 'Kabbala', Chasidut: 'Chassidisme', Musar: 'Moesar', Responsa: 'Responsa', Tosefta: 'Tosefta',
+          'Second Temple': 'Tweede Tempel', Reference: 'Naslag', Targum: 'Targoem', Guides: 'Gidsen', Other: 'Overig'};
+        return labels[category] || category;
+      }
+
+      function loadSefariaStage($section) {
+        if ($section.data('sefariaLoading') || $section.data('sefariaLoaded')) { return; }
+        var $word = $section.closest('.bs-sefaria-section');
+        var isMain = $section.is('.bs-sefaria-section');
+        var stage = isMain ? 'word' : ($section.is('.bs-sefaria-topic') ? 'topic' :
+          ($section.is('.bs-sefaria-category') ? 'category' : 'source'));
+        var searchTopic = $section.closest('.bs-sefaria-topic').is('[data-search-topic]');
+        var $content = isMain ? $section.children('.bs-sefaria-content') : $section.children('.bs-sefaria-stage-content');
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        $section.data('sefariaLoading', true);
+        $content.html(verseSpinnerHtml('api'));
+        $.ajax({
+          url: String($('body').data('sefaria-url')),
+          dataType: 'json',
+          timeout: 60000,
+          data: {
+            lemma: $word.attr('data-lemma'), strong: $word.attr('data-strong'),
+            stage: (searchTopic ? 'search-' : '') + stage,
+            topic: $section.closest('.bs-sefaria-topic').attr('data-topic') || '',
+            category: $section.closest('.bs-sefaria-category').attr('data-category') || '',
+            ref: $section.attr('data-ref') || ''
+          },
+          success: function(data) {
+            if (!$root[0].contains($section[0]) && !$preview[0].contains($section[0])) { return; }
+            $section.data('sefariaLoaded', !(data.unavailable || []).length);
+            if (isMain) { renderSefaria($section, data); return; }
+            var html = '';
+            if (stage === 'topic') {
+              (data.categories || []).forEach(function(category) {
+                html += '<details class="bs-sefaria-category" data-category="' + escapeHtml(category.name) +
+                  '"><summary>' + escapeHtml(sefariaCategoryLabel(category.name)) +
+                  ' (' + escapeHtml(category.count) + ')</summary><div class="bs-sefaria-stage-content"></div></details>';
+              });
+              if (!html) { html = '<p class="text-muted">' + (isDutch ? 'Geen aanbevolen bronnen gevonden.' : 'No notable sources found.') + '</p>'; }
+              if (searchTopic) {
+                if (!data.has_notable_sources) {
+                  html = '<p class="text-muted">' + (isDutch
+                    ? 'Dit onderwerp heeft geen gecureerde aanbevolen bronnen. Bekijk de volledige verzameling op Sefaria.'
+                    : 'This topic has no curated notable sources. Explore its full source collection on Sefaria.') + '</p>';
+                }
+                html += '<p class="mt-2"><a class="btn btn-sm commentary-action-btn" href="' + escapeHtml(data.url) +
+                  '" target="_blank" rel="noopener noreferrer">' +
+                  (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') + '</a></p>';
+              }
+            } else if (stage === 'category') {
+              var externalSources = data.external_sources || [];
+              $section.children('summary').text(sefariaCategoryLabel($section.attr('data-category')) +
+                ' (' + ((data.sources || []).length || externalSources.length) + ')');
+              (data.sources || []).forEach(function(source) {
+                html += '<details class="bs-sefaria-source" data-ref="' + escapeHtml(source.ref) +
+                  '"><summary><span class="bs-sefaria-text">' + escapeHtml(source.title) +
+                  '</span> <small>' + escapeHtml(source.ref) + '</small></summary><div class="bs-sefaria-stage-content"></div></details>';
+              });
+              if (!html && externalSources.length) {
+                html = '<p class="small text-muted mt-2">' +
+                  (isDutch ? 'Bekijk deze bronnen op Sefaria.' : 'Read these sources on Sefaria.') + '</p><ul>';
+                externalSources.forEach(function(source) {
+                  html += '<li><a href="https://www.sefaria.org/' + encodeURIComponent(source.ref.replace(/ /g, '_')) +
+                    '" target="_blank" rel="noopener noreferrer"><span class="bs-sefaria-text">' +
+                    escapeHtml(source.title) + '</span></a> <small>' + escapeHtml(source.ref) + '</small></li>';
+                });
+                html += '</ul>';
+              }
+              if (!html) {
+                $section.remove();
+                return;
+              }
+            } else if (data.excerpt) {
+              html = '<p class="bs-sefaria-text mb-1">' + escapeHtml(data.excerpt.text) + '</p><p class="small"><a href="' +
+                escapeHtml(data.excerpt.url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(data.excerpt.ref) +
+                '</a> — ' + escapeHtml(data.excerpt.version) + ' (' + escapeHtml(data.excerpt.license) + ')</p>';
+            } else {
+              $section.remove();
+              return;
+            }
+            $content.html(html);
+            translateSefaria($content);
+          },
+          error: function(xhr, status) {
+            if (!$root[0].contains($section[0]) && !$preview[0].contains($section[0])) { return; }
+            console.error('Failed to load Sefaria information:', status, xhr.status, xhr.responseText);
+            var message = String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+              ? 'Sefaria-informatie kon niet worden geladen. Klap opnieuw uit om het nogmaals te proberen.'
+              : 'Sefaria information could not be loaded. Reopen to try again.';
+            $content.empty().append($('<p class="text-danger" role="alert"></p>').text(message));
+          },
+          complete: function() { $section.data('sefariaLoading', false); }
+        });
+      }
+
+      document.addEventListener('toggle', onSefariaToggle, true);
+
+      $events.on('click', '.bs-sefaria-tab', function() {
+        var $tab = $(this);
+        var $section = $tab.closest('.bs-sefaria-section');
+        $section.find('.bs-sefaria-tab').attr({'aria-selected': 'false', tabindex: '-1'});
+        $tab.attr({'aria-selected': 'true', tabindex: '0'});
+        $section.find('.bs-sefaria-tabpanel').prop('hidden', true);
+        var $panel = $section.find('.bs-sefaria-tabpanel').filter(function() {
+          return this.id === $tab.attr('aria-controls');
+        }).prop('hidden', false);
+        if ($panel.is('.bs-sefaria-topic')) { loadSefariaStage($panel); }
+        else if ($panel.is('.bs-sefaria-related-panel')) { loadSefariaRelated($panel); }
+        else if ($panel.is('.bs-sefaria-word-search-panel')) { loadSefariaWordSearch($panel); }
+      });
+      $events.on('keydown', '.bs-sefaria-tab', function(event) {
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key) === -1) { return; }
+        event.preventDefault();
+        var $tabs = $(this).closest('.bs-sefaria-tabs').children('.bs-sefaria-tab');
+        var index = $tabs.index(this);
+        if (event.key === 'Home') { index = 0; }
+        else if (event.key === 'End') { index = $tabs.length - 1; }
+        else { index = (index + (event.key === 'ArrowRight' ? 1 : -1) + $tabs.length) % $tabs.length; }
+        $tabs.eq(index).trigger('click').trigger('focus');
+      });
+
+      function sefariaSearchCloseHtml() {
+        return '<button type="button" class="bs-word-search-close-btn bs-sefaria-search-close" aria-label="{% trans "Close search results" %}" title="{% trans "Close search results" %}">' +
+          '<i class="fa fa-times" aria-hidden="true"></i></button>';
+      }
+
+      function sefariaRelatedTabHtml(query, language) {
+        var id = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        return {
+          tab: '<button type="button" class="bs-sefaria-tab" role="tab" id="' + id +
+            '" aria-controls="' + id + '-panel" aria-selected="false" tabindex="-1">' +
+            (isDutch ? 'Gerelateerde onderwerpen' : 'Related topics') + '</button>',
+          panel: '<div class="bs-sefaria-tabpanel bs-sefaria-related-panel" role="tabpanel" id="' + id +
+            '-panel" aria-labelledby="' + id + '" data-query="' + escapeHtml(query) +
+            '" data-query-language="' + escapeHtml(language) + '" hidden></div>'
+        };
+      }
+
+      function sefariaSearchTopicsHtml(topics) {
+        var tabs = '';
+        var panels = '';
+        var linkedTopics = [];
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        topics.forEach(function(topic) {
+          if (!topic.has_notable_sources) {
+            linkedTopics.push(topic);
+            return;
+          }
+          var topicHtml = sefariaTopicTabHtml(topic, true);
+          tabs += topicHtml.tab;
+          panels += topicHtml.panel;
+        });
+        if (linkedTopics.length) {
+          var id = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+          tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + id +
+            '" aria-controls="' + id + '-panel" aria-selected="false" tabindex="-1">' +
+            (isDutch ? 'Meer onderwerpen op Sefaria' : 'More topics on Sefaria') + '</button>';
+          panels += '<div class="bs-sefaria-tabpanel" role="tabpanel" id="' + id +
+            '-panel" aria-labelledby="' + id + '" hidden><ul class="mt-2">';
+          linkedTopics.forEach(function(topic) {
+            panels += '<li><a href="' + escapeHtml(topic.url) +
+              '" target="_blank" rel="noopener noreferrer"><span class="bs-sefaria-text">' +
+              escapeHtml(topic.title) + '</span></a> <small>' + escapeHtml(topic.hebrew_title) + '</small></li>';
+          });
+          panels += '</ul></div>';
+        }
+        return {tabs: tabs, panels: panels};
+      }
+
+      function loadSefariaWordSearch($panel, offset) {
+        if (offset === undefined && ($panel.data('sefariaLoading') || $panel.data('sefariaLoaded'))) { return; }
+        offset = Number(offset) || 0;
+        var version = Number($panel.data('sefariaSearchVersion') || 0) + 1;
+        $panel.data('sefariaSearchVersion', version);
+        var request = $panel.data('sefariaSearchRequest');
+        if (request) { request.abort(); }
+        var query = $panel.attr('data-query');
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var openCategories = $panel.children('.bs-sefaria-category[open]').map(function() {
+          return $(this).attr('data-category');
+        }).get();
+        $panel.data('sefariaLoading', true).css('min-height', $panel.outerHeight())
+          .attr('aria-busy', 'true').html(verseSpinnerHtml('api'));
+        $panel.data('sefariaSearchRequest', $.ajax({
+          url: String($('body').data('sefaria-url')),
+          dataType: 'json',
+          timeout: 60000,
+          data: {stage: 'search', q: query, offset: offset, query_language: 'en'},
+          success: function(data) {
+            if ((!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) ||
+                $panel.data('sefariaSearchVersion') !== version) { return; }
+            var $content = $panel.closest('.bs-sefaria-content');
+            if (!$panel.data('sefariaTopicsLoaded')) {
+              var slugs = $content.children('.bs-sefaria-topic').map(function() {
+                return $(this).attr('data-topic');
+              }).get();
+              var extra = sefariaSearchTopicsHtml((data.topics || []).filter(function(topic) {
+                return slugs.indexOf(topic.slug) === -1;
+              }));
+              $content.children('.bs-sefaria-tabs').append($(extra.tabs).addClass('bs-sefaria-word-expanded'));
+              $content.children('.bs-sefaria-footer').before($(extra.panels).addClass('bs-sefaria-word-expanded'));
+              $panel.data('sefariaTopicsLoaded', true);
+            }
+            $panel.data('sefariaLoaded', true).html('<p class="small mt-2">' +
+              (isDutch ? 'Zoekterm: ' : 'Search term: ') + '<span class="bs-sefaria-text">' + escapeHtml(query) +
+              '</span></p>' + sefariaSearchResultsHtml(data, offset, query, isDutch));
+            $panel.children('.bs-sefaria-category').each(function() {
+              this.open = openCategories.indexOf($(this).attr('data-category')) !== -1;
+            });
+            translateSefaria($content);
+          },
+          error: function(xhr, status) {
+            if (status === 'abort' || (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) ||
+                $panel.data('sefariaSearchVersion') !== version) { return; }
+            console.error('Failed to search Sefaria from a word:', status, xhr.status, xhr.responseText);
+            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text(isDutch
+              ? 'Zoeken op Sefaria is niet gelukt. Probeer het opnieuw.' : 'Sefaria search failed. Please try again.'))
+              .append($('<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page"></button>')
+                .attr('data-offset', offset).text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+          },
+          complete: function() {
+            if ($panel.data('sefariaSearchVersion') === version) {
+              $panel.data('sefariaLoading', false).css('min-height', '').removeAttr('aria-busy');
+            }
+          }
+        }));
+      }
+
+      function loadSefariaRelated($panel) {
+        if ($panel.data('sefariaLoading') || $panel.data('sefariaLoaded')) { return; }
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        $panel.data('sefariaLoading', true).html(verseSpinnerHtml('api'));
+        $.ajax({
+          url: String($('body').data('sefaria-url')),
+          dataType: 'json',
+          timeout: 60000,
+          data: {stage: 'search-related', q: $panel.attr('data-query'),
+            query_language: $panel.attr('data-query-language')},
+          success: function(data) {
+            if (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) { return; }
+            var topics = data.related_topics || [];
+            var html = '<p class="small text-muted mt-2">' + (isDutch
+              ? 'Klik op een onderwerp om verder te zoeken.' : 'Click a topic to continue searching.') + '</p>';
+            topics.forEach(function(topic) {
+              html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-related-search mr-2 mb-2" data-search-query="' +
+                escapeHtml(topic.title) + '"><span class="bs-sefaria-text">' + escapeHtml(topic.title) +
+                '</span></button>';
+            });
+            if (!topics.length) {
+              html = '<p class="text-muted mt-2">' + (isDutch
+                ? 'Geen gerelateerde onderwerpen gevonden.' : 'No related topics found.') + '</p>';
+            }
+            $panel.data('sefariaLoaded', true).html(html);
+            translateSefaria($panel);
+          },
+          error: function(xhr, status) {
+            if (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) { return; }
+            console.error('Failed to load related Sefaria topics:', status, xhr.status, xhr.responseText);
+            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text(isDutch
+              ? 'Gerelateerde onderwerpen konden niet worden geladen. Klik opnieuw op dit tabje om het nogmaals te proberen.'
+              : 'Related topics could not be loaded. Click this tab again to retry.'));
+          },
+          complete: function() { $panel.data('sefariaLoading', false); }
+        });
+      }
+
+      function sefariaSearchResultsHtml(data, offset, searchQuery, isDutch) {
+        var html = '';
+        var groups = Object.create(null);
+        (data.sources || []).forEach(function(source) {
+          if (!source.excerpt) { return; }
+          if (!groups[source.category]) { groups[source.category] = []; }
+          groups[source.category].push(source);
+        });
+        Object.keys(groups).forEach(function(category) {
+          html += '<details class="bs-sefaria-category" data-category="' + escapeHtml(category) +
+            '"><summary>' + escapeHtml(sefariaCategoryLabel(category)) + ' (' + groups[category].length + ')</summary>';
+          groups[category].forEach(function(source) {
+            var excerpt = source.excerpt;
+            html += '<details class="bs-sefaria-search-source bs-sefaria-source-copy"><summary>' + escapeHtml(source.ref) +
+              '</summary><p class="bs-sefaria-text">' + escapeHtml(excerpt.text) + '</p>' +
+              '<p class="small"><a href="' + escapeHtml(excerpt.url) + '" target="_blank" rel="noopener noreferrer">' +
+              escapeHtml(excerpt.version) + '</a> (' + escapeHtml(excerpt.license) + ')</p></details>';
+          });
+          html += '</details>';
+        });
+        if (!Object.keys(groups).length) {
+          html += '<p class="text-muted">' + (isDutch ? 'Geen bruikbare Engelse bronteksten op deze resultatenpagina.' : 'No reusable English source texts on this results page.') + '</p>';
+        }
+        html += '<p class="small text-muted">' + (isDutch
+          ? 'Zoekresultaten worden gefilterd op beschikbare Engelse tekst en hergebruiklicentie; ze zijn niet noodzakelijk gecureerde toelichting.'
+          : 'Results are filtered for available English text and reuse licensing; they are not necessarily curated commentary.') + '</p>';
+        if (offset || data.next_offset !== null) {
+          html += '<p class="small text-muted">' + (isDutch ? 'Resultatenpagina ' : 'Results page ') +
+            (Math.floor((offset || 0) / 10) + 1) + '</p>';
+        }
+        if (offset) {
+          html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page mr-2" data-offset="' +
+            Math.max(0, offset - 10) + '">' + (isDutch ? 'Vorige resultaten' : 'Previous results') + '</button>';
+        }
+        if (data.next_offset !== null) {
+          html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page" data-offset="' +
+            escapeHtml(data.next_offset) + '">' + (isDutch ? 'Volgende resultaten' : 'Next results') + '</button>';
+        }
+        return html + '<p class="mt-2"><a class="btn btn-sm commentary-action-btn" href="https://www.sefaria.org/search?q=' + encodeURIComponent(searchQuery) +
+          '&tab=text" target="_blank" rel="noopener noreferrer">' + (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') +
+          '</a></p>';
+      }
+
+      function runSefariaSearch(offset, isPage, queryLanguage, scrollResults) {
+        var query = isPage ? sefariaSearchQuery : String($root.find('#bs-sefaria-search-input').val() || '').trim();
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var $results = $root.find('#bs-sefaria-search-results');
+        var $pagePanel = $results.find('.bs-sefaria-search-result-panel');
+        var openCategories = $pagePanel.children('.bs-sefaria-category[open]').map(function() {
+          return $(this).attr('data-category');
+        }).get();
+        var version = ++sefariaSearchVersion;
+        if (sefariaSearchRequest) { sefariaSearchRequest.abort(); }
+        if (query.length < 2 || query.length > 120) {
+          $results.html('<div class="bs-sefaria-content">' + sefariaSearchCloseHtml() + '</div>')
+            .children('.bs-sefaria-content').append($('<p class="text-danger" role="alert"></p>').text(
+            isDutch ? 'Gebruik 2 tot 120 tekens om in Joodse bronnen te zoeken.' : 'Use 2 to 120 characters to search Jewish sources.'));
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0], true); }
+          return;
+        }
+        sefariaSearchQuery = query;
+        $root.find('.bs-sefaria-keyword').each(function() {
+          var active = String($(this).attr('data-query')).toLowerCase() === query.toLowerCase();
+          $(this).toggleClass('active', active).attr('aria-pressed', String(active));
+        });
+        if (!isPage) {
+          sefariaSearchLanguage = queryLanguage || (isDutch ? 'nl' : 'en');
+          sefariaSearchTopics = [];
+          sefariaSearchTerm = null;
+        }
+        if (isPage) {
+          $pagePanel.css('min-height', $pagePanel.outerHeight()).attr('aria-busy', 'true').html(verseSpinnerHtml('api'));
+        } else {
+          $results.removeData('sefariaShowingOriginal sefariaTranslationFailed').html(
+            '<div class="bs-sefaria-content">' + sefariaSearchCloseHtml() + verseSpinnerHtml('api') + '</div>');
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0], true); }
+        }
+        sefariaSearchRequest = $.ajax({
+          url: String($('body').data('sefaria-url')),
+          dataType: 'json',
+          timeout: 60000,
+          data: {stage: 'search', q: query, offset: offset || 0, query_language: sefariaSearchLanguage},
+          success: function(data) {
+            if (version !== sefariaSearchVersion) { return; }
+            var searchQuery = String(data.search_query || query);
+            if (isPage) {
+              $pagePanel.html(sefariaSearchResultsHtml(data, offset, searchQuery, isDutch));
+              $pagePanel.children('.bs-sefaria-category').each(function() {
+                this.open = openCategories.indexOf($(this).attr('data-category')) !== -1;
+              });
+              translateSefaria($pagePanel);
+              return;
+            }
+            if (!offset) {
+              sefariaSearchTopics = data.topics || [];
+              sefariaSearchTerm = data.term || null;
+            }
+            var html = sefariaSearchCloseHtml() + '<h5 class="bs-sefaria-search-heading">' +
+              (isDutch ? 'Joodse bronnen' : 'Jewish sources') + ': ' + escapeHtml(query) + '</h5>';
+            if (data.query_translated) {
+              html += '<p class="sefaria-attribution"><em>' +
+                (isDutch ? 'Zoekterm automatisch vertaald naar het Engels: ' : 'Search term automatically translated into English: ') +
+                escapeHtml(query) + ' &rarr; <strong>' + escapeHtml(searchQuery) + '</strong>.</em></p>';
+            }
+            if (sefariaSearchTerm) {
+              html += '<div class="bs-sefaria-search-term mb-3"><h6 class="bs-sefaria-text mb-1">' +
+                escapeHtml(sefariaSearchTerm.name) + '</h6><p class="small mb-1">' +
+                (sefariaSearchTerm.titles || []).map(escapeHtml).join(' · ') + '</p>';
+              if (sefariaSearchTerm.ref) {
+                html += '<p class="small mb-0"><a href="https://www.sefaria.org/' + encodeURIComponent(sefariaSearchTerm.ref.replace(/ /g, '_')) +
+                  '" target="_blank" rel="noopener noreferrer">' + escapeHtml(sefariaSearchTerm.ref) + '</a></p>';
+              }
+              html += '</div>';
+            }
+            var resultId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
+            var tabs = '<button type="button" class="bs-sefaria-tab" role="tab" id="' + resultId +
+              '" aria-controls="' + resultId + '-panel" aria-selected="false" tabindex="-1">' +
+              (isDutch ? 'Zoekresultaten' : 'Search results') + '</button>';
+            var topicHtml = sefariaSearchTopicsHtml(sefariaSearchTopics);
+            tabs += topicHtml.tabs;
+            var topicPanels = topicHtml.panels;
+            if (sefariaSearchTopics.length) {
+              var relatedHtml = sefariaRelatedTabHtml(query, sefariaSearchLanguage);
+              tabs += relatedHtml.tab;
+              topicPanels += relatedHtml.panel;
+            }
+            html += '<div class="bs-sefaria-tabs" role="tablist" aria-label="' +
+              (isDutch ? 'Joodse bronnen' : 'Jewish sources') + '">' + tabs + '</div>' +
+              '<div class="bs-sefaria-tabpanel bs-sefaria-search-result-panel" role="tabpanel" id="' + resultId +
+              '-panel" aria-labelledby="' + resultId + '" hidden>' +
+              sefariaSearchResultsHtml(data, offset, searchQuery, isDutch) + '</div>' + topicPanels +
+              '<div class="bs-sefaria-footer"><p class="sefaria-attribution">- ' +
+              (isDutch ? 'Joodse toelichting aangeboden door' : 'Jewish perspectives provided by') +
+              ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer">Sefaria</a> · ' +
+              (isDutch ? 'geselecteerde verwijzingen' : 'selected references') +
+              ' · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></div>';
+            $results.children('.bs-sefaria-content').html(html);
+            translateSefaria($results.children('.bs-sefaria-content'));
+            $results.find('.bs-sefaria-tab').first().trigger('click');
+            if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0]); }
+          },
+          error: function(xhr, status) {
+            if (status === 'abort' || version !== sefariaSearchVersion) { return; }
+            console.error('Failed to search Sefaria:', status, xhr.status);
+            var $errorPanel = isPage ? $pagePanel : $results.children('.bs-sefaria-content');
+            $errorPanel.html(isPage ? '' : sefariaSearchCloseHtml()).append($('<p class="text-danger" role="alert"></p>').text(
+              isDutch ? 'Zoeken op Sefaria is niet gelukt. Probeer het opnieuw.' : 'Sefaria search failed. Please try again.'));
+            if (isPage) {
+              $errorPanel.append($('<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page"></button>')
+                .attr('data-offset', offset || 0).text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+            } else if (scrollResults !== false) {
+              window.WAJBibleStudyPanels.scrollToSearchResult($results[0]);
+            }
+          },
+          complete: function() {
+            if (isPage) { $pagePanel.css('min-height', '').removeAttr('aria-busy'); }
+          }
+        });
+      }
+
+      function dictionaryCandidateButtonHtml(candidate, selected) {
+        return '<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2 bs-search-strongs-btn' +
+          (selected ? ' active' : '') + '" aria-pressed="' + selected + '" data-code="' +
+          escapeHtml(candidate.strongs_number) + '" data-occurrences="1">' +
+          escapeHtml(candidate.strongs_number) + ' · <span class="' + (candidate.language === 'Hebrew'
+            ? 'bs-original-language-hbo ' + originalTextShared().hebrewLemmaClass(candidate, candidate.word_components)
+            : 'bs-original-language-grc') + '">' + escapeHtml(candidate.lemma || '') + '</span>' +
+          (candidate.local_gloss || candidate.gloss ? ' · ' + escapeHtml(candidate.local_gloss || candidate.gloss) : '') +
+          '</button>';
+      }
+
+      function dictionaryBibleStudyUrl(code) {
+        var url = new URL(String($('body').data('bible-study-url')), window.location.origin);
+        url.searchParams.set('dictionary_query', code);
+        url.searchParams.set('dictionary_language', code.charAt(0) === 'H' ? 'hebrew' : 'greek');
+        url.searchParams.set('dictionary_search_bible', '1');
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        if (bible && bible.id) { url.searchParams.set('bible_id', bible.id); }
+        url.hash = 'bs-word-search-results';
+        return url.toString();
+      }
+
+      function dictionarySearchPanel() {
+        var $panel = $('<div class="bs-word-search-panel"></div>');
+        $('<div class="bs-word-search-panel-head"></div>').append(
+          $('<span class="bible-study-translation-title"></span>').text('{% trans "Search results" %}'),
+          $('<button type="button" class="bs-word-search-close-btn detail-dictionary-close"><i class="fa fa-times" aria-hidden="true"></i></button>')
+            .attr('aria-label', '{% trans "Close search results" %}')
+        ).appendTo($panel);
+        return $panel;
+      }
+
+      function loadDictionaryWordDetail(candidate, $detail) {
+        var version = dictionarySearchVersion;
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        $detail.html('<div class="bs-original-word-detail"><i class="fa fa-spinner fa-spin" aria-hidden="true"></i></div>');
+        $.ajax({
+          url: String($root.attr('data-dictionary-search-url')), dataType: 'json', timeout: 15000,
+          data: {mode: 'detail', bible_id: bible.id, query: candidate.source_strongs_number || candidate.strongs_number,
+            original_language: candidate.language === 'Hebrew' ? 'hebrew' : 'greek'}
+        }).done(function(payload) {
+          if (version !== dictionarySearchVersion || !$.contains(document, $detail[0])) { return; }
+          if (!payload.detail || !Array.isArray(payload.detail.words)) {
+            console.error('Invalid dictionary word response:', payload);
+            showDictionaryWordError(candidate, $detail, '{% trans "Original-word analysis is unavailable right now." %}');
+            return;
+          }
+          renderOriginalWordDetail($detail, payload.detail, 0, true);
+          $detail.find('.bs-original-word-detail').prepend($('<p class="small text-muted"></p>').text(
+            '{% trans "Dictionary form (lemma), not a word form from a specific verse. Grammar and letter values can differ in actual verses." as bs_detail_dictionary_form %}{{ bs_detail_dictionary_form|escapejs }}'));
+          $('<a class="btn commentary-action-btn mb-2"></a>').attr('href', dictionaryBibleStudyUrl(candidate.strongs_number))
+            .text('{% trans "Search this word in Bible Study" %}')
+            .appendTo($('<div class="detail-dictionary-study-actions pt-3 mb-3"></div>').prependTo($detail));
+        }).fail(function(xhr, status) {
+          if (version !== dictionarySearchVersion || !$.contains(document, $detail[0])) { return; }
+          console.error('Failed to load dictionary word:', status, xhr.status);
+          showDictionaryWordError(candidate, $detail,
+            (xhr.responseJSON || {}).error || '{% trans "Original-word analysis is unavailable right now." %}');
+        });
+      }
+
+      function showDictionaryWordError(candidate, $detail, message) {
+        $detail.empty().append($('<p class="text-danger" role="alert"></p>').text(message))
+          .append($('<button type="button" class="btn commentary-action-btn detail-dictionary-detail-retry"></button>')
+            .attr('data-code', candidate.strongs_number).text('{% trans "Retry" %}'));
+      }
+
+      function toggleDictionaryWord(code) {
+        var candidate = dictionaryCandidates.filter(function(item) { return item.strongs_number === code; })[0];
+        var selected = !dictionarySelection[code];
+        dictionarySelection = {};
+        dictionarySelection[code] = selected;
+        $root.find('.bs-search-strongs-btn').each(function() {
+          var active = selected && $(this).attr('data-code') === code;
+          $(this).toggleClass('active', active).attr('aria-pressed', String(active));
+        });
+        var $details = $root.find('.detail-dictionary-word-details').empty();
+        if (selected) {
+          var $detail = $('<div class="bs-search-study-detail mb-3"></div>').attr('data-code', code).appendTo($details);
+          loadDictionaryWordDetail(candidate, $detail);
+        }
+      }
+
+      function runDictionarySearch(offset, scrollResults) {
+        var version = ++dictionarySearchVersion;
+        if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
+        var $results = $root.find('.detail-dictionary-results');
+        var $panel = dictionarySearchPanel();
+        $results.removeAttr('aria-busy').empty().append($panel);
+        var query = String($root.find('#detail-dictionary-search-input').val() || '').trim();
+        var hebrew = $root.find('#detail-search-hebrew').is(':checked');
+        var greek = $root.find('#detail-search-greek').is(':checked');
+        var language = hebrew && greek ? 'both' : hebrew ? 'hebrew' : greek ? 'greek' : '';
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        var error = !query ? '{% trans "Enter one or more words to search." %}'
+          : !language ? '{% trans "Select Hebrew, Greek or both before searching the dictionary." %}'
+            : !bible || !bible.id ? '{% trans "Choose a first translation before searching." %}' : '';
+        if (error) {
+          $('<p class="text-warning mb-0" role="alert"></p>').text(error).appendTo($panel);
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0]); }
+          return;
+        }
+        $root.find('.bs-dictionary-keyword').each(function() {
+          var selected = $(this).attr('data-query') === query;
+          $(this).toggleClass('active', selected).attr('aria-pressed', String(selected));
+        });
+        $results.attr('aria-busy', 'true');
+        $('<p class="text-muted mb-0"><i class="fa fa-spinner fa-spin mr-1" aria-hidden="true"></i></p>')
+          .append(document.createTextNode('{% trans "Searching related words in Strong's Dictionary…" as bs_detail_dictionary_loading %}{{ bs_detail_dictionary_loading|escapejs }}')).appendTo($panel);
+        if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0]); }
+        dictionarySearchRequest = $.ajax({
+          url: String($root.attr('data-dictionary-search-url')), dataType: 'json', timeout: 15000,
+          data: {mode: 'lexicon', study_scope: 'dictionary', query: query, bible_id: bible.id,
+            original_language: language, limit: 50, offset: offset || 0,
+            query_language: String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+              && !$root.find('.bs-dictionary-keyword').filter(function() { return $(this).attr('data-query') === query; }).length
+              ? 'nl' : 'en'}
+        }).done(function(payload) {
+          if (version !== dictionarySearchVersion) { return; }
+          if (payload.mode !== 'lexicon' || !payload.word_study || !Array.isArray(payload.word_study.candidates)) {
+            console.error('Invalid dictionary search response:', payload);
+            $panel.children().not('.bs-word-search-panel-head').remove();
+            $('<p class="text-danger" role="alert"></p>').text('{% trans "Original-word analysis is unavailable right now." %}').appendTo($panel);
+            return;
+          }
+          dictionaryCandidates = payload.word_study.candidates;
+          dictionarySelection = {};
+          $panel.children().not('.bs-word-search-panel-head').remove();
+          if (payload.query_translated) {
+            $('<p class="sefaria-attribution mb-2"></p>').append(
+              $('<em></em>').text('{% trans "Search term automatically translated into English:" %} ' + query + ' → ')
+                .append($('<strong></strong>').text(payload.search_query))
+            ).appendTo($panel);
+          }
+          $('<p class="small text-muted"></p>').text(
+            '{% trans "__count__ dictionary matches. Bible verses have not been fetched." as bs_detail_dictionary_summary %}{{ bs_detail_dictionary_summary|escapejs }}'
+              .replace('__count__', String(payload.total))).appendTo($panel);
+          var $buttons = $('<div class="d-flex flex-wrap"></div>').appendTo($panel);
+          dictionaryCandidates.forEach(function(candidate) {
+            $buttons.append(dictionaryCandidateButtonHtml(candidate, false));
+          });
+          $('<div class="detail-dictionary-word-details"></div>').appendTo($panel);
+          if (dictionaryCandidates.length) { toggleDictionaryWord(dictionaryCandidates[0].strongs_number); }
+          if (payload.page_count > 1) {
+            var $pages = $('<div class="bs-word-search-pages"></div>').appendTo($panel);
+            if (payload.page > 1) {
+              $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+                .attr('data-offset', payload.offset - payload.limit).text('{% trans "Previous results" %}').appendTo($pages);
+            }
+            $('<span class="small align-self-center"></span>').text(
+              '{% trans "Page" %} ' + payload.page + ' / ' + payload.page_count).appendTo($pages);
+            if (payload.page < payload.page_count) {
+              $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+                .attr('data-offset', payload.offset + payload.limit).text('{% trans "Next results" %}').appendTo($pages);
+            }
+          }
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0], true); }
+        }).fail(function(xhr, status) {
+          if (version !== dictionarySearchVersion || status === 'abort') { return; }
+          console.error('Failed to search dictionary:', status, xhr.status);
+          $panel.children().not('.bs-word-search-panel-head').remove();
+          $('<p class="text-danger" role="alert"></p>').text(
+            (xhr.responseJSON || {}).error || '{% trans "Original-word analysis is unavailable right now." %}').appendTo($panel);
+          $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+            .attr('data-offset', offset || 0).text('{% trans "Retry" %}').appendTo($panel);
+        }).always(function() {
+          if (version === dictionarySearchVersion) { $results.removeAttr('aria-busy'); }
+        });
+      }
+
+      $events.on('click', '#detail-dictionary-search-btn, .detail-dictionary-page, .bs-dictionary-keyword', function(event) {
+        event.preventDefault();
+        if ($(this).is('.bs-dictionary-keyword')) {
+          $root.find('#detail-dictionary-search-input').val($(this).attr('data-query'));
+        }
+        runDictionarySearch(Number($(this).attr('data-offset')) || 0);
+      });
+      $events.on('keydown', '#detail-dictionary-search-input', function(event) {
+        if (event.key === 'Enter') { event.preventDefault(); runDictionarySearch(0); }
+      });
+      $events.on('click', '.bs-search-strongs-btn', function() {
+        if ($root.is('.detail-dictionary-sources')) { toggleDictionaryWord(String($(this).attr('data-code'))); }
+      });
+      $events.on('click', '.detail-dictionary-detail-retry', function() {
+        var code = String($(this).attr('data-code'));
+        loadDictionaryWordDetail(dictionaryCandidates.filter(function(item) { return item.strongs_number === code; })[0],
+          $(this).closest('.bs-search-study-detail'));
+      });
+      $events.on('click', '.detail-dictionary-close', function() {
+        ++dictionarySearchVersion;
+        if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
+        $root.find('.detail-dictionary-results').empty().removeAttr('aria-busy');
+        $root.find('.bs-dictionary-keyword').removeClass('active').attr('aria-pressed', 'false');
+      });
+
+      function renderDetailKeywordSuggestions(data) {
+        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
+        var dictionary = $root.is('.detail-dictionary-sources');
+        var $keywords = $root.find('.detail-study-keywords').removeAttr('aria-busy');
+        var $content = $keywords.children('.bs-sefaria-content').empty();
+        var keywords = data.keywords || [];
+        $('<p class="small mb-2"></p>').text(
+          (isDutch ? 'Kernwoorden' : 'Keywords') + (data.primary_reference ? ' · ' + data.primary_reference : '')
+        ).appendTo($content);
+        if (data.warning) {
+          $('<p class="small text-muted"></p>').text(data.warning).appendTo($content);
+        }
+        if (!keywords.length) {
+          $('<p class="small text-muted"></p>').text(isDutch
+            ? 'Geen passende kernwoorden gevonden. Je kunt hieronder zelf zoeken.'
+            : 'No matching keywords found. You can search below.').appendTo($content);
+        }
+        var $buttons = $('<div class="d-flex flex-wrap"></div>').appendTo($content);
+        var translations = {};
+        keywords.forEach(function(keyword) {
+          var title = dictionary ? keyword.dictionary_query || keyword.query : keyword.title;
+          var query = dictionary ? keyword.dictionary_query || keyword.query : keyword.query;
+          var translated = dictionary ? keyword.translated_dictionary_title : keyword.translated_title;
+          if (translated && translated !== title) {
+            translations[title] = translated;
+          }
+          var source = keyword.source === 'both'
+            ? (isDutch ? 'Titel en primaire Bijbeltekst' : 'Title and primary Bible passage')
+            : keyword.source === 'title' ? (isDutch ? 'Titel' : 'Title')
+              : (isDutch ? 'Primaire Bijbeltekst' : 'Primary Bible passage');
+          $('<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2" aria-pressed="false"></button>')
+            .addClass(dictionary ? 'bs-dictionary-keyword' : 'bs-sefaria-keyword')
+            .attr('data-query', query).attr('title', source)
+            .append($('<span class="bs-sefaria-text"></span>').text(title)).appendTo($buttons);
+        });
+        translateSefaria($content, translations);
+        var $input = $root.find(dictionary ? '#detail-dictionary-search-input' : '#bs-sefaria-search-input');
+        if (keywords.length && !String($input.val() || '').trim()) {
+          $input.val(dictionary ? keywords[0].dictionary_query || keywords[0].query : keywords[0].query);
+          if (dictionary) { runDictionarySearch(0, false); }
+          else { runSefariaSearch(0, false, 'en', false); }
+        }
+      }
+
+      $events.on('click', '.bs-sefaria-keyword', function(event) {
+        event.preventDefault();
+        $root.find('#bs-sefaria-search-input').val($(this).attr('data-query'));
+        runSefariaSearch(0, false, 'en');
+      });
+
+      $events.on('click', '#bs-sefaria-search-btn, .bs-sefaria-search-page', function(event) {
+        event.preventDefault();
+        var $panel = $(this).closest('.bs-sefaria-word-search-panel');
+        if ($panel.length) {
+          loadSefariaWordSearch($panel, Number($(this).attr('data-offset')) || 0);
+          return;
+        }
+        runSefariaSearch(Number($(this).attr('data-offset')) || 0, $(this).is('.bs-sefaria-search-page'));
+      });
+      $events.on('click', '.bs-sefaria-related-search', function(event) {
+        event.preventDefault();
+        var query = $(this).attr('data-search-query');
+        $root.find('#bs-sefaria-search-input').val(query);
+        var $section = $(this).closest('.bs-sefaria-section');
+        if ($section.is('[data-lemma]')) {
+          var $content = $section.children('.bs-sefaria-content');
+          var $panel = $content.children('.bs-sefaria-word-search-panel');
+          $content.children('.bs-sefaria-word-expanded').remove();
+          $content.children('.bs-sefaria-tabs').children('.bs-sefaria-word-expanded').remove();
+          $panel.removeData('sefariaLoaded sefariaTopicsLoaded').attr('data-query', query);
+          $content.children('.bs-sefaria-related-panel').removeData('sefariaLoaded').attr('data-query', query).empty();
+          loadSefariaWordSearch($panel, 0);
+          $content.children('.bs-sefaria-tabs').children('.bs-sefaria-tab').filter(function() {
+            return $(this).attr('aria-controls') === $panel.attr('id');
+          }).trigger('click');
+          return;
+        }
+        runSefariaSearch(0, false, 'en');
+      });
+      $events.on('keydown', '#bs-sefaria-search-input', function(event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          runSefariaSearch(0);
+        }
+      });
+      $events.on('click', '.bs-sefaria-search-close', function(event) {
+        // Do not let the shared word-search close hook clear other results.
+        event.stopPropagation();
+        sefariaSearchVersion += 1;
+        if (sefariaSearchRequest) { sefariaSearchRequest.abort(); }
+        sefariaSearchRequest = null;
+        $root.find('#bs-sefaria-search-results').empty();
+        $root.find('#bs-sefaria-search-input').trigger('focus');
+      });
 
       function closeBibleStudyReferencePreview() {
         bsReferencePreviewToken += 1;
@@ -1501,7 +2452,7 @@
         if (isHebrew) {
           html = '<details class="bs-hebrew-study-disclosure" open><summary class="bs-hebrew-study-toggle">' +
             '<strong class="bs-original-language-hbo bs-hebrew-detail-word">' + selectedWordHtml + '</strong></summary>' +
-            (searchDetails ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
+            (searchDetails && !$root.is('.detail-dictionary-sources') ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
             hebrewWordStudyHtml(selectedWord) + '</details>';
         }
 
@@ -1602,6 +2553,7 @@
             (!isDutch ? englishHtml : '') +
 
             (isDutch ? bibleStudyEnglishSectionHtml(candidate || {}) : '') +
+            bibleStudySefariaSectionHtml(candidate || {}) +
 
             ((rootWordsHtml || (candidate && candidate.derivation && !isPrimitiveRoot))
               ? '<div class="bs-original-detail-section bs-original-root-section"><span class="bs-original-detail-label">{% trans "Root Word" %}</span>' +
@@ -1627,6 +2579,26 @@
 
         $detail.html(html);
         maybeApplyStrongsTranslation($detailCard);
+      }
+
+      function applyBibleStudyOriginalPreviewToDom(state, payload) {
+        $.each((payload && payload.verses) || {}, function(verseNumber, versePayload) {
+          var rangeKey = bibleStudyOriginalRangeKey(state);
+          var $shell = $root.find('.bible-study-original-shell[data-verse="' + verseNumber + '"]').filter(function() {
+            return $(this).attr('data-range-key') === rangeKey;
+          });
+          var words = versePayload && versePayload.words;
+          if (!$shell.length || $shell.data('versePayload') || !Array.isArray(words) || !words.length) {
+            return;
+          }
+          var languageCode = versePayload.language_code;
+          var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
+          $shell.data('originalPreview', true);
+          $shell.find('.bs-original-sentence').attr('class', sentenceClass).html(
+            '<div class="bs-original-source-badge">' + escapeHtml(String(versePayload.source_bible_name || '')) + '</div>' +
+            buildOriginalSentenceHtml(words, languageCode)
+          );
+        });
       }
 
       function applyBibleStudyOriginalPayloadToDom(state, payload) {
@@ -1662,6 +2634,7 @@
           var sentenceClass = languageCode === 'hbo' ? 'bs-original-sentence bs-original-language-hbo' : 'bs-original-sentence bs-original-language-grc';
 
           $shell.data('versePayload', versePayload || {});
+          $shell.find('.bs-original-interactive-badge').removeAttr('hidden');
           $shell.data('experimentState', $.extend({}, state));
           $shell.find('.bs-meaning-experiment').off('toggle.meaning').on('toggle.meaning', function() {
             if (this.open) {
@@ -1732,7 +2705,49 @@
         return payload;
       }
 
-      function fetchBibleStudyOriginalRange(state, onDone) {
+      function fetchBibleStudyOriginalPreviewRange(state, onPreview) {
+        var rangeKey = bibleStudyOriginalRangeKey(state);
+        if (bibleStudyOriginalPreviewCache[rangeKey]) {
+          onPreview(bibleStudyOriginalPreviewCache[rangeKey]);
+          return;
+        }
+        if (bibleStudyOriginalPreviewPending[rangeKey]) {
+          bibleStudyOriginalPreviewPending[rangeKey].push(onPreview);
+          return;
+        }
+        bibleStudyOriginalPreviewPending[rangeKey] = [onPreview];
+        $.ajax({
+          type: 'POST',
+          url: String($('body').data('original-text-url')),
+          timeout: 20000,
+          dataType: 'json',
+          data: {
+            csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
+            book: state.book,
+            chapter: state.chapter,
+            start_verse: state.startVerse,
+            end_verse: state.endVerse,
+            reference_system: options.referenceSystem || 'english',
+            preview: '1'
+          },
+          success: function(payload) {
+            var callbacks = bibleStudyOriginalPreviewPending[rangeKey];
+            delete bibleStudyOriginalPreviewPending[rangeKey];
+            if (!payload || !payload.verses || typeof payload.verses !== 'object') {
+              console.error('Invalid original-text preview:', payload);
+              return;
+            }
+            bibleStudyOriginalPreviewCache[rangeKey] = payload;
+            callbacks.forEach(function(callback) { callback(payload); });
+          },
+          error: function(xhr, status) {
+            delete bibleStudyOriginalPreviewPending[rangeKey];
+            console.error('Failed to load original-text preview:', status, xhr.status, xhr.responseText);
+          }
+        });
+      }
+
+      function fetchBibleStudyOriginalRange(state, onDone, onPreview) {
         var rangeKey = bibleStudyOriginalRangeKey(state);
         if (bibleStudyOriginalCache[rangeKey]) {
           window.setTimeout(function() {
@@ -1741,6 +2756,9 @@
           return;
         }
 
+        if (onPreview) {
+          fetchBibleStudyOriginalPreviewRange(state, onPreview);
+        }
         if (bibleStudyOriginalPending[rangeKey]) {
           bibleStudyOriginalPending[rangeKey].push(onDone);
           return;
@@ -1753,11 +2771,11 @@
         }
 
         var merged = { verses: {} };
-        function fetchNext(startVerse) {
+        function fetchNext(startVerse, retry) {
           $.ajax({
             type: 'POST',
             url: String($('body').data('original-text-url')),
-            timeout: 20000,
+            timeout: 60000,
             dataType: 'json',
             data: {
               csrfmiddlewaretoken: (document.cookie.match(/csrftoken=([^;]+)/) || [null, ''])[1] || '',
@@ -1803,8 +2821,12 @@
                 finish(merged);
               }
             },
-            error: function(xhr) {
-              console.error('Failed to load original text:', xhr.status, xhr.responseText);
+            error: function(xhr, status) {
+              console.error('Failed to load original text:', status, xhr.status, xhr.responseText);
+              if (status === 'timeout' && !retry) {
+                fetchNext(startVerse, true);
+                return;
+              }
               finish(null, (xhr.responseJSON && xhr.responseJSON.error) || '{% trans "Could not load text at the moment." %}');
             }
           });
@@ -2294,10 +3316,13 @@
       });
 
       return {
+        renderDetailKeywordSuggestions: renderDetailKeywordSuggestions,
+        dictionaryCandidateButtonHtml: dictionaryCandidateButtonHtml,
         renderWordStudyDetail: function($target, payload) {
           renderOriginalWordDetail($target, payload, 0, true);
         },
         bibleStudyOriginalPanelsHtml: bibleStudyOriginalPanelsHtml,
+        applyBibleStudyOriginalPreviewToDom: applyBibleStudyOriginalPreviewToDom,
         applyBibleStudyOriginalPayloadToDom: applyBibleStudyOriginalPayloadToDom,
         fetchBibleStudyOriginalRange: fetchBibleStudyOriginalRange,
         selectBibleStudyOriginalWord: selectBibleStudyOriginalWord,
@@ -2312,7 +3337,12 @@
           loadBibleStudyReferenceIntoPreview(reference, referenceSystem, label);
         },
         destroy: function() {
+          dictionarySearchVersion += 1;
+          if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
+          sefariaSearchVersion += 1;
+          if (sefariaSearchRequest) { sefariaSearchRequest.abort(); }
           closeBibleStudyReferencePreview();
+          document.removeEventListener('toggle', onSefariaToggle, true);
           $events.off();
           $preview.remove();
         }

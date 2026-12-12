@@ -2,9 +2,10 @@ import hashlib
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from requests import RequestException
 
 from django.core.cache import cache
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.utils import translation
 
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded
@@ -12,6 +13,7 @@ from walkasjesus_app.lib.strongs_service import (
     search_result_word_study,
     search_strongs_dictionary,
     original_text_payload,
+    localized_original_text_payload,
     strongs_occurrence_references,
     strongs_word_detail,
     strongs_word_summary,
@@ -22,6 +24,32 @@ from walkasjesus_app.models.bibles import LocalCompleteJewishBible, LocalStatenv
 
 
 class ReverseWordStudyTestCase(SimpleTestCase):
+    @override_settings(CACHES={'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'lxx-dutch-usage-tests',
+    }})
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang, **kwargs: texts)
+    @patch('walkasjesus_app.lib.strongs_service._lxx_greek_to_hebrew_index')
+    def test_greek_equivalent_dutch_sources_on_verse_and_dictionary(self, lxx_index, translate):
+        lxx_index.return_value = {'G3056': {'hebrewCandidates': [{
+            'strong': 'H1697', 'lemma': 'דָּבָר', 'count': 3, 'percentage': 21.4, 'confidence': 23,
+        }]}}
+        cache.clear()
+        cache.set('bible_study:original:v57:hebrew:John:1:1', {'old': True})
+        cache.set('bible_study:original-local:v56:hebrew:svv:John:1:1', {'old': True})
+        verse = localized_original_text_payload('John', 1, 1, 'nl', 'hebrew')
+        candidate = next(candidate for word in verse['words'] for candidate in word['candidates']
+                         if candidate['strongs_number'] == 'G3056')
+        dictionary = strongs_word_detail('G3056', 'nl')['words'][0]['candidates'][0]
+        for item in (candidate['lxx_hebrew_equivalents'][0], dictionary['lxx_hebrew_equivalents'][0]):
+            self.assertEqual(item['strong'], 'H1697')
+            self.assertTrue(item['local_usage'])
+            self.assertTrue(item['openvertaling_usage'])
+            self.assertTrue(item['usage_outline'])
+            self.assertEqual(item['count'], 3)
+            self.assertEqual(item['pronunciation'], "daw-baw'")
+            self.assertEqual(item['word_type']['kind'], 'noun')
+            self.assertEqual(item['original_occurrences'], {'count': 1441, 'verse_count': 1289})
+
     def test_dutch_word_labels_use_local_statenvertaling_not_english_gloss(self):
         summary = strongs_word_summary('H6086', 'nl')
         self.assertEqual(summary['local_gloss'], 'hout')
@@ -46,7 +74,7 @@ class ReverseWordStudyTestCase(SimpleTestCase):
         self.assertEqual(dutch['words'][0]['text'], english['words'][0]['text'])
         localized.assert_called_once_with('Job', 7, 15, 'nl')
 
-    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang: texts)
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch', side_effect=lambda texts, lang, **kwargs: texts)
     def test_dictionary_and_occurrence_share_dutch_concordance(self, translate):
         lemma = strongs_word_detail('H7121', 'nl')
         verse = strongs_occurrence_word_detail('H7121', 'Genesis', 29, 34, 17, language_code='nl')
@@ -284,6 +312,51 @@ class ReverseWordStudyEndpointTestCase(SimpleTestCase):
         quota.assert_not_called()
         record.assert_not_called()
         api_get.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.strongs_occurrence_references')
+    @patch('walkasjesus_app.views.bible_study_view.search_strongs_dictionary')
+    @patch('walkasjesus_app.views.bible_study_view._sefaria_search_query', return_value='justice')
+    def test_detail_dictionary_translation_keeps_native_matches_and_merges_english_matches(self, translate, dictionary, references):
+        dictionary.side_effect = [
+            [{'strongs_number': 'H6664', 'source_strongs_numbers': ['H6664A']}],
+            [{'strongs_number': 'H6664', 'source_strongs_numbers': ['H6664B']},
+             {'strongs_number': 'G1343', 'source_strongs_numbers': ['G1343']}],
+        ]
+        response = self.get(query='gerechtigheid', mode='lexicon', study_scope='dictionary',
+                            query_language='nl', original_language='both')
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.content)
+        self.assertEqual((payload['query'], payload['search_query'], payload['query_translated']),
+                         ('gerechtigheid', 'justice', True))
+        self.assertEqual([item['strongs_number'] for item in payload['candidates']], ['G1343', 'H6664'])
+        self.assertEqual(payload['candidates'][1]['source_strongs_numbers'], ['H6664A', 'H6664B'])
+        self.assertEqual([call.args[0] for call in dictionary.call_args_list], ['gerechtigheid', 'justice'])
+        translate.assert_called_once_with('gerechtigheid', 'nl')
+        references.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.search_strongs_dictionary', return_value=[])
+    @patch('walkasjesus_app.views.bible_study_view._sefaria_search_query')
+    def test_detail_dictionary_does_not_translate_codes_original_scripts_or_unflagged_queries(self, translate, dictionary):
+        for query in ['H7725', 'שוב', 'μετάνοια']:
+            with self.subTest(query=query):
+                response = self.get(query=query, mode='lexicon', study_scope='dictionary', query_language='nl')
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(json.loads(response.content)['query_translated'])
+        response = self.get(query='gerechtigheid', mode='lexicon', study_scope='dictionary')
+        self.assertEqual(response.status_code, 200)
+        translate.assert_not_called()
+        dictionary.reset_mock()
+        response = self.get(query='gerechtigheid', mode='lexicon', query_language='invalid')
+        self.assertEqual(response.status_code, 400)
+        dictionary.assert_not_called()
+
+    @patch('walkasjesus_app.views.bible_study_view.search_strongs_dictionary')
+    @patch('walkasjesus_app.views.bible_study_view._sefaria_search_query', side_effect=RequestException('Translation failed'))
+    def test_detail_dictionary_translation_failure_is_explicit_without_an_untranslated_fallback(self, translate, dictionary):
+        with self.assertLogs('walkasjesus_app.views.bible_study_view', level='ERROR'):
+            response = self.get(query='gerechtigheid', mode='lexicon', study_scope='dictionary', query_language='nl')
+        self.assertEqual(response.status_code, 502)
+        dictionary.assert_not_called()
 
     @patch('walkasjesus_app.views.bible_study_view.requests.get')
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')

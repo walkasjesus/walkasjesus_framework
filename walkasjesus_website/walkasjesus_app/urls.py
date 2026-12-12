@@ -12,6 +12,7 @@ from walkasjesus_app.views.legalism_view import LegalismView
 from walkasjesus_app.views.termsandconditions_view import TermsView
 from walkasjesus_app.views.privacy_view import PrivacyView
 from walkasjesus_app.views.detail_view import DetailView, DetailLessonView, BibleVersesCommandmentView, BibleVersesLessonView
+from walkasjesus_app.views.detail_jewish_sources_view import DetailJewishSourcesView
 from walkasjesus_app.views.index_view import IndexView
 from walkasjesus_app.views.listing_view import ListingView
 from walkasjesus_app.views.listing_lesson_view import ListingLessonView
@@ -31,6 +32,7 @@ from walkasjesus_app.views.bible_study_view import (
     BibleStudyView,
     BibleStudyVersesView,
     BibleStudyOriginalTextView,
+    BibleStudySefariaView,
     BibleStudyWordAlignmentView,
     BibleStudyChapterMetaView,
     BibleStudySearchView,
@@ -55,18 +57,21 @@ urlpatterns = [
     path(_('bible-study/verses/'), BibleStudyVersesView.as_view(), name='bible_study_verses'),
     path(_('bible-study/chapter-meta/'), BibleStudyChapterMetaView.as_view(), name='bible_study_chapter_meta'),
     path(_('bible-study/original-text/'), BibleStudyOriginalTextView.as_view(), name='bible_study_original_text'),
+    path(_('bible-study/sefaria/'), BibleStudySefariaView.as_view(), name='bible_study_sefaria'),
     path(_('bible-study/word-alignment/'), BibleStudyWordAlignmentView.as_view(), name='bible_study_word_alignment'),
     path(_('bible-study/search/'), BibleStudySearchView.as_view(), name='bible_study_search'),
     path(_('bible-study/reference/'), BibleStudyNaslagView.as_view(), name='bible_study_reference'),
     path(_('law_of_messiah/'), LawOfMessiahListingView.as_view(), name='law_of_messiah_listing'),
     path(_('law_of_messiah/<str:law_id>/'), LawOfMessiahDetailView.as_view(), name='law_of_messiah_detail'),
     path(_('law_of_messiah/<str:law_id>/verses/'), LawOfMessiahBibleVersesView.as_view(), name='law_of_messiah_verses'),
+    path(_('law_of_messiah/<str:law_id>/jewish-sources/'), DetailJewishSourcesView.as_view(), name='law_of_messiah_jewish_sources'),
     path(_('vision/'), VisionView.as_view(), name='vision'),
     path(_('legalism/'), LegalismView.as_view(), name='legalism'),
     path(_('termsandconditions/'), TermsView.as_view(), name='termsandconditions'),
     path(_('privacy/'), PrivacyView.as_view(), name='privacy'),
     path(_('step/<int:commandment_id>/'), DetailView.as_view(), name='detail'),
     path(_('step/<int:commandment_id>/verses/'), BibleVersesCommandmentView.as_view(), name='commandment_verses'),
+    path(_('step/<int:commandment_id>/jewish-sources/'), DetailJewishSourcesView.as_view(), name='commandment_jewish_sources'),
     path(_('lesson/<int:lesson_id>/'), DetailLessonView.as_view(), name='lessondetail'),
     path(_('lesson/<int:lesson_id>/verses/'), BibleVersesLessonView.as_view(), name='lesson_verses'),
     path(_('admin/reset_bibles/'), AdminResetBibles.as_view(), name='admin_reset_bibles'),

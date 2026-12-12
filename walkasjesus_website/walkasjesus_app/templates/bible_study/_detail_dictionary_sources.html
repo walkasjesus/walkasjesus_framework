@@ -1,0 +1,38 @@
+{% load i18n static %}
+<div id="strongdictionary" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+    <div class="our-services-wrapper mb-60">
+        <div class="services-inner">
+            <div class="our-services-img">
+                <img src="{% static 'images/s_aleph.png' %}" width="65" alt="">
+            </div>
+            <div class="our-services-text waj-study-panels law-filter-card detail-dictionary-sources" data-detail-jewish-context-url="{{ jewish_context_url }}" data-dictionary-search-url="{% url 'commandments:bible_study_search' %}">
+                <h4>{% trans "Strong's Dictionary" %}</h4>
+                <p class="small text-muted">{% trans "Explore original words using keywords from the title and primary Bible passage. Bible verses are only searched when you continue to Bible Study." %}</p>
+                <div class="detail-study-keywords bs-sefaria-section mb-3" aria-live="polite" aria-busy="true">
+                    <div class="bs-sefaria-content">
+                        <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {% trans 'Loading keyword suggestions...' %}
+                    </div>
+                </div>
+                <div class="bs-word-search-panel bs-search-method-panel mb-3" data-search-kind="lexicon">
+                    <label for="detail-dictionary-search-input" class="form-label">{% trans "Search words in Strong's Dictionary" %}</label>
+                    {% include "bible_study/_search_translation_note.html" %}
+                    <div class="bs-word-search-row">
+                        <input id="detail-dictionary-search-input" class="form-control bible-study-number-input" type="text" maxlength="120" autocomplete="off" placeholder="{% trans 'e.g. Life, H2416 or a Hebrew/Greek word' %}">
+                        <button id="detail-dictionary-search-btn" type="button" class="btn commentary-action-btn bs-word-search-btn"><i class="fa fa-search" aria-hidden="true"></i> {% trans 'Search' %}</button>
+                    </div>
+                    <div class="bs-dictionary-languages" role="group" aria-label="{% trans 'Original language' %}">
+                        <div class="form-check form-check-inline mb-0">
+                            <input type="checkbox" class="form-check-input" id="detail-search-hebrew" checked>
+                            <label class="form-check-label" for="detail-search-hebrew">{% trans 'Hebrew' %}</label>
+                        </div>
+                        <div class="form-check form-check-inline mb-0">
+                            <input type="checkbox" class="form-check-input" id="detail-search-greek" checked>
+                            <label class="form-check-label" for="detail-search-greek">{% trans 'Greek' %}</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="detail-dictionary-results bs-word-search-results" data-search-kind="lexicon" aria-live="polite"></div>
+            </div>
+        </div>
+    </div>
+</div>

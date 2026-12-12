@@ -193,6 +193,9 @@
 
 .law-filter-card .btn,
 .bible-reference-action-row :is(.btn, .detail-bible-study-link),
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn, .detail-bible-study-link),
+.waj-study-panels .commentary-action-btn,
+.waj-study-panels .bs-sefaria-related-search,
 .waj-study-panels .bible-study-reference-link,
 .waj-study-panels .sefaria-commentator-btn {
     background: var(--study-button) !important;
@@ -215,7 +218,10 @@
     white-space: normal;
 }
 
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn, .detail-bible-study-link),
 .bible-reference-action-row :is(.btn, .detail-bible-study-link),
+.waj-study-panels .commentary-action-btn,
+.waj-study-panels .bs-sefaria-related-search,
 .waj-study-panels .bible-study-reference-link,
 .waj-study-panels .sefaria-commentator-btn {
     min-height: calc(var(--study-control-height) - 6px);
@@ -235,7 +241,10 @@
 }
 
 .law-filter-card .btn:not(:disabled):hover,
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn, .detail-bible-study-link):not(:disabled):hover,
 .bible-reference-action-row :is(.btn, .detail-bible-study-link):not(:disabled):hover,
+.waj-study-panels .commentary-action-btn:not(:disabled):hover,
+.waj-study-panels .bs-sefaria-related-search:not(:disabled):hover,
 .waj-study-panels .bible-study-reference-link:hover,
 .waj-study-panels .sefaria-commentator-btn:not(:disabled):hover {
     background: var(--study-hover) !important;
@@ -245,6 +254,8 @@
 }
 
 .bible-reference-action-row .btn.active,
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn).active,
+.waj-study-panels .commentary-action-btn.active,
 .waj-study-panels .sefaria-commentator-btn.active {
     background: var(--study-hover) !important;
     border-color: var(--study-accent) !important;
@@ -252,20 +263,59 @@
 }
 
 .law-filter-card :is(button, a, input, select):focus-visible,
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn, .detail-bible-study-link):focus-visible,
 .bible-reference-action-row :is(button, a):focus-visible,
+.waj-study-panels :is(button, a, summary):focus-visible,
 .waj-study-panels .bible-study-reference-link:focus-visible,
 .waj-study-panels .sefaria-commentator-btn:focus-visible,
 .lom-ncla-explainer summary:focus-visible {
     outline: 2px solid var(--study-accent);
     outline-offset: 2px;
+    box-shadow: none;
 }
 
 .law-filter-card button:focus:not(:focus-visible),
+.detail-study-page :is(.commentary-action-btn, .sefaria-commentary-btn, .detail-bible-study-link):focus:not(:focus-visible),
 .bible-reference-action-row :is(button, a):focus:not(:focus-visible),
+.waj-study-panels :is(button, a, summary):focus:not(:focus-visible),
 .waj-study-panels .bible-study-reference-link:focus:not(:focus-visible),
 .waj-study-panels .sefaria-commentator-btn:focus:not(:focus-visible) {
     box-shadow: none;
     outline: none;
+}
+
+:is(.detail-jewish-sources, .detail-dictionary-sources) .bs-word-search-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.detail-jewish-sources #bs-sefaria-search-btn,
+.detail-dictionary-sources #detail-dictionary-search-btn {
+    min-height: var(--study-control-height);
+    padding: 0.35rem 1rem;
+}
+
+.waj-study-panels .bs-sefaria-search-heading {
+    color: var(--study-heading);
+    font-family: inherit !important;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.waj-study-panels .bs-sefaria-content {
+    background: var(--study-surface);
+    border-color: var(--study-line);
+}
+
+.detail-dictionary-results .bs-word-search-panel {
+    background: var(--study-surface);
+    border-color: var(--study-line);
+}
+
+.detail-dictionary-study-actions {
+    border-top: 1px solid var(--study-line);
 }
 
 :is(.lom-ncla-application-card, .lom-ncla-explainer, .lom-ncla-explainer-item) {

@@ -25,6 +25,10 @@ from django.utils.translation import gettext as _
 from django.views import View
 
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded, consume_bible_api_quota
+from walkasjesus_app.lib.sefaria import (
+    jewish_category_sources, jewish_related_topics, jewish_search_topic, jewish_source_search, jewish_topic_excerpt,
+    jewish_topic_sources, jewish_word_explanation,
+)
 from walkasjesus_app.lib.bible_display_limits import (
     chapter_verse_cap,
     effective_max_verses,
@@ -42,6 +46,7 @@ from walkasjesus_app.lib.strongs_service import (
     english_alignment_payload,
     ground_text_occurrences,
     localized_original_text_payload,
+    original_text_preview_payload,
     _hebrew_verse_index,
     english_hebrew_references,
     hebrew_english_references,
@@ -57,8 +62,76 @@ from walkasjesus_app.lib.strongs_service import (
 from walkasjesus_app.models import BibleTranslation, UserPreferences, BibleTranslationUsageDaily
 from walkasjesus_app.models.bible_books import BibleBooks
 from walkasjesus_app.models.bibles import LocalCompleteJewishBible, LocalOpenVertalingBible, LocalStatenvertalingBible
+from walkasjesus_app.views.user_preferences import _translate_google_batch
 
 logger = logging.getLogger(__name__)
+
+
+def _sefaria_search_query(query, language):
+    if language != 'nl' or re.search(r'[\u0590-\u05ff]', query):
+        return query
+    key = 'bible_study:sefaria:query:nl-en:v1:' + hashlib.sha256(query.encode()).hexdigest()
+    cached = cache.get(key)
+    if isinstance(cached, str) and cached:
+        return cached
+    try:
+        translated = _translate_google_batch([query], 'en', batch_only=True, source_language='nl')
+    except (ValueError, TypeError) as exc:
+        raise requests.RequestException('Sefaria query translation failed') from exc
+    if (not isinstance(translated, list) or len(translated) != 1
+            or not isinstance(translated[0], str) or not 2 <= len(translated[0].strip()) <= 120):
+        raise requests.RequestException('Invalid Sefaria query translation')
+    search_query = translated[0].strip()
+    cache.set(key, search_query, 60 * 60 * 24)
+    return search_query
+
+
+class BibleStudySefariaView(View):
+    def get(self, request):
+        try:
+            lemma = request.GET.get('lemma', '')
+            strong = request.GET.get('strong', '')
+            stage = request.GET.get('stage', 'word')
+            if stage in ('search', 'search-related'):
+                query = request.GET.get('q', '').strip()
+                offset = int(request.GET.get('offset', '0'))
+                language = request.GET.get('query_language', getattr(request, 'LANGUAGE_CODE', 'en')[:2])
+                if not 2 <= len(query) <= 120 or not 0 <= offset <= 200 or language not in ('nl', 'en', 'he'):
+                    raise ValueError('Invalid Sefaria search')
+                search_query = _sefaria_search_query(query, language)
+                if stage == 'search-related':
+                    result = {'related_topics': jewish_related_topics(search_query)}
+                else:
+                    result = {**jewish_source_search(search_query, offset), 'query': query,
+                              'search_query': search_query, 'query_translated': search_query != query}
+            elif stage == 'word':
+                result = jewish_word_explanation(lemma, strong)
+                result = {**result, 'topics': [
+                    {key: value for key, value in topic.items() if key != 'sources'}
+                    for topic in result['topics']
+                ]}
+            elif stage in ('search-topic', 'search-category', 'search-source'):
+                result = jewish_search_topic(request.GET.get('topic', ''), stage[7:],
+                                             request.GET.get('category', ''), request.GET.get('ref', ''))
+            elif stage == 'topic':
+                groups = jewish_topic_sources(lemma, strong, request.GET.get('topic', ''))
+                result = {'categories': [{'name': name, 'count': len(items)}
+                                          for name, items in groups.items() if items]}
+            elif stage == 'category':
+                result = jewish_category_sources(lemma, strong, request.GET.get('topic', ''),
+                                                  request.GET.get('category', ''))
+            elif stage == 'source':
+                result = jewish_topic_excerpt(lemma, strong, request.GET.get('topic', ''),
+                                               request.GET.get('category', ''), request.GET.get('ref', ''))
+            else:
+                raise ValueError('Invalid Sefaria stage')
+        except ValueError:
+            return JsonResponse({'error': _('Invalid search query.') if stage.startswith('search')
+                                 else _('Invalid original-word selection.')}, status=400)
+        except (requests.RequestException, TypeError, AttributeError):
+            logger.exception('Sefaria source lookup failed')
+            return JsonResponse({'error': _('Could not load text at the moment.')}, status=503)
+        return JsonResponse(result)
 
 
 def _study_numbering_profile(bible):
@@ -1915,7 +1988,27 @@ class BibleStudySearchView(View):
                     )})
                 return JsonResponse({'detail': strongs_word_detail(query, request.LANGUAGE_CODE)})
             if mode == 'lexicon':
+                query_language = request.GET.get('query_language', 'en')
+                if query_language not in {'en', 'nl'}:
+                    return JsonResponse({'error': 'Invalid query language.'}, status=400)
+                search_query = query
+                if (query_language == 'nl' and not re.fullmatch(r'[HGhg]0*\d+', query)
+                        and not re.search(r'[\u0590-\u05ff\u0370-\u03ff\u1f00-\u1fff]', query)):
+                    search_query = _sefaria_search_query(query, 'nl')
                 candidates = search_strongs_dictionary(query, request.LANGUAGE_CODE)
+                if search_query != query:
+                    by_code = {item['strongs_number']: dict(item) for item in candidates}
+                    for item in search_strongs_dictionary(search_query, request.LANGUAGE_CODE):
+                        code = item['strongs_number']
+                        if code not in by_code:
+                            by_code[code] = item
+                        else:
+                            by_code[code]['source_strongs_numbers'] = list(dict.fromkeys(
+                                by_code[code].get('source_strongs_numbers', []) + item.get('source_strongs_numbers', [])
+                            ))
+                    candidates = sorted(by_code.values(), key=lambda item: (
+                        item['strongs_number'][0], int(item['strongs_number'][1:])
+                    ))
                 candidates = [item for item in candidates if item['strongs_number'].startswith(prefix)]
                 if search_range and request.GET.get('study_scope') != 'all':
                     candidates = [item for item in candidates
@@ -1925,6 +2018,7 @@ class BibleStudySearchView(View):
                 if request.GET.get('study_scope') != 'all':
                     return JsonResponse({
                         'mode': 'lexicon', 'query': query, 'total': len(candidates),
+                        'search_query': search_query, 'query_translated': search_query != query,
                         'candidates': candidates[offset:offset + limit],
                         'word_study': {'candidates': candidates[offset:offset + limit], 'dictionary': True},
                         'page': offset // limit + 1,
@@ -2181,13 +2275,22 @@ class BibleStudyOriginalTextView(View):
         if book_name not in _VALID_BOOK_NAMES:
             return JsonResponse({'error': 'Invalid book'}, status=400)
 
+        preview = request.POST.get('preview') == '1'
+        reference_system = 'hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english'
         verses = {}
         for verse in range(start_verse, end_verse + 1):
-            verses[str(verse)] = localized_original_text_payload(
-                book_name, chapter, verse, getattr(request, 'LANGUAGE_CODE', 'en'),
-                reference_system='hebrew' if request.POST.get('reference_system') == 'hebrew' else 'english',
-            )
+            if preview:
+                verses[str(verse)] = original_text_preview_payload(
+                    book_name, chapter, verse, reference_system=reference_system,
+                )
+            else:
+                verses[str(verse)] = localized_original_text_payload(
+                    book_name, chapter, verse, getattr(request, 'LANGUAGE_CODE', 'en'),
+                    reference_system=reference_system,
+                )
 
+        if preview:
+            return JsonResponse({'verses': verses})
         payload = _compact_original_references(verses) if request.POST.get('compact_references') == '1' else {'verses': verses}
         if request.POST.get('include_reference_metadata') == '1':
             payload['dutch_to_hebrew'] = _study_reference_metadata()['dutch_to_hebrew']

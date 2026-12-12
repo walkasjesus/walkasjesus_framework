@@ -79,7 +79,7 @@
   </script>
   {% endblock %}
   </head>
-  <body data-bible-study-url="{% url 'commandments:bible_study' %}" data-original-text-url="{% url 'commandments:bible_study_original_text' %}" data-bible-study-verses-url="{% url 'commandments:bible_study_verses' %}" data-bible-study-chapter-meta-url="{% url 'commandments:bible_study_chapter_meta' %}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-sword-commentary-enabled="{% if sword_commentary_enabled %}1{% else %}0{% endif %}" data-sword-commentators='{{ sword_commentators_json|escape }}'>
+  <body data-bible-study-url="{% url 'commandments:bible_study' %}" data-original-text-url="{% url 'commandments:bible_study_original_text' %}" data-sefaria-url="{% url 'commandments:bible_study_sefaria' %}" data-bible-study-verses-url="{% url 'commandments:bible_study_verses' %}" data-bible-study-chapter-meta-url="{% url 'commandments:bible_study_chapter_meta' %}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-sword-commentary-enabled="{% if sword_commentary_enabled %}1{% else %}0{% endif %}" data-sword-commentators='{{ sword_commentators_json|escape }}'>
     {% cookielaw_banner %}
 
     <nav class="navbar navbar-expand-lg navbar-dark ftco_navbar bg-dark ftco-navbar-light site-navbar-target" id="ftco-navbar">
@@ -230,7 +230,7 @@
   <!-- loader -->
   <div id="ftco-loader" class="show fullscreen"><svg class="circular" width="48px" height="48px"><circle class="path-bg" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke="#eeeeee"/><circle class="path" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke-miterlimit="10" stroke="#F96D00"/></svg></div>
 
-  {% cache cache_timeout javascript_v4 %}
+  {% cache cache_timeout javascript_v6 %}
   <script src="{% static 'js/jquery.min.js' %}"></script>
   <script src="{% static 'js/jquery-migrate-3.0.1.min.js' %}"></script>
   <script src="{% static 'js/popper.min.js' %}"></script>
@@ -259,7 +259,7 @@
   <!-- Global site tag (gtag.js) - Google Analytics -->
   <script type="text/javascript" src="{% static 'js/gtag.js' %}"></script>
 
-  <script src="{% static 'js/customjs.js' %}?v=original-study-links-2"></script>
+  <script src="{% static 'js/customjs.js' %}?v=detail-dictionary-sources-1"></script>
 
   <script>
     if (window.jcInitChangeLanguageModal) {

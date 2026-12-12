@@ -1988,7 +1988,27 @@ class BibleStudySearchView(View):
                     )})
                 return JsonResponse({'detail': strongs_word_detail(query, request.LANGUAGE_CODE)})
             if mode == 'lexicon':
+                query_language = request.GET.get('query_language', 'en')
+                if query_language not in {'en', 'nl'}:
+                    return JsonResponse({'error': 'Invalid query language.'}, status=400)
+                search_query = query
+                if (query_language == 'nl' and not re.fullmatch(r'[HGhg]0*\d+', query)
+                        and not re.search(r'[\u0590-\u05ff\u0370-\u03ff\u1f00-\u1fff]', query)):
+                    search_query = _sefaria_search_query(query, 'nl')
                 candidates = search_strongs_dictionary(query, request.LANGUAGE_CODE)
+                if search_query != query:
+                    by_code = {item['strongs_number']: dict(item) for item in candidates}
+                    for item in search_strongs_dictionary(search_query, request.LANGUAGE_CODE):
+                        code = item['strongs_number']
+                        if code not in by_code:
+                            by_code[code] = item
+                        else:
+                            by_code[code]['source_strongs_numbers'] = list(dict.fromkeys(
+                                by_code[code].get('source_strongs_numbers', []) + item.get('source_strongs_numbers', [])
+                            ))
+                    candidates = sorted(by_code.values(), key=lambda item: (
+                        item['strongs_number'][0], int(item['strongs_number'][1:])
+                    ))
                 candidates = [item for item in candidates if item['strongs_number'].startswith(prefix)]
                 if search_range and request.GET.get('study_scope') != 'all':
                     candidates = [item for item in candidates
@@ -1998,6 +2018,7 @@ class BibleStudySearchView(View):
                 if request.GET.get('study_scope') != 'all':
                     return JsonResponse({
                         'mode': 'lexicon', 'query': query, 'total': len(candidates),
+                        'search_query': search_query, 'query_translated': search_query != query,
                         'candidates': candidates[offset:offset + limit],
                         'word_study': {'candidates': candidates[offset:offset + limit], 'dictionary': True},
                         'page': offset // limit + 1,

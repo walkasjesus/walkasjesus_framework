@@ -76,8 +76,15 @@ class DutchTranslationPagesTest(TestCase):
                     self.assertContains(response, 'Joodse Bronnen')
                     self.assertContains(response, 'href="#jewishsources"')
                     self.assertContains(response, 'images/s_jew.png')
+                    self.assertContains(response, '<h4>Strong-woordenboek</h4>')
+                    self.assertContains(response, 'href="#strongdictionary"')
+                    self.assertContains(response, 'images/s_aleph.png')
+                    self.assertContains(response, f'data-dictionary-search-url="{reverse("commandments:bible_study_search")}"')
                     self.assertContains(response, f'data-detail-jewish-context-url="{reverse(context_name, args=[pk])}"')
                     html = response.content.decode()
+                    dictionary = html[html.index('id="strongdictionary"'):html.index('id="jewishsources"')]
+                    self.assertIn('id="detail-dictionary-search-input"', dictionary)
+                    self.assertNotIn('bs-dictionary-search-bible', dictionary)
                     self.assertLess(html.index('id="biblereferences"'), html.index('id="jewishsources"'))
         topic_index.assert_not_called()
 
@@ -104,6 +111,11 @@ class DutchTranslationPagesTest(TestCase):
                     response = self.client.get(reverse(page_name, args=[pk]))
                     self.assertEqual(response.status_code, 200)
                     self.assertContains(response, f'<h4>{label}</h4>')
+                    html = response.content.decode()
+                    self.assertEqual(html.count('class="sefaria-attribution bs-search-translation-note mb-2"'),
+                                     2 if language == 'nl' else 0)
+                    if language == 'nl':
+                        self.assertContains(response, '<em>Nederlandse zoektermen worden automatisch naar het Engels vertaald.</em>', count=2)
 
     def test_site_settings_offer_translated_typography_controls(self):
         for language, labels in [

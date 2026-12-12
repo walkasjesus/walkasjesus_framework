@@ -184,6 +184,37 @@ discovery links. The Jewish-source input uses the Bible Study search classes;
 keyword, result and Jewish reading panels share the same neutral frame. Keyboard focus uses
 the theme accent rather than the browser's blue mouse-focus ring.
 
+Step and Law detail pages also have an independently loaded Strong's Dictionary
+card with the Aleph image and a floating-menu anchor. It shares the keyword
+request with Jewish Sources, but searches the local dictionary with
+`mode=lexicon&study_scope=dictionary`, without fetching occurrence verses.
+Dictionary keywords retain the matched English title/passage words instead of
+Sefaria topic names: for example, Righteousness rather than Tsaddik.
+Hebrew and Greek are initially enabled. Candidate controls reuse the Bible
+Study renderer; selecting another word replaces the previous selection and its
+dictionary detail panel. Bible Study itself retains its multi-selection behavior.
+Pagination, retry and closing results remain local to this card.
+The passage-study link appears below the candidate buttons, separated by a line,
+and above the lemma-form notice. The parts-and-letters close control is omitted
+only in the detail dictionary card.
+
+Dutch detail searches explicitly send `query_language=nl` for manually entered
+terms; generated English keywords, Strong's codes and Hebrew/Greek input skip
+translation. The cached Sefaria query translator also supplies the English
+dictionary term. Native Dutch matches are retained and merged with English
+matches by Strong's code, including their lexical variants. A translation failure
+is an explicit error, not an untranslated fallback. Other dictionary callers
+keep their existing behavior unless they opt in.
+
+Dutch-only search-translation notices use the same small italic attribution style
+below the search labels. The Jewish-source description no longer includes that
+notice inline.
+
+Each selected word links to Bible Study with `dictionary_query` (its Strong's
+code), `dictionary_language`, `dictionary_search_bible=1` and the selected Bible.
+These parameters prefill the dictionary field, enable Bible searching and run
+the search on arrival. Ordinary Bible Study visits keep their existing behavior.
+
 The first suggested keyword loads automatically without scrolling or replacing
 an already-entered search. Keyword buttons search their original English terms;
 manual Dutch queries keep the existing query translation. The card reuses the

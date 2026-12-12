@@ -96,7 +96,7 @@ def _topic_index():
 
 def detail_jewish_keywords(title, passage):
     """Match Sefaria's own English topic aliases, favouring the detail title."""
-    key = 'bible_study:sefaria:detail-keywords:v7:' + hashlib.sha256(
+    key = 'bible_study:sefaria:detail-keywords:v8:' + hashlib.sha256(
         (title + '\n' + passage).encode('utf-8')
     ).hexdigest()
     cached = cache.get(key)
@@ -218,6 +218,19 @@ def detail_jewish_keywords(title, passage):
         if candidate['query'].casefold() not in queries and phrase not in phrases:
             queries.add(candidate['query'].casefold())
             phrases.add(phrase)
+            candidate['dictionary_query'] = candidate['query']
+            if candidate['slug'] and candidate['query'].casefold() != phrase.strip():
+                source = passage if candidate['source'] == 'primary' else title
+                pairs = [(token, word) for word in re.findall(r'[a-z]+', source.casefold())
+                         for token in tokens(word)]
+                parts = phrase.split()
+                for index in range(len(pairs) - len(parts) + 1):
+                    match = pairs[index:index + len(parts)]
+                    if [item[0] for item in match] == parts:
+                        original_phrase = ' '.join(item[1] for item in match).capitalize()
+                        if 2 <= len(original_phrase) <= 120:
+                            candidate['dictionary_query'] = original_phrase
+                        break
             result.append(candidate)
         if len(result) == 6:
             break

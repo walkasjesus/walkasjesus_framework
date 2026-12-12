@@ -75,7 +75,8 @@ class DetailJewishSourcesView(View):
             }, status=503)
         return JsonResponse({
             'keywords': [
-                dict(keyword, translated_title=_(keyword['title'])) for keyword in keywords
+                dict(keyword, translated_title=_(keyword['title']),
+                     translated_dictionary_title=_(keyword['dictionary_query'])) for keyword in keywords
             ],
             'primary_reference': str(reference.display_reference()) if reference else '',
             'warning': '' if reference else _(

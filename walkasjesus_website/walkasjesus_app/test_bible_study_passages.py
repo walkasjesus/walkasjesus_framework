@@ -141,6 +141,26 @@ class DetailJewishSourcesTest(TestCase):
         self.assertEqual(keywords[0]['query'], 'Justice')
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_dictionary_keywords_preserve_title_words_instead_of_sefaria_topic_names(self, topic_index):
+        topic_index.return_value = [
+            {'slug': 'tzaddik', 'title': 'Tsaddik', 'names': ['Righteousness']},
+            {'slug': 'ol-malchut-shamayim', 'title': 'Ol Malchut Shamayim', 'names': ['Yoke of Heaven']},
+        ]
+        keywords = detail_jewish_keywords('Hunger for righteousness and being yoked', '')
+        self.assertEqual([item['query'] for item in keywords], ['Tsaddik', 'Yoke'])
+        self.assertEqual([item['dictionary_query'] for item in keywords], ['Righteousness', 'Yoke'])
+        primary = detail_jewish_keywords('Blessed', 'They thirst for righteousness.')
+        self.assertEqual(primary[0]['dictionary_query'], 'Righteousness')
+        self.step.title = 'Hunger for righteousness'
+        self.step.save(update_fields=['title'])
+        self.client.cookies['django_language'] = 'nl'
+        with translation.override('nl'):
+            response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        keyword = response.json()['keywords'][0]
+        self.assertEqual(keyword['dictionary_query'], 'Righteousness')
+        self.assertEqual(keyword['translated_dictionary_title'], 'Gerechtigheid')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_a14_uses_canonical_title_in_both_interface_languages(self, topic_index):
         topic_index.return_value = self.topics + [
             {'slug': 'wholeness', 'title': 'Wholeness', 'names': ['Perfection']},

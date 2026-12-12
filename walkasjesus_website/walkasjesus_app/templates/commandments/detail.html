@@ -26,16 +26,21 @@
 </script>
 {% endblock %}
 {% block extra_page_styles %}
-<link href="{% static 'css/public-components.css' %}?v=detail-study-controls-2" rel="stylesheet">
+<link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout commandments_detail_v9 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id %}
+{% cache cache_timeout commandments_detail_v12 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id %}
 <nav class="floating-menu">
     <ul class="main-menu">
         <li targetaudience="adults">
             <a href="#biblereferences" class="ripple">
                 <i><img title="{% trans 'Jump to:' %} {% trans 'Bible references' %}" src="{% static 'images/bible.png' %}" width="40px" alt=""></i>
+            </a>
+        </li>
+        <li>
+            <a href="#strongdictionary" class="ripple">
+                <i><img title="{% trans 'Jump to:' %} {% trans "Strong's Dictionary" %}" src="{% static 'images/s_aleph.png' %}" width="40" alt=""></i>
             </a>
         </li>
         <li>
@@ -392,6 +397,7 @@
                 </div>
             </div>
             {% url 'commandments:commandment_jewish_sources' commandment.id as jewish_context_url %}
+            {% include "bible_study/_detail_dictionary_sources.html" %}
             {% include "bible_study/_detail_jewish_sources.html" %}
             {% endcache %}
             {% cache cache_timeout commandments_detail_media cache_on_multi_language cache_on_kids_mode cache_on_media_version commandment.id %}

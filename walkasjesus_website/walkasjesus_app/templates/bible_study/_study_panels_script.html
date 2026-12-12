@@ -136,6 +136,10 @@
       var sefariaSearchLanguage = 'en';
       var sefariaSearchTopics = [];
       var sefariaSearchTerm = null;
+      var dictionarySearchRequest = null;
+      var dictionarySearchVersion = 0;
+      var dictionaryCandidates = [];
+      var dictionarySelection = {};
 
       function originalTextShared() { return window.WAJOriginalTextShared; }
       function currentBibleStudyState() { return options.getState(); }
@@ -1652,9 +1656,205 @@
         });
       }
 
-      function renderJewishKeywordSuggestions(data) {
+      function dictionaryCandidateButtonHtml(candidate, selected) {
+        return '<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2 bs-search-strongs-btn' +
+          (selected ? ' active' : '') + '" aria-pressed="' + selected + '" data-code="' +
+          escapeHtml(candidate.strongs_number) + '" data-occurrences="1">' +
+          escapeHtml(candidate.strongs_number) + ' · <span class="' + (candidate.language === 'Hebrew'
+            ? 'bs-original-language-hbo ' + originalTextShared().hebrewLemmaClass(candidate, candidate.word_components)
+            : 'bs-original-language-grc') + '">' + escapeHtml(candidate.lemma || '') + '</span>' +
+          (candidate.local_gloss || candidate.gloss ? ' · ' + escapeHtml(candidate.local_gloss || candidate.gloss) : '') +
+          '</button>';
+      }
+
+      function dictionaryBibleStudyUrl(code) {
+        var url = new URL(String($('body').data('bible-study-url')), window.location.origin);
+        url.searchParams.set('dictionary_query', code);
+        url.searchParams.set('dictionary_language', code.charAt(0) === 'H' ? 'hebrew' : 'greek');
+        url.searchParams.set('dictionary_search_bible', '1');
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        if (bible && bible.id) { url.searchParams.set('bible_id', bible.id); }
+        url.hash = 'bs-word-search-results';
+        return url.toString();
+      }
+
+      function dictionarySearchPanel() {
+        var $panel = $('<div class="bs-word-search-panel"></div>');
+        $('<div class="bs-word-search-panel-head"></div>').append(
+          $('<span class="bible-study-translation-title"></span>').text('{% trans "Search results" %}'),
+          $('<button type="button" class="bs-word-search-close-btn detail-dictionary-close"><i class="fa fa-times" aria-hidden="true"></i></button>')
+            .attr('aria-label', '{% trans "Close search results" %}')
+        ).appendTo($panel);
+        return $panel;
+      }
+
+      function loadDictionaryWordDetail(candidate, $detail) {
+        var version = dictionarySearchVersion;
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        $detail.html('<div class="bs-original-word-detail"><i class="fa fa-spinner fa-spin" aria-hidden="true"></i></div>');
+        $.ajax({
+          url: String($root.attr('data-dictionary-search-url')), dataType: 'json', timeout: 15000,
+          data: {mode: 'detail', bible_id: bible.id, query: candidate.source_strongs_number || candidate.strongs_number,
+            original_language: candidate.language === 'Hebrew' ? 'hebrew' : 'greek'}
+        }).done(function(payload) {
+          if (version !== dictionarySearchVersion || !$.contains(document, $detail[0])) { return; }
+          if (!payload.detail || !Array.isArray(payload.detail.words)) {
+            console.error('Invalid dictionary word response:', payload);
+            showDictionaryWordError(candidate, $detail, '{% trans "Original-word analysis is unavailable right now." %}');
+            return;
+          }
+          renderOriginalWordDetail($detail, payload.detail, 0, true);
+          $detail.find('.bs-original-word-detail').prepend($('<p class="small text-muted"></p>').text(
+            '{% trans "Dictionary form (lemma), not a word form from a specific verse. Grammar and letter values can differ in actual verses." as bs_detail_dictionary_form %}{{ bs_detail_dictionary_form|escapejs }}'));
+          $('<a class="btn commentary-action-btn mb-2"></a>').attr('href', dictionaryBibleStudyUrl(candidate.strongs_number))
+            .text('{% trans "Search this word in Bible Study" %}')
+            .appendTo($('<div class="detail-dictionary-study-actions pt-3 mb-3"></div>').prependTo($detail));
+        }).fail(function(xhr, status) {
+          if (version !== dictionarySearchVersion || !$.contains(document, $detail[0])) { return; }
+          console.error('Failed to load dictionary word:', status, xhr.status);
+          showDictionaryWordError(candidate, $detail,
+            (xhr.responseJSON || {}).error || '{% trans "Original-word analysis is unavailable right now." %}');
+        });
+      }
+
+      function showDictionaryWordError(candidate, $detail, message) {
+        $detail.empty().append($('<p class="text-danger" role="alert"></p>').text(message))
+          .append($('<button type="button" class="btn commentary-action-btn detail-dictionary-detail-retry"></button>')
+            .attr('data-code', candidate.strongs_number).text('{% trans "Retry" %}'));
+      }
+
+      function toggleDictionaryWord(code) {
+        var candidate = dictionaryCandidates.filter(function(item) { return item.strongs_number === code; })[0];
+        var selected = !dictionarySelection[code];
+        dictionarySelection = {};
+        dictionarySelection[code] = selected;
+        $root.find('.bs-search-strongs-btn').each(function() {
+          var active = selected && $(this).attr('data-code') === code;
+          $(this).toggleClass('active', active).attr('aria-pressed', String(active));
+        });
+        var $details = $root.find('.detail-dictionary-word-details').empty();
+        if (selected) {
+          var $detail = $('<div class="bs-search-study-detail mb-3"></div>').attr('data-code', code).appendTo($details);
+          loadDictionaryWordDetail(candidate, $detail);
+        }
+      }
+
+      function runDictionarySearch(offset, scrollResults) {
+        var version = ++dictionarySearchVersion;
+        if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
+        var $results = $root.find('.detail-dictionary-results');
+        var $panel = dictionarySearchPanel();
+        $results.removeAttr('aria-busy').empty().append($panel);
+        var query = String($root.find('#detail-dictionary-search-input').val() || '').trim();
+        var hebrew = $root.find('#detail-search-hebrew').is(':checked');
+        var greek = $root.find('#detail-search-greek').is(':checked');
+        var language = hebrew && greek ? 'both' : hebrew ? 'hebrew' : greek ? 'greek' : '';
+        var bible = (currentBibleStudyState().bibles || [])[0];
+        var error = !query ? '{% trans "Enter one or more words to search." %}'
+          : !language ? '{% trans "Select Hebrew, Greek or both before searching the dictionary." %}'
+            : !bible || !bible.id ? '{% trans "Choose a first translation before searching." %}' : '';
+        if (error) {
+          $('<p class="text-warning mb-0" role="alert"></p>').text(error).appendTo($panel);
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0]); }
+          return;
+        }
+        $root.find('.bs-dictionary-keyword').each(function() {
+          var selected = $(this).attr('data-query') === query;
+          $(this).toggleClass('active', selected).attr('aria-pressed', String(selected));
+        });
+        $results.attr('aria-busy', 'true');
+        $('<p class="text-muted mb-0"><i class="fa fa-spinner fa-spin mr-1" aria-hidden="true"></i></p>')
+          .append(document.createTextNode('{% trans "Searching related words in Strong's Dictionary…" as bs_detail_dictionary_loading %}{{ bs_detail_dictionary_loading|escapejs }}')).appendTo($panel);
+        if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0]); }
+        dictionarySearchRequest = $.ajax({
+          url: String($root.attr('data-dictionary-search-url')), dataType: 'json', timeout: 15000,
+          data: {mode: 'lexicon', study_scope: 'dictionary', query: query, bible_id: bible.id,
+            original_language: language, limit: 50, offset: offset || 0,
+            query_language: String($root.data('commentary-language') || '').slice(0, 2) === 'nl'
+              && !$root.find('.bs-dictionary-keyword').filter(function() { return $(this).attr('data-query') === query; }).length
+              ? 'nl' : 'en'}
+        }).done(function(payload) {
+          if (version !== dictionarySearchVersion) { return; }
+          if (payload.mode !== 'lexicon' || !payload.word_study || !Array.isArray(payload.word_study.candidates)) {
+            console.error('Invalid dictionary search response:', payload);
+            $panel.children().not('.bs-word-search-panel-head').remove();
+            $('<p class="text-danger" role="alert"></p>').text('{% trans "Original-word analysis is unavailable right now." %}').appendTo($panel);
+            return;
+          }
+          dictionaryCandidates = payload.word_study.candidates;
+          dictionarySelection = {};
+          $panel.children().not('.bs-word-search-panel-head').remove();
+          if (payload.query_translated) {
+            $('<p class="sefaria-attribution mb-2"></p>').append(
+              $('<em></em>').text('{% trans "Search term automatically translated into English:" %} ' + query + ' → ')
+                .append($('<strong></strong>').text(payload.search_query))
+            ).appendTo($panel);
+          }
+          $('<p class="small text-muted"></p>').text(
+            '{% trans "__count__ dictionary matches. Bible verses have not been fetched." as bs_detail_dictionary_summary %}{{ bs_detail_dictionary_summary|escapejs }}'
+              .replace('__count__', String(payload.total))).appendTo($panel);
+          var $buttons = $('<div class="d-flex flex-wrap"></div>').appendTo($panel);
+          dictionaryCandidates.forEach(function(candidate) {
+            $buttons.append(dictionaryCandidateButtonHtml(candidate, false));
+          });
+          $('<div class="detail-dictionary-word-details"></div>').appendTo($panel);
+          if (dictionaryCandidates.length) { toggleDictionaryWord(dictionaryCandidates[0].strongs_number); }
+          if (payload.page_count > 1) {
+            var $pages = $('<div class="bs-word-search-pages"></div>').appendTo($panel);
+            if (payload.page > 1) {
+              $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+                .attr('data-offset', payload.offset - payload.limit).text('{% trans "Previous results" %}').appendTo($pages);
+            }
+            $('<span class="small align-self-center"></span>').text(
+              '{% trans "Page" %} ' + payload.page + ' / ' + payload.page_count).appendTo($pages);
+            if (payload.page < payload.page_count) {
+              $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+                .attr('data-offset', payload.offset + payload.limit).text('{% trans "Next results" %}').appendTo($pages);
+            }
+          }
+          if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0], true); }
+        }).fail(function(xhr, status) {
+          if (version !== dictionarySearchVersion || status === 'abort') { return; }
+          console.error('Failed to search dictionary:', status, xhr.status);
+          $panel.children().not('.bs-word-search-panel-head').remove();
+          $('<p class="text-danger" role="alert"></p>').text(
+            (xhr.responseJSON || {}).error || '{% trans "Original-word analysis is unavailable right now." %}').appendTo($panel);
+          $('<button type="button" class="btn commentary-action-btn detail-dictionary-page"></button>')
+            .attr('data-offset', offset || 0).text('{% trans "Retry" %}').appendTo($panel);
+        }).always(function() {
+          if (version === dictionarySearchVersion) { $results.removeAttr('aria-busy'); }
+        });
+      }
+
+      $events.on('click', '#detail-dictionary-search-btn, .detail-dictionary-page, .bs-dictionary-keyword', function(event) {
+        event.preventDefault();
+        if ($(this).is('.bs-dictionary-keyword')) {
+          $root.find('#detail-dictionary-search-input').val($(this).attr('data-query'));
+        }
+        runDictionarySearch(Number($(this).attr('data-offset')) || 0);
+      });
+      $events.on('keydown', '#detail-dictionary-search-input', function(event) {
+        if (event.key === 'Enter') { event.preventDefault(); runDictionarySearch(0); }
+      });
+      $events.on('click', '.bs-search-strongs-btn', function() {
+        if ($root.is('.detail-dictionary-sources')) { toggleDictionaryWord(String($(this).attr('data-code'))); }
+      });
+      $events.on('click', '.detail-dictionary-detail-retry', function() {
+        var code = String($(this).attr('data-code'));
+        loadDictionaryWordDetail(dictionaryCandidates.filter(function(item) { return item.strongs_number === code; })[0],
+          $(this).closest('.bs-search-study-detail'));
+      });
+      $events.on('click', '.detail-dictionary-close', function() {
+        ++dictionarySearchVersion;
+        if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
+        $root.find('.detail-dictionary-results').empty().removeAttr('aria-busy');
+        $root.find('.bs-dictionary-keyword').removeClass('active').attr('aria-pressed', 'false');
+      });
+
+      function renderDetailKeywordSuggestions(data) {
         var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
-        var $keywords = $root.find('.detail-jewish-keywords').removeAttr('aria-busy');
+        var dictionary = $root.is('.detail-dictionary-sources');
+        var $keywords = $root.find('.detail-study-keywords').removeAttr('aria-busy');
         var $content = $keywords.children('.bs-sefaria-content').empty();
         var keywords = data.keywords || [];
         $('<p class="small mb-2"></p>').text(
@@ -1671,21 +1871,27 @@
         var $buttons = $('<div class="d-flex flex-wrap"></div>').appendTo($content);
         var translations = {};
         keywords.forEach(function(keyword) {
-          if (keyword.translated_title && keyword.translated_title !== keyword.title) {
-            translations[keyword.title] = keyword.translated_title;
+          var title = dictionary ? keyword.dictionary_query || keyword.query : keyword.title;
+          var query = dictionary ? keyword.dictionary_query || keyword.query : keyword.query;
+          var translated = dictionary ? keyword.translated_dictionary_title : keyword.translated_title;
+          if (translated && translated !== title) {
+            translations[title] = translated;
           }
           var source = keyword.source === 'both'
             ? (isDutch ? 'Titel en primaire Bijbeltekst' : 'Title and primary Bible passage')
             : keyword.source === 'title' ? (isDutch ? 'Titel' : 'Title')
               : (isDutch ? 'Primaire Bijbeltekst' : 'Primary Bible passage');
-          $('<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-keyword mr-2 mb-2" aria-pressed="false"></button>')
-            .attr('data-query', keyword.query).attr('title', source)
-            .append($('<span class="bs-sefaria-text"></span>').text(keyword.title)).appendTo($buttons);
+          $('<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2" aria-pressed="false"></button>')
+            .addClass(dictionary ? 'bs-dictionary-keyword' : 'bs-sefaria-keyword')
+            .attr('data-query', query).attr('title', source)
+            .append($('<span class="bs-sefaria-text"></span>').text(title)).appendTo($buttons);
         });
         translateSefaria($content, translations);
-        if (keywords.length && !String($root.find('#bs-sefaria-search-input').val() || '').trim()) {
-          $root.find('#bs-sefaria-search-input').val(keywords[0].query);
-          runSefariaSearch(0, false, 'en', false);
+        var $input = $root.find(dictionary ? '#detail-dictionary-search-input' : '#bs-sefaria-search-input');
+        if (keywords.length && !String($input.val() || '').trim()) {
+          $input.val(dictionary ? keywords[0].dictionary_query || keywords[0].query : keywords[0].query);
+          if (dictionary) { runDictionarySearch(0, false); }
+          else { runSefariaSearch(0, false, 'en', false); }
         }
       }
 
@@ -2246,7 +2452,7 @@
         if (isHebrew) {
           html = '<details class="bs-hebrew-study-disclosure" open><summary class="bs-hebrew-study-toggle">' +
             '<strong class="bs-original-language-hbo bs-hebrew-detail-word">' + selectedWordHtml + '</strong></summary>' +
-            (searchDetails ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
+            (searchDetails && !$root.is('.detail-dictionary-sources') ? '<button type="button" class="bs-search-parts-close" aria-label="{% trans "Close parts and letters" %}" title="{% trans "Close parts and letters" %}"><i class="fa fa-times" aria-hidden="true"></i></button>' : '') +
             hebrewWordStudyHtml(selectedWord) + '</details>';
         }
 
@@ -3110,7 +3316,8 @@
       });
 
       return {
-        renderJewishKeywordSuggestions: renderJewishKeywordSuggestions,
+        renderDetailKeywordSuggestions: renderDetailKeywordSuggestions,
+        dictionaryCandidateButtonHtml: dictionaryCandidateButtonHtml,
         renderWordStudyDetail: function($target, payload) {
           renderOriginalWordDetail($target, payload, 0, true);
         },
@@ -3130,6 +3337,8 @@
           loadBibleStudyReferenceIntoPreview(reference, referenceSystem, label);
         },
         destroy: function() {
+          dictionarySearchVersion += 1;
+          if (dictionarySearchRequest) { dictionarySearchRequest.abort(); }
           sefariaSearchVersion += 1;
           if (sefariaSearchRequest) { sefariaSearchRequest.abort(); }
           closeBibleStudyReferencePreview();

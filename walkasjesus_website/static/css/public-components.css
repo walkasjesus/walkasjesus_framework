@@ -284,12 +284,13 @@
     outline: none;
 }
 
-.detail-jewish-sources .bs-word-search-row {
+:is(.detail-jewish-sources, .detail-dictionary-sources) .bs-word-search-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
 }
 
-.detail-jewish-sources #bs-sefaria-search-btn {
+.detail-jewish-sources #bs-sefaria-search-btn,
+.detail-dictionary-sources #detail-dictionary-search-btn {
     min-height: var(--study-control-height);
     padding: 0.35rem 1rem;
 }
@@ -306,6 +307,15 @@
 .waj-study-panels .bs-sefaria-content {
     background: var(--study-surface);
     border-color: var(--study-line);
+}
+
+.detail-dictionary-results .bs-word-search-panel {
+    background: var(--study-surface);
+    border-color: var(--study-line);
+}
+
+.detail-dictionary-study-actions {
+    border-top: 1px solid var(--study-line);
 }
 
 :is(.lom-ncla-application-card, .lom-ncla-explainer, .lom-ncla-explainer-item) {

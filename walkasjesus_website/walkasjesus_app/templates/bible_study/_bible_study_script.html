@@ -900,6 +900,7 @@
     html += '<div class="d-flex flex-wrap">' + candidates.map(function(candidate) {
       var selected = !!bsWordSelection[candidate.strongs_number];
       var occurrence = searchWordOccurrence(candidate);
+      if (dictionary && !occurrence) { return originalPanels.dictionaryCandidateButtonHtml(candidate, selected); }
       return '<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2 bs-search-strongs-btn' + (selected ? ' active' : '') +
         '" aria-pressed="' + selected + '" data-code="' +
         escapeHtml(candidate.strongs_number) + '" data-occurrences="' + (dictionary ? '1' : '0') + '">' +
@@ -3642,6 +3643,16 @@
     syncBibleStudyOriginalToggleButtons();
   } else {
     $('#bs-show-original').prop('checked', false);
+  }
+  var initialDictionaryQuery = $.trim(String(bsInitialParams.get('dictionary_query') || ''));
+  if (initialDictionaryQuery) {
+    var initialDictionaryLanguage = bsInitialParams.get('dictionary_language') || 'both';
+    $('#bs-search-hebrew').prop('checked', initialDictionaryLanguage !== 'greek');
+    $('#bs-search-greek').prop('checked', initialDictionaryLanguage !== 'hebrew');
+    $('#bs-dictionary-search-bible').prop('checked', bsInitialParams.get('dictionary_search_bible') !== '0');
+    $('#bs-dictionary-search-input').val(initialDictionaryQuery);
+    bsActiveSearchMode = 'lexicon';
+    runBibleStudyWordSearch(0, false, true);
   }
   {% if license_limit_exceeded %}
   bsUpdateLicenseNotice(true);

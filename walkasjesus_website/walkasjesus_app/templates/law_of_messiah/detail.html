@@ -25,11 +25,11 @@
 {% endblock %}
 
 {% block extra_page_styles %}
-<link href="{% static 'css/public-components.css' %}?v=detail-study-controls-2" rel="stylesheet">
+<link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout law_of_messiah_detail_v14 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
+{% cache cache_timeout law_of_messiah_detail_v17 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
 <nav class="floating-menu">
     <ul class="main-menu">
         {% if key_nt_scriptures or key_ot_scriptures or supportive_nt_scriptures or supportive_ot_scriptures %}
@@ -46,6 +46,11 @@
             </a>
         </li>
         {% endif %}
+        <li>
+            <a href="#strongdictionary" class="ripple">
+                <i><img title="{% trans 'Jump to:' %} {% trans "Strong's Dictionary" %}" src="{% static 'images/s_aleph.png' %}" width="40" alt=""></i>
+            </a>
+        </li>
         <li>
             <a href="#jewishsources" class="ripple">
                 <i><img title="{% trans 'Jump to:' %} {% trans 'Jewish Sources' %}" src="{% static 'images/s_jew.png' %}" width="40" alt=""></i>
@@ -502,6 +507,7 @@
             {% endif %}
 
             {% url 'commandments:law_of_messiah_jewish_sources' law.id as jewish_context_url %}
+            {% include "bible_study/_detail_dictionary_sources.html" %}
             {% include "bible_study/_detail_jewish_sources.html" %}
 
             {% if drawings %}

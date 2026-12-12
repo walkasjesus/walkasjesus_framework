@@ -39,9 +39,206 @@ from walkasjesus_app.lib.strongs_service import (
     psalm_hebrew_reference,
     psalm_verse_mapping,
 )
-from walkasjesus_app.lib.sefaria import _topic_excerpt, jewish_word_explanation
+from walkasjesus_app.lib.sefaria import _topic_excerpt, detail_jewish_keywords, jewish_word_explanation
+from walkasjesus_app.views.detail_jewish_sources_view import _primary_passage_text
+from walkasjesus_app.models import Commandment, LawOfMessiah, LawOfMessiahBibleReference, PrimaryBibleReference
 from walkasjesus_app.models.bibles import LocalOpenVertalingBible, LocalStatenvertalingBible
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
+
+
+@override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'detail-jewish-tests'}})
+class DetailJewishSourcesTest(TestCase):
+    topics = [
+        {'slug': 'teshuvah', 'title': 'Repentance (Teshuvah)', 'names': ['Repentance', 'Repent']},
+        {'slug': 'faith', 'title': 'Faith', 'names': ['Faith', 'Belief', 'Believing']},
+        {'slug': 'love', 'title': 'Love', 'names': ['Love']},
+        {'slug': 'prayer', 'title': 'Prayer', 'names': ['Prayer']},
+        {'slug': 'forgiveness', 'title': 'Forgiveness', 'names': ['Forgiveness', 'Forgiving']},
+        {'slug': 'justice', 'title': 'Justice', 'names': ['Justice', 'Righteousness']},
+        {'slug': 'mercy', 'title': 'Mercy', 'names': ['Mercy']},
+        {'slug': 'hope', 'title': 'Hope', 'names': ['Hope']},
+        {'slug': 'wisdom', 'title': 'Wisdom', 'names': ['Wisdom']},
+        {'slug': 'god', 'title': 'God', 'names': ['God']},
+        {'slug': 'beliefs', 'title': 'Beliefs', 'names': ['Belief', 'Believing']},
+        {'slug': 'hands', 'title': 'Hands', 'names': ['Hands']},
+        {'slug': 'time', 'title': 'Time', 'names': ['Time']},
+        {'slug': 'jesus', 'title': 'Jesus', 'names': ['Jesus']},
+    ]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.step = Commandment.objects.create(id=9876, title='Repent and believe the gospel')
+        PrimaryBibleReference.objects.create(
+            commandment=cls.step, book='Mark',
+            begin_chapter=1, begin_verse=15, end_chapter=1, end_verse=15,
+        )
+        cls.law = LawOfMessiah.objects.create(id='TEST-JEW', title='Love your neighbor')
+        cls.nt = LawOfMessiahBibleReference.objects.create(
+            law_of_messiah=cls.law, reference_type=LawOfMessiahBibleReference.TYPE_KEY_NT,
+            book='Mark', begin_chapter=1, begin_verse=15, end_chapter=1, end_verse=15,
+        )
+        cls.ot = LawOfMessiahBibleReference.objects.create(
+            law_of_messiah=cls.law, reference_type=LawOfMessiahBibleReference.TYPE_KEY_OT,
+            book='Leviticus', begin_chapter=19, begin_verse=18, end_chapter=19, end_verse=18,
+        )
+
+    def setUp(self):
+        cache.clear()
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_keywords_use_title_and_primary_passage_with_aliases(self, topic_index):
+        topic_index.return_value = self.topics
+        keywords = detail_jewish_keywords(
+            'Repent and believe the gospel', 'Repent ye and believe. Love your neighbor. Be righteous. Godhead.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Repentance', 'Faith', 'Love', 'Justice'])
+        self.assertEqual([item['source'] for item in keywords], ['both', 'both', 'primary', 'primary'])
+        self.assertEqual(keywords[0]['title'], 'Repentance (Teshuvah)')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_narrative_idioms_do_not_become_unrelated_keywords(self, topic_index):
+        topic_index.return_value = self.topics
+        keywords = detail_jewish_keywords(
+            'Repent', 'From that time Jesus began to preach: Repent, for the kingdom of heaven is at hand.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Repentance'])
+        explicit = detail_jewish_keywords('Time', 'From that time Jesus began to preach.')
+        self.assertEqual([item['query'] for item in explicit], ['Time'])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_title_keywords_can_find_multiword_topics_without_generic_filler(self, topic_index):
+        topic_index.return_value = self.topics + [
+            {'slug': 'ol-malchut-shamayim', 'title': 'Ol Malchut Shamayim', 'names': ['Ol Malchut Shamayim', 'Yoke of Heaven']},
+            {'slug': 'importance', 'title': 'Importance', 'names': ['Importance']},
+            {'slug': 'things', 'title': 'Things', 'names': ['Things']},
+        ]
+        keywords = detail_jewish_keywords(
+            'Being Unequally Yoked in Matters of Godly Importance', 'God. These things matter.',
+        )
+        self.assertEqual([item['query'] for item in keywords], ['Yoke', 'God'])
+        self.assertEqual(keywords[0]['title'], 'Yoke')
+        self.assertEqual(keywords[1]['source'], 'both')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_keywords_are_bounded_and_deduplicated(self, topic_index):
+        topic_index.return_value = self.topics + [{
+            'slug': 'mercy-other', 'title': 'Mercy (trait)', 'names': ['Mercy'],
+        }]
+        keywords = detail_jewish_keywords(
+            'Pray and forgive', 'Righteousness, love, mercy, hope, wisdom, and Godhead.',
+        )
+        self.assertEqual([item['query'] for item in keywords[:2]], ['Prayer', 'Forgiveness'])
+        self.assertEqual(len(keywords), 6)
+        self.assertEqual(len({item['query'] for item in keywords}), 6)
+        self.assertNotIn('God', [item['query'] for item in keywords])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_specific_title_concepts_precede_generic_divine_aliases(self, topic_index):
+        topic_index.return_value = self.topics + [{
+            'slug': 'god-alias', 'title': 'God', 'names': ['Blessed'],
+        }]
+        keywords = detail_jewish_keywords('Blessed are they who hunger for righteousness', '')
+        self.assertEqual(keywords[0]['query'], 'Justice')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_a14_uses_canonical_title_in_both_interface_languages(self, topic_index):
+        topic_index.return_value = self.topics + [
+            {'slug': 'wholeness', 'title': 'Wholeness', 'names': ['Perfection']},
+            {'slug': 'holiness', 'title': 'Holiness', 'names': ['Holiness']},
+            {'slug': 'ki', 'title': 'Ki', 'names': ['Because']},
+            {'slug': 'speeches1', 'title': 'Speeches', 'names': ['Conversation']},
+        ]
+        self.law.title = "Aspiring to God's Perfection & Holiness"
+        self.law.save(update_fields=['title'])
+        self.nt.book = 'PeterFirstBook'
+        self.nt.begin_verse = 15
+        self.nt.end_verse = 16
+        self.nt.save()
+        expected = {'Striving', 'Perfection', 'Holiness', 'Holy', 'Conduct', 'Called'}
+        for language in ('nl', 'en'):
+            with self.subTest(language=language), translation.override(language):
+                self.client.cookies['django_language'] = language
+                if language == 'nl':
+                    self.assertNotEqual(LawOfMessiah.objects.get(pk=self.law.pk).title, "Aspiring to God's Perfection & Holiness")
+                response = self.client.get(reverse('commandments:law_of_messiah_jewish_sources', args=[self.law.pk]))
+                self.assertEqual(response.status_code, 200)
+                keywords = response.json()['keywords']
+                self.assertEqual({item['query'] for item in keywords}, expected)
+                self.assertEqual(len(keywords), 6)
+                self.assertEqual([item['query'] for item in keywords[:3]], ['Striving', 'Perfection', 'Holiness'])
+                if language == 'nl':
+                    self.assertEqual({item['translated_title'] for item in keywords}, {
+                        'Streven', 'Perfectie', 'Heiligheid', 'Heilig', 'Levenswandel', 'Geroepen',
+                    })
+
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._tagged_book')
+    def test_primary_passage_reads_only_its_local_verse_range(self, tagged_book):
+        tagged_book.return_value = {
+            '1': {'1': [['', ['outside']]], '2': [['G1', ['repent']]], '3': [['G2', ['believe']]]},
+            '2': {'1': [['G3', ['love']]], '2': [['', ['outside']]]},
+        }
+        reference = SimpleNamespace(
+            book='Mark', begin_chapter=1, begin_verse=2, end_chapter=2, end_verse=1,
+        )
+        self.assertEqual(_primary_passage_text(reference), 'repent believe love')
+        tagged_book.assert_called_once_with('kjv', 'Mark')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_step_endpoint_uses_bundled_primary_text(self, topic_index):
+        topic_index.return_value = self.topics
+        response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['primary_reference'], 'Mark 1:15')
+        self.assertEqual([item['query'] for item in response.json()['keywords'][:2]], ['Repentance', 'Faith'])
+        self.assertEqual(response.json()['keywords'][0]['source'], 'both')
+        self.assertFalse(response.json()['warning'])
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._primary_passage_text')
+    def test_law_endpoint_prefers_key_nt_and_then_key_ot(self, passage_text, topic_index):
+        topic_index.return_value = self.topics
+        passage_text.return_value = 'Love thy neighbour as thyself.'
+        url = reverse('commandments:law_of_messiah_jewish_sources', args=[self.law.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(passage_text.call_args.args[0].pk, self.nt.pk)
+        self.assertEqual(response.json()['keywords'][0]['source'], 'both')
+        self.nt.delete()
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(passage_text.call_args.args[0].pk, self.ot.pk)
+        self.assertEqual(response.json()['primary_reference'], 'Leviticus 19:18')
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_missing_primary_passage_explicitly_uses_title_only(self, topic_index):
+        topic_index.return_value = self.topics
+        self.step.primarybiblereference_set.all().delete()
+        response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['warning'])
+        self.assertFalse(response.json()['primary_reference'])
+        self.assertTrue(all(item['source'] == 'title' for item in response.json()['keywords']))
+
+    @patch('walkasjesus_app.views.detail_jewish_sources_view._tagged_book')
+    def test_missing_local_text_is_an_explicit_error(self, tagged_book):
+        for chapters in ({}, {'1': {'15': [['G1', []]]}}):
+            with self.subTest(chapters=chapters):
+                tagged_book.return_value = chapters
+                with self.assertLogs('walkasjesus_app.views.detail_jewish_sources_view', level='WARNING'):
+                    response = self.client.get(reverse('commandments:commandment_jewish_sources', args=[self.step.pk]))
+                self.assertEqual(response.status_code, 503)
+                self.assertIn('error', response.json())
+
+    @patch('walkasjesus_app.lib.sefaria._topic_index')
+    def test_upstream_failure_does_not_cache_a_successful_empty_result(self, topic_index):
+        topic_index.side_effect = [requests.RequestException('unavailable'), self.topics]
+        url = reverse('commandments:commandment_jewish_sources', args=[self.step.pk])
+        with self.assertLogs('walkasjesus_app.views.detail_jewish_sources_view', level='WARNING'):
+            response = self.client.get(url)
+        self.assertEqual(response.status_code, 503)
+        retry = self.client.get(url)
+        self.assertEqual(retry.status_code, 200)
+        self.assertTrue(retry.json()['keywords'])
 
 
 @override_settings(CACHES={'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'sefaria-tests'}})

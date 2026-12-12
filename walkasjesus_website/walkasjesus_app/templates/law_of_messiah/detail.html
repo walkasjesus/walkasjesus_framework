@@ -25,11 +25,11 @@
 {% endblock %}
 
 {% block extra_page_styles %}
-<link href="{% static 'css/public-components.css' %}?v=original-study-links-2" rel="stylesheet">
+<link href="{% static 'css/public-components.css' %}?v=detail-study-controls-2" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout law_of_messiah_detail_v10 cache_on_language cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
+{% cache cache_timeout law_of_messiah_detail_v14 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
 <nav class="floating-menu">
     <ul class="main-menu">
         {% if key_nt_scriptures or key_ot_scriptures or supportive_nt_scriptures or supportive_ot_scriptures %}
@@ -46,6 +46,11 @@
             </a>
         </li>
         {% endif %}
+        <li>
+            <a href="#jewishsources" class="ripple">
+                <i><img title="{% trans 'Jump to:' %} {% trans 'Jewish Sources' %}" src="{% static 'images/s_jew.png' %}" width="40" alt=""></i>
+            </a>
+        </li>
         {% if drawings %}
         <li>
             <a href="#drawings" class="ripple">
@@ -156,7 +161,7 @@
             </div>
         </div>
 
-        <div class="row" data-original-study-links="1" data-verses-url="{% url 'commandments:law_of_messiah_verses' law.id %}" data-long-passage-bible-study-only="1" data-bible-auto-load-verse-limit="{{ bible_auto_load_verse_limit }}" data-commentary-language="{{ request.LANGUAGE_CODE|slice:':2' }}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-commentary-cache-timeout="{{ commentary_cache_timeout_seconds }}" data-david-stern-commentary-footer="{{ david_stern_commentary_footer_text }}" data-david-stern-commentary-available="{% if david_stern_commentary_available %}1{% else %}0{% endif %}" data-scriptura-disabled-commentators="{{ scriptura_disabled_commentators }}">
+        <div class="row detail-study-page" data-original-study-links="1" data-verses-url="{% url 'commandments:law_of_messiah_verses' law.id %}" data-long-passage-bible-study-only="1" data-bible-auto-load-verse-limit="{{ bible_auto_load_verse_limit }}" data-commentary-language="{{ request.LANGUAGE_CODE|slice:':2' }}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-commentary-cache-timeout="{{ commentary_cache_timeout_seconds }}" data-david-stern-commentary-footer="{{ david_stern_commentary_footer_text }}" data-david-stern-commentary-available="{% if david_stern_commentary_available %}1{% else %}0{% endif %}" data-scriptura-disabled-commentators="{{ scriptura_disabled_commentators }}">
             <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">
                     <div class="services-inner law-commandment-main">
@@ -495,6 +500,9 @@
                 </div>
             </div>
             {% endif %}
+
+            {% url 'commandments:law_of_messiah_jewish_sources' law.id as jewish_context_url %}
+            {% include "bible_study/_detail_jewish_sources.html" %}
 
             {% if drawings %}
             <div id="drawings" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">

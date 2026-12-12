@@ -1308,6 +1308,11 @@
       font-weight: 600;
     }
 
+    .waj-study-panels .bs-sefaria-keyword[aria-pressed="true"] {
+      background: var(--study-selected);
+      border-color: var(--study-accent);
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-tabpanel {
       padding-top: 0.5rem;
     }
@@ -1332,7 +1337,8 @@
       display: none !important;
     }
 
-    #bs-sefaria-search-results .bs-sefaria-content {
+    #bs-sefaria-search-results .bs-sefaria-content,
+    .detail-jewish-keywords > .bs-sefaria-content {
       background: var(--study-surface, #fff);
       border: 1px solid var(--study-line, #e0d5b8);
       position: relative;

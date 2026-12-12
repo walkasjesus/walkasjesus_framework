@@ -2574,6 +2574,45 @@ $(document).ready(function(){
       };
     }
 
+    $('.detail-jewish-sources').each(function() {
+      var $root = $(this);
+      var selectedBible = $('#drpBibleTranslation option:selected');
+      var state = {bibles: selectedBible.length ? [{
+        id: String(selectedBible.val() || ''),
+        displayName: $.trim(selectedBible.text())
+      }] : []};
+      var controller = window.WAJBibleStudyPanels.create($root, detailStudyPanelOptions($root, state));
+      var $keywords = $root.find('.detail-jewish-keywords');
+      var isDutch = getCommentaryLanguage().slice(0, 2) === 'nl';
+
+      function loadSuggestions() {
+        $keywords.attr('aria-busy', 'true').children('.bs-sefaria-content').empty()
+          .append($('<i class="fa fa-spinner fa-spin mr-1" aria-hidden="true"></i>'))
+          .append(document.createTextNode(isDutch ? 'Kernwoorden laden...' : 'Loading keyword suggestions...'));
+        $.ajax({
+          url: String($root.attr('data-detail-jewish-context-url')),
+          dataType: 'json',
+          timeout: 15000,
+          success: function(data) {
+            controller.renderJewishKeywordSuggestions(data);
+          },
+          error: function(xhr, status) {
+            console.error('Failed to load Jewish source suggestions:', status, xhr.status);
+            $keywords.removeAttr('aria-busy').children('.bs-sefaria-content').empty()
+              .append($('<p class="text-danger" role="alert"></p>').text(
+                (xhr.responseJSON && xhr.responseJSON.error) || (isDutch
+                  ? 'Joodse bronnen konden niet worden voorbereid. Probeer het opnieuw.'
+                  : 'Could not load Jewish source suggestions. Please try again.')))
+              .append($('<button type="button" class="btn btn-sm commentary-action-btn detail-jewish-context-retry"></button>')
+                .text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+          }
+        });
+      }
+
+      $root.on('click', '.detail-jewish-context-retry', loadSuggestions);
+      loadSuggestions();
+    });
+
     function loadDetailStudyOriginal($panel, details) {
       var selectedBible = $('#drpBibleTranslation option:selected');
       var bibles = selectedBible.length ? [{

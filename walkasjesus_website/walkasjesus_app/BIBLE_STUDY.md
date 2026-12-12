@@ -145,6 +145,51 @@ Matching topics and shared title terms (`/api/terms/{name}`) appear separately;
 terms are aliases or titles, not word definitions. Pagination is capped at offset
 200, successful searches are cached for fifteen minutes, and network failures
 remain visible. Search results are not necessarily curated commentary.
+
+Step and Law of Messiah detail pages have a separate **Jewish Sources** card with
+the `s_jew.png` icon and a floating-menu anchor. On steps it follows the Bible
+references; on laws it follows the rabbi commentary (or the Bible references
+when no commentary exists).
+Initial HTML rendering does not fetch Sefaria data. A dedicated asynchronous
+endpoint reads the raw, canonical English title, bypassing translated model
+descriptors, and matches it and the primary passage against
+Sefaria's English topic aliases, including common verb/noun forms. A meaningful
+title keyword can also match the start of a longer alias, for example "yoked"
+finds "Yoke of Heaven"; the suggested query stays "Yoke" rather than claiming
+that specific interpretation. Generic filler such as "importance" is excluded.
+It reads the
+public-domain primary text from the bundled tagged KJV, not a remote Bible API
+or the visitor's selected translation. Steps use their first primary reference;
+laws use the first key NT reference, falling back to the first key OT reference.
+Up to six deduplicated keywords favour title matches and longer matching phrases;
+successful suggestions are cached for a day. Missing primary references are
+explicitly reported and use the title alone; missing local text and upstream
+errors produce retryable errors inside the card.
+Aliases matching the same phrase share one keyword. Narrative mentions of
+Jesus/Christ/Messiah contribute only when explicitly present in the title;
+KJV idioms such as "at hand" do not create unrelated Hands topics.
+Common theological concepts supplement the topic catalog, so meaningful terms
+such as striving, perfection, holiness, holy, conduct and called remain searchable
+even without an exact topic title. KJV "conversation" is read as conduct;
+grammatical words such as "because" are excluded. Specific concepts take priority
+over generic God/Lord matches. Catalog synonyms do not replace these explicit
+concepts with a different label. Known interface translations are supplied locally;
+other labels keep the existing automatic translation and original-text toggle.
+Detail fragment caches also vary by the actual render language, independently
+of the canonical English keyword cache.
+
+Detail study actions share the public control styles: keyword buttons, English
+usage translation, passage-study links, pagination, related topics and Sefaria
+discovery links. The Jewish-source input uses the Bible Study search classes;
+keyword, result and Jewish reading panels share the same neutral frame. Keyboard focus uses
+the theme accent rather than the browser's blue mouse-focus ring.
+
+The first suggested keyword loads automatically without scrolling or replacing
+an already-entered search. Keyword buttons search their original English terms;
+manual Dutch queries keep the existing query translation. The card reuses the
+Bible Study tabs, related-topic exploration, lazy categories, licensed excerpts,
+translation notice, original-text toggle and panel-local pagination. These are
+thematic explorations, not assertions about a commandment's Jewish interpretation.
 The NCV icon next to Blue Letter Bible identifies the Strong number in its
 tooltip and opens a verse containing that number in the NCV app's BHS or CGT
 view. Click the word there to open its details; the app's current link parameters

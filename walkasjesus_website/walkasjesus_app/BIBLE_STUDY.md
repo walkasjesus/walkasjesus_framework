@@ -78,6 +78,73 @@ before previewing on both Bible Study and shared detail pages. The original-text
 endpoint supplies the required mapping metadata to detail-page controllers.
 The Dutch Strong details place English usage, KJV wording and Strong's definition
 in a collapsed section, with the translation button inside it.
+Hebrew candidates, roots and Septuagint equivalents also offer a collapsed Sefaria
+section. It checks for curated Sefaria notable sources only when opened and caches
+successful lookups. Horizontal tabs separate topics from Jastrow dictionary
+information, which also remains available when no topic matches. A matched topic
+also makes "Search results" and "Related topics" available when its English title
+can be used as a search term. These tabs load only when selected and use the same
+search, topic grouping, licensing and translation as the Jewish-source search.
+The word's exact topic and dictionary remain available; additional curated topics
+and the grouped Sefaria links appear after the first search. Pagination stays
+inside the word panel. Related-topic clicks continue exploring there, including
+on shared detail pages that have no standalone Jewish-source search field.
+Selecting a topic loads all its source categories, including Talmud and Midrash. Opening a category
+checks its curated references for nonempty, verified Public Domain or CC0 English
+editions before showing source disclosures. These checks run with at most four
+concurrent requests and cache the excerpts; opening a source uses that cache.
+Restricted, unknown-license and empty editions never produce empty source buttons.
+English content is translated automatically for other interface languages, with
+one italic translation notice and inline original-text link at the top, styled
+like the existing Jewish commentary notice. Topic matches require an exact
+Hebrew title, except that H7725 links the related topic teshuvah explicitly.
+The full topic index (`/api/topics?limit=0&minify=1`) supplies exact-title fallback
+matches, cached for a day. Topic links are explorations, not contextual translations.
+External source failures remain visible and can be retried by reopening the section.
+
+The fourth Bible Study search field searches Jewish texts, topics and terms on Sefaria.
+The four search panels use muted sand (passages), green (translation words),
+blue (Strong's Dictionary) and lavender (Jewish sources) accents, repeated only
+on the outer result container; nested cards retain their normal styling.
+Jewish-source search uses a full-width button and a neutral reading panel.
+Search results and matching topics have separate horizontal tabs; the term and its
+aliases appear above the tabs, below the translated-query notice.
+Topics load only when selected and reuse the word-study
+notable-source categories, licensed excerpts and translation/original-text toggle.
+Both word-topic and search-topic categories without reusable English excerpts remain visible with
+external source links instead of empty excerpt disclosures.
+Search checks cached topic metadata concurrently (at most four requests) to
+distinguish curated English notable sources before building tabs; it does not
+load topic categories or excerpts at that stage. Topics without notable sources
+share one "More topics on Sefaria" tab with `tab=sources` links instead of importing
+their full collections. Curated topics link to `tab=notable-sources`.
+The "Related topics" tab loads relationships only when selected, using
+`with_links=1&annotate_links=1&group_related=1` for matching topics. It displays
+Sefaria's visible grouped `related-to` links, deduplicated by slug and cached
+for a day. Clicking a topic fills the search field with its original title and
+starts a new search; English titles are searched directly without Dutch
+retranslation, including on subsequent result pages.
+Pagination replaces only the search-results panel, preserving the term overview,
+topic tabs, loaded topic content, translation state and open result categories.
+Its spinner and retryable errors stay inside that panel without scrolling the outer block.
+Explicit searches scroll smoothly to the results with an offset
+for the changing fixed menu; reduced-motion preferences disable animation.
+Asynchronous Strong's details do not reposition the page to keep a verse result
+visible: scrolling stays anchored to the outer search-result container.
+In the Dutch interface its labels are localized and Dutch queries are automatically
+translated to English before searching. The original query and English search term
+are shown together; Hebrew queries are left unchanged. Successful query translations
+are cached for a day, and translation failures stop the search with a visible error.
+The close icon in the top-right corner clears results and aborts an in-flight search,
+without clearing the input or changing the Bible passage.
+The server calls `/api/search-wrapper` with ten raw hits per page, deduplicates
+references and groups reusable English excerpts by source category. Pagination
+uses Sefaria's `start` parameter and displays the current result page. It does not
+display search highlights, because they can come from restricted editions.
+Matching topics and shared title terms (`/api/terms/{name}`) appear separately;
+terms are aliases or titles, not word definitions. Pagination is capped at offset
+200, successful searches are cached for fifteen minutes, and network failures
+remain visible. Search results are not necessarily curated commentary.
 The NCV icon next to Blue Letter Bible identifies the Strong number in its
 tooltip and opens a verse containing that number in the NCV app's BHS or CGT
 view. Click the word there to open its details; the app's current link parameters

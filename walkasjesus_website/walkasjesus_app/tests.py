@@ -3348,6 +3348,14 @@ class BibleStudyLanguageCoverageTestCase(SimpleTestCase):
 
 
 class CommentaryTranslationViewTestCase(SimpleTestCase):
+    @patch('walkasjesus_app.views.user_preferences.requests.post')
+    def test_batch_translation_can_translate_dutch_to_english(self, post):
+        post.return_value.json.return_value = ['repentance']
+        self.assertEqual(_translate_google_batch(['bekering'], 'en', batch_only=True, source_language='nl'),
+                         ['repentance'])
+        self.assertEqual(post.call_args.kwargs['params']['sl'], 'nl')
+        self.assertEqual(post.call_args.kwargs['params']['tl'], 'en')
+
     @patch('walkasjesus_app.views.user_preferences.requests.get')
     @patch('walkasjesus_app.views.user_preferences.requests.post')
     def test_original_text_batch_timeout_does_not_retry_each_word(self, post, get):
@@ -3401,6 +3409,31 @@ class CommentaryTranslationViewTestCase(SimpleTestCase):
         self.assertEqual(payload['translations']['seed'], 'zaad')
         self.assertEqual(payload['translations']['sowing'], 'zaaien')
         mock_translate_batch.assert_called_once_with(['seed', 'sowing'], 'nl')
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    def test_strict_translation_does_not_return_original_on_provider_failure(self, translate_batch):
+        cache.clear()
+        translate_batch.side_effect = requests.Timeout('unavailable')
+        with self.assertLogs('walkasjesus_app.views.user_preferences', level='ERROR'):
+            response = self.client.post(reverse('commandments:commentary_translate'), {
+                'texts': json.dumps(['seed']), 'target_language': 'nl', 'strict': '1',
+            })
+        self.assertEqual(response.status_code, 503)
+        translate_batch.assert_called_once_with(['seed'], 'nl', batch_only=True)
+
+    @patch('walkasjesus_app.views.user_preferences._translate_google_batch')
+    def test_strict_translation_returns_translated_texts(self, translate_batch):
+        cache.clear()
+        translate_batch.return_value = ['zaad']
+        response = self.client.post(reverse('commandments:commentary_translate'), {
+            'texts': json.dumps(['seed', 'seed']), 'target_language': 'nl', 'strict': '1',
+        })
+        self.assertEqual(response.json()['translations'], {'seed': 'zaad'})
+        translate_batch.assert_called_once_with(['seed'], 'nl', batch_only=True)
+        self.client.post(reverse('commandments:commentary_translate'), {
+            'texts': json.dumps(['seed']), 'target_language': 'nl', 'strict': '1',
+        })
+        self.assertEqual(translate_batch.call_count, 1)
 
 
 class CommentaryCoverageForGenesisTestCase(TestCase):

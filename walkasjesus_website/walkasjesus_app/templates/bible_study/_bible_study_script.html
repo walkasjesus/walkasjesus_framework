@@ -26,7 +26,6 @@
   var bsCopySelection = null;
   var bsLastWordSearch = null;
   var bsSourceResultRequest = null;
-  var bsPassageScrollVersion = 0;
   var bsCombineVerses = false;
   var bsNaslagEnabled = String($('.bible-study-shell').data('commentary-language') || '').toLowerCase().slice(0, 2) === 'nl';
   var bsNaslagData = null;
@@ -419,36 +418,7 @@
     $('#bs-passage-suggestions').empty().removeClass('is-open');
   }
 
-  function bsSettingsScrollTarget() {
-    var heading = document.getElementById('bs-settings-heading');
-    if (!heading) {
-      return null;
-    }
-    var nav = document.getElementById('ftco-navbar');
-    var top = heading.getBoundingClientRect().top + window.pageYOffset - 8;
-    // The theme (main.js) only shows the fixed menu after scrolling past 350px.
-    if (nav && top > 350) {
-      top -= nav.classList.contains('scrolled') ? nav.getBoundingClientRect().height : 52;
-    }
-    return Math.max(0, Math.round(top));
-  }
-
-  function bsScrollToSettings() {
-    var top = bsSettingsScrollTarget();
-    if (top === null) {
-      return;
-    }
-    window.scrollTo({ top: top, behavior: 'smooth' });
-    // The menu switches between in-flow and fixed while scrolling (mobile), which shifts the layout; correct once afterwards.
-    window.setTimeout(function() {
-      var corrected = bsSettingsScrollTarget();
-      if (corrected !== null && Math.abs(corrected - window.pageYOffset) > 4) {
-        window.scrollTo({ top: corrected, behavior: 'smooth' });
-      }
-    }, 700);
-  }
-
-  // Explicit search (Enter or picking a suggestion): run it once, close the dropdown and bring Settings to the top.
+  // Explicit search (Enter or picking a suggestion): run it once and show the passage.
   function bsCommitPassageSearch() {
     bsPassageCommitted = true;
     bsClosePassageSuggestions();
@@ -458,7 +428,7 @@
     }
     $('#bibleStudyForm').trigger('submit');
     $('#bs-passage-input').trigger('blur');
-    bsScrollToSettings();
+    window.WAJBibleStudyPanels.scrollToSearchResult(document.getElementById('bs-results-region'));
   }
 
   function bsRenderSuggestions(suggestions) {
@@ -674,7 +644,6 @@
 
   var bsWordSearchVersion = 0;
   var bsWordStudyVersion = 0;
-  var bsSearchResultsScrollVersion = null;
   var bsWordSelection = null;
   var bsAllWordSearchPayload = null;
   var bsWordFocusCode = null;
@@ -989,15 +958,9 @@
       data: detailRequest
     }).done(function(payload) {
       if (version !== bsWordStudyVersion || !$.contains(document, $detail[0])) { return; }
-      var result = bsSearchResultsScrollVersion === bsWordSearchVersion
-        ? $('#bs-word-search-results').children().not('#bs-search-word-study').first().get(0) : null;
-      var resultTop = result ? result.getBoundingClientRect().top : -1;
       originalPanels.renderWordStudyDetail($detail, payload.detail || {});
       if (!occurrence) {
         $detail.find('.bs-original-word-detail').prepend('<p class="small text-muted">{% trans "Dictionary form (lemma), not a word form from a specific verse. Grammar and letter values can differ in actual verses." as bs_lemma_form_label %}{{ bs_lemma_form_label|escapejs }}</p>');
-      }
-      if (resultTop >= 0 && resultTop < window.innerHeight) {
-        window.scrollBy(0, result.getBoundingClientRect().top - resultTop);
       }
     }).fail(function(xhr) {
       if (version !== bsWordStudyVersion) { return; }
@@ -1005,21 +968,8 @@
     });
   }
 
-  function scrollBibleStudySearchResults() {
-    var result = $('#bs-word-search-results').children().not('#bs-search-word-study').first().get(0);
-    if (!result) {
-      return;
-    }
-    var version = bsWordSearchVersion;
-    function scrollToResult() {
-      if (version !== bsWordSearchVersion || !result.isConnected) { return; }
-      var nav = document.getElementById('ftco-navbar');
-      var navBottom = nav && window.getComputedStyle(nav).position === 'fixed'
-        ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
-      window.scrollTo({top: Math.max(0, Math.round(result.getBoundingClientRect().top + window.pageYOffset - navBottom - 4)), behavior: 'auto'});
-    }
-    scrollToResult();
-    window.requestAnimationFrame(scrollToResult);
+  function scrollBibleStudySearchResults(onlyIfActive) {
+    window.WAJBibleStudyPanels.scrollToSearchResult(document.getElementById('bs-word-search-results'), onlyIfActive);
   }
 
   function runBibleStudyWordSearch(offset, preserveSelection, scrollToResults) {
@@ -1034,7 +984,6 @@
       bsWordFocusCode = null;
     }
     var version = ++bsWordSearchVersion;
-    bsSearchResultsScrollVersion = scrollToResults ? version : null;
     if (!scrollToResults) { ++bsWordStudyVersion; }
     var endpoint = bibleStudySearchUrl();
     var query = preserveSelection && bsLastWordSearch ? bsLastWordSearch.query : $.trim($(bsSearchInputSelector()).val());
@@ -1043,6 +992,7 @@
     var firstBible = preserveSelection && bsLastWordSearch
       ? {id: bsLastWordSearch.bibleId} : (selectedBibleDescriptors()[0] || null);
     var $target = $('#bs-word-search-results');
+    $target.attr('data-search-kind', options.mode);
     if (options.mode === 'lexicon' && !options.originalLanguage) {
       $target.html('<div class="alert alert-warning mb-0">{% trans "Select Hebrew, Greek or both before searching the dictionary." as bs_dictionary_language_required %}{{ bs_dictionary_language_required|escapejs }}</div>');
       if (scrollToResults) { scrollBibleStudySearchResults(); }
@@ -1100,7 +1050,7 @@
         bsAllWordSearchPayload = payload;
         renderCompleteWordSearch(options.offset);
       } else { renderBibleStudySearchResults(payload || {}, scrollToResults); }
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollBibleStudySearchResults(true); }
     }).fail(function(xhr) {
       if (version !== bsWordSearchVersion) { return; }
       var message = '{% trans "Search is not available for this translation right now." %}';
@@ -1113,7 +1063,7 @@
       } else {
         $target.html('<div class="alert alert-warning mb-0">' + escapeHtml(message) + '</div>');
       }
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollBibleStudySearchResults(true); }
     });
   }
 
@@ -1183,7 +1133,7 @@
   });
 
   $(document).on('click', '.bible-study-shell .bs-word-search-page-btn', function() {
-    runBibleStudyWordSearch(parseInt($(this).data('searchOffset'), 10) || 0, true);
+    runBibleStudyWordSearch(parseInt($(this).data('searchOffset'), 10) || 0, true, true);
   });
 
   function verseSpinnerHtml(source) {
@@ -2298,17 +2248,7 @@
   }
 
   function scrollToBibleStudyPassage(target) {
-    var version = ++bsPassageScrollVersion;
-    function scroll() {
-      if (version !== bsPassageScrollVersion || !target.isConnected) { return; }
-      var nav = document.getElementById('ftco-navbar');
-      var navHeight = nav ? nav.getBoundingClientRect().height : 0;
-      var top = target.getBoundingClientRect().top + window.pageYOffset;
-      window.scrollTo({top: Math.max(0, Math.round(top - (top > 350 ? navHeight : 0) - 8)), behavior: 'auto'});
-    }
-    scroll();
-    window.requestAnimationFrame(scroll);
-    window.setTimeout(scroll, 400);
+    window.WAJBibleStudyPanels.scrollToSearchResult(target);
   }
 
   function openSourceSearchResult(parsed, bibleId) {
@@ -3372,7 +3312,7 @@
   $(document).on('click', '.bible-study-shell #bs-word-search-btn, .bible-study-shell #bs-dictionary-search-btn', function(event) {
     event.preventDefault();
     bsActiveSearchMode = this.id === 'bs-dictionary-search-btn' ? 'lexicon' : 'text';
-    runBibleStudyWordSearch();
+    runBibleStudyWordSearch(0, false, true);
   });
 
   $(document).on('click', '.bible-study-shell #bs-word-search-clear-btn', function(event) {
@@ -3388,7 +3328,7 @@
     if (event.key === 'Enter') {
       event.preventDefault();
       bsActiveSearchMode = this.id === 'bs-dictionary-search-input' ? 'lexicon' : 'text';
-      runBibleStudyWordSearch();
+      runBibleStudyWordSearch(0, false, true);
     }
   });
 

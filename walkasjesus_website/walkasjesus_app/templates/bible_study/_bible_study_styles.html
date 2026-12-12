@@ -1275,6 +1275,79 @@
       font-weight: 600;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-content {
+      background: #fcfaf3;
+      border: 1px solid #eadfbc;
+      border-left: 3px solid #b4974c;
+      border-radius: 6px;
+      margin-top: 0.5rem;
+      padding: 0.75rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem;
+      border-bottom: 1px solid #eadfbc;
+      padding: 0.5rem 0;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      color: #6a5520;
+      cursor: pointer;
+      font: inherit;
+      padding: 0.3rem 0.6rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-tab[aria-selected="true"] {
+      background: #efe6c7;
+      border-color: #dac995;
+      font-weight: 600;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-tabpanel {
+      padding-top: 0.5rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) :is(.bs-sefaria-category, .bs-sefaria-source, .bs-sefaria-search-source) {
+      margin: 0.45rem 0;
+      padding-left: 0.65rem;
+      border-left: 1px solid #dac995;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) :is(.bs-sefaria-category, .bs-sefaria-source, .bs-sefaria-search-source) > summary {
+      color: #6a5520;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-stage-content {
+      padding-top: 0.4rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-sefaria-content [hidden] {
+      display: none !important;
+    }
+
+    #bs-sefaria-search-results .bs-sefaria-content {
+      background: var(--study-surface, #fff);
+      border: 1px solid var(--study-line, #e0d5b8);
+      position: relative;
+    }
+
+    #bs-sefaria-search-results .bs-sefaria-search-close {
+      position: absolute;
+      right: 0.75rem;
+      top: 0.75rem;
+    }
+
+    #bs-sefaria-search-results :is(.bs-sefaria-search-heading, .bs-sefaria-translation-status, [role="alert"]) {
+      padding-right: 2.5rem;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-usage-note {
       cursor: help;
       font-weight: 400;
@@ -1703,6 +1776,45 @@
       padding: 0.5rem 0.65rem;
     }
 
+    .bible-study-shell [data-search-kind="passage"] {
+      --bs-search-tint: #fcf9f2;
+      --bs-search-border: #e9dfc9;
+      --bs-search-accent: #cfc099;
+    }
+
+    .bible-study-shell [data-search-kind="text"] {
+      --bs-search-tint: #f5faf7;
+      --bs-search-border: #d6e5dc;
+      --bs-search-accent: #a8c6b4;
+    }
+
+    .bible-study-shell [data-search-kind="lexicon"] {
+      --bs-search-tint: #f6f9fc;
+      --bs-search-border: #d7e2ec;
+      --bs-search-accent: #a9bfd3;
+    }
+
+    .bible-study-shell [data-search-kind="sefaria"] {
+      --bs-search-tint: #f9f7fc;
+      --bs-search-border: #e2dced;
+      --bs-search-accent: #bfb1d2;
+    }
+
+    .bible-study-shell .bs-search-method-panel[data-search-kind] {
+      --study-soft: var(--bs-search-tint);
+      --study-line: var(--bs-search-border);
+      background: var(--bs-search-tint);
+      border-color: var(--bs-search-border);
+    }
+
+    .bible-study-shell :is(#bs-results-region, #bs-word-search-results, #bs-sefaria-search-results):not(:empty) {
+      background: var(--bs-search-tint);
+      border: 1px solid var(--bs-search-border);
+      border-left: 3px solid var(--bs-search-accent);
+      border-radius: 6px;
+      padding: 0.85rem 1rem;
+    }
+
     .bible-study-shell .bs-search-method-panel > .form-label:first-child {
       margin-bottom: 0;
     }
@@ -1751,7 +1863,8 @@
     }
 
     .bible-study-shell #bs-passage-search-btn,
-    .bible-study-shell #bs-dictionary-search-btn {
+    .bible-study-shell #bs-dictionary-search-btn,
+    .bible-study-shell #bs-sefaria-search-btn {
       grid-column: 1 / -1;
     }
 

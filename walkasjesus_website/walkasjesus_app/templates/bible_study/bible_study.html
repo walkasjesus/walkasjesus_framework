@@ -77,7 +77,7 @@
           <input type="hidden" id="bs-end" name="end_verse" value="{{ selected_end_verse }}">
           <div class="row mb-3 bs-search-methods">
             <div class="col-lg-4 mb-3">
-              <div class="bs-word-search-panel bs-search-method-panel">
+              <div class="bs-word-search-panel bs-search-method-panel" data-search-kind="passage">
                 <label for="bs-passage-input" class="form-label">{% trans 'Search Bible passage' %}</label>
                 <div class="bs-word-search-row">
                   <div class="bs-passage-wrap">
@@ -93,7 +93,7 @@
               </div>
             </div>
             <div class="col-lg-4 mb-3">
-              <div class="bs-word-search-panel bs-search-method-panel">
+              <div class="bs-word-search-panel bs-search-method-panel" data-search-kind="text">
                 <label for="bs-word-search-input" class="form-label">{% trans 'Search words in Bible translation' %}</label>
                 <div class="bs-word-search-row">
                   <input type="text" class="form-control bible-study-number-input" id="bs-word-search-input"
@@ -109,7 +109,7 @@
               </div>
             </div>
             <div class="col-lg-4 mb-3">
-              <div class="bs-word-search-panel bs-search-method-panel">
+              <div class="bs-word-search-panel bs-search-method-panel" data-search-kind="lexicon">
                 <label for="bs-dictionary-search-input" class="form-label">{% trans "Search words in Strong's Dictionary" %}</label>
                 <div class="bs-word-search-row">
                   <input type="text" class="form-control bible-study-number-input" id="bs-dictionary-search-input"
@@ -132,6 +132,19 @@
                   <input type="checkbox" class="form-check-input" id="bs-dictionary-search-bible" checked>
                   <label class="form-check-label" for="bs-dictionary-search-bible">{% trans "Also search Strong in Bible" %}</label>
                 </div>
+              </div>
+            </div>
+            <div class="col-lg-4 mb-3">
+              <div class="bs-word-search-panel bs-search-method-panel" data-search-kind="sefaria">
+                <label for="bs-sefaria-search-input" class="form-label">{% trans 'Search Jewish sources' %}</label>
+                <div class="bs-word-search-row">
+                  <input type="text" class="form-control bible-study-number-input" id="bs-sefaria-search-input"
+                    maxlength="120" autocomplete="off" placeholder="{% trans 'e.g. repentance, teshuvah, תשובה' %}">
+                  <button type="button" class="btn commentary-action-btn bs-word-search-btn" id="bs-sefaria-search-btn">
+                    <i class="fa fa-search" aria-hidden="true"></i> {% trans 'Search' %}
+                  </button>
+                </div>
+                <small class="text-muted">{% trans 'Search Sefaria texts, topics and terms. Sefaria is an online library of Jewish texts.' %}</small>
               </div>
             </div>
           </div>
@@ -277,8 +290,9 @@
   </div>
 
   <div id="bs-word-search-results" class="bs-word-search-results" aria-live="polite"></div>
+  <div id="bs-sefaria-search-results" class="bs-sefaria-section bs-word-search-results" data-search-kind="sefaria" aria-live="polite"></div>
 
-  <div id="bs-results-region">
+  <div id="bs-results-region" data-search-kind="passage">
   {% if selected_bibles %}
   <div class="row mb-2">
     <div class="col-12">

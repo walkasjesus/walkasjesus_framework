@@ -410,12 +410,13 @@ _BROWSER_HEADERS = {
 }
 
 
-def _translate_google_batch(texts, target_language, *, batch_only=False):
+def _translate_google_batch(texts, target_language, *, batch_only=False, source_language='en'):
     """Translate a list of texts using Google Translate's extension endpoint (supports multiple q)."""
     if not texts:
         return []
     target = str(target_language or 'en').strip().lower()[:2]
-    if not target or target == 'en':
+    source = str(source_language or 'en').strip().lower()[:2]
+    if not target or target == source:
         return list(texts)
 
     # 1. Primary: clients5.google.com/translate_a/t with client=dict-chrome-ex (supports POST with multiple q)
@@ -423,7 +424,7 @@ def _translate_google_batch(texts, target_language, *, batch_only=False):
         data = [('q', t) for t in texts]
         response = requests.post(
             'https://clients5.google.com/translate_a/t',
-            params={'client': 'dict-chrome-ex', 'sl': 'en', 'tl': target},
+            params={'client': 'dict-chrome-ex', 'sl': source, 'tl': target},
             data=data,
             headers=_BROWSER_HEADERS,
             timeout=3 if batch_only else 15,
@@ -452,7 +453,7 @@ def _translate_google_batch(texts, target_language, *, batch_only=False):
                     'https://clients5.google.com/translate_a/t' if client == 'dict-chrome-ex' else 'https://translate.googleapis.com/translate_a/single',
                     params={
                         'client': client,
-                        'sl': 'en',
+                        'sl': source,
                         'tl': target,
                         **({'dt': 't'} if client == 'gtx' else {}),
                         'q': text,
@@ -575,6 +576,30 @@ class CommentaryTranslationView(View):
 
             if not target_language or target_language == 'en' or not texts:
                 return JsonResponse({'translations': {t: t for t in texts}})
+
+            if request.POST.get('strict') == '1':
+                unique_texts = list(dict.fromkeys(str(t).strip() for t in texts if str(t).strip()))
+                translations = {}
+                keys = {text: 'commentary_translation:strict:v1:' + hashlib.sha256(
+                    f'{target_language}:{text}'.encode('utf-8')).hexdigest() for text in unique_texts}
+                for text, key in keys.items():
+                    cached = cache.get(key)
+                    if isinstance(cached, str) and cached:
+                        translations[text] = cached
+                needed = [text for text in unique_texts if text not in translations]
+                try:
+                    translated = _translate_google_batch(needed, target_language, batch_only=True) if needed else []
+                    if len(translated) != len(needed) or not all(
+                        isinstance(item, str) and item.strip() for item in translated
+                    ):
+                        raise ValueError('Incomplete batch translation response')
+                except (requests.RequestException, ValueError, TypeError):
+                    logger.exception('Strict commentary translation failed')
+                    return JsonResponse({'error': gettext('Translation could not be loaded')}, status=503)
+                for original, translated_text in zip(needed, translated):
+                    translations[original] = translated_text
+                    cache.set(keys[original], translated_text, COMMENTARY_TRANSLATION_CACHE_TIMEOUT)
+                return JsonResponse({'translations': translations})
 
             translations = {}
             needed = []

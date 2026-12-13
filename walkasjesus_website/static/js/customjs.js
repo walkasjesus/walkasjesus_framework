@@ -190,6 +190,9 @@ $(document).ready(function(){
     var label = $image.attr('title');
     if (label) {
       $link.attr('data-jc-tooltip', label).attr('aria-label', label);
+      if ($link.closest('.step-section-menu').length) {
+        $('<span class="step-menu-label"></span>').text(label.replace(/^.*?:\s*/, '')).appendTo($link);
+      }
       $image.removeAttr('title');
     }
   });
@@ -1747,7 +1750,7 @@ $(document).ready(function(){
 
 
   // ----- Detailed commandments page: Smooth scrolling BEGIN ------ \\  
-    var $sectionMenuLinks = $('.floating-menu .main-menu a[href^="#"]');
+    var $sectionMenuLinks = $('.floating-menu .main-menu a[href^="#"], .step-section-menu .step-menu-toggle[href^="#"]');
 
     function scrollToMenuSection(section, hash) {
       var card = $(section).children('.our-services-wrapper').first()[0] || section;
@@ -1771,7 +1774,7 @@ $(document).ready(function(){
     function scrollToLinkedMenuSection() {
       var hash = window.location.hash;
       var section = hash && document.getElementById(hash.slice(1));
-      if (section && $sectionMenuLinks.toArray().some(function(link) { return link.hash === hash; })) {
+      if (section && $(section).is(':visible') && $sectionMenuLinks.toArray().some(function(link) { return link.hash === hash; })) {
         scrollToMenuSection(section, hash);
       }
     }
@@ -1803,6 +1806,9 @@ $(document).ready(function(){
           return;
         }
         event.preventDefault();
+        if (!$(section).is(':visible')) {
+          return;
+        }
         scrollToMenuSection(section, this.hash);
         return;
       }
@@ -2610,7 +2616,17 @@ $(document).ready(function(){
       }
 
       $root.on('click', '.detail-jewish-context-retry', loadSuggestions);
-      loadSuggestions();
+      var suggestionsStarted = false;
+      function startSuggestions() {
+        if (suggestionsStarted || ($root.closest('.step-detail-page').length &&
+            document.documentElement.getAttribute('data-step-view') !== 'study')) {
+          return;
+        }
+        suggestionsStarted = true;
+        loadSuggestions();
+      }
+      document.addEventListener('waj:step-study-mode', startSuggestions);
+      startSuggestions();
     });
 
     function loadDetailStudyOriginal($panel, details) {

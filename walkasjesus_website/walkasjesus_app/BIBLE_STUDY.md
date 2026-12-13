@@ -25,7 +25,9 @@ The page renders the first passage server-side, then everything else (changing p
 translations, toggles, panels) happens through AJAX so the API.Bible quota is only spent on
 verses that are actually shown. Without a passage in the URL, Genesis 1 opens by
 default, limited by the selected translations' licences. The passage search starts
-empty; the current passage remains visible above the verses. A licence-limit notice
+empty for ordinary visits; passage links with a `book` parameter prefill it with
+the localized reference and selected verse range. The current passage also remains
+visible above the verses. A licence-limit notice
 appears only when a requested range exceeds the selected translations' limit.
 On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
@@ -147,9 +149,9 @@ terms are aliases or titles, not word definitions. Pagination is capped at offse
 remain visible. Search results are not necessarily curated commentary.
 
 Step and Law of Messiah detail pages have a separate **Jewish Sources** card with
-the `s_jew.png` icon and a floating-menu anchor. On steps it follows the Bible
-references; on laws it follows the rabbi commentary (or the Bible references
-when no commentary exists).
+the `s_jew.png` icon and a floating-menu anchor. On steps it sits near the bottom,
+above related commandments; on laws it follows the rabbi commentary (or the Bible
+references when no commentary exists).
 Initial HTML rendering does not fetch Sefaria data. A dedicated asynchronous
 endpoint reads the raw, canonical English title, bypassing translated model
 descriptors. It extracts words directly from the title and public-domain
@@ -188,6 +190,35 @@ Pagination, retry and closing results remain local to this card.
 The passage-study link appears below the candidate buttons, separated by a line,
 and above the lemma-form notice. The parts-and-letters close control is omitted
 only in the detail dictionary card.
+
+Step pages default to a quieter reading view. The optional "Show study tools"
+control stores `read`/`study` under `jc_step_study_mode` in localStorage for all
+steps in that browser, without changing Law of Messiah pages or server-side
+fragment caches. A head-loaded shared script applies the preference before
+painting and reports storage failures. Synchronized switches replace the Kids
+shortcut at the top right and appear at the bottom of the compact navigation;
+they also update the checkbox on a step page. Their immediate brown tooltip uses
+the same localized explanation as the step settings card and also appears on
+keyboard focus. Changing the preference elsewhere
+stores it for the next step visit without changing the content of other pages.
+In the compact desktop menu the switch aligns right and shares menu-link typography;
+on mobile it stays at the bottom.
+Kids mode remains available in Site Settings.
+The preference uses a light-red info panel and a larger checkbox; media language
+selection remains in Site Settings rather than a separate card among resources.
+The primary passage always retains its study controls. Other passages show their
+text and Bible Study reference link, hiding commentary/original-text controls in
+reading view. Native disclosures keep direct and indirect references open and
+other reference types closed; study view opens all groups. Visitors can still
+open or close individual groups.
+
+The Strong dictionary and Jewish-source cards follow the other resources, just
+above related Law of Messiah commandments. They are hidden in reading view and
+their shared keyword request starts only on enabling study view. Questions follow
+sermons, followed by songs. The step-only side menu expands rightward on hover or
+keyboard focus, retains tappable icon links on touch screens, and follows section order.
+Its "On this page" header links back to the display preferences.
+Choosing any menu link, including the header, collapses the menu.
 
 Dutch detail searches explicitly send `query_language=nl` for manually entered
 terms; generated English keywords, Strong's codes and Hebrew/Greek input skip

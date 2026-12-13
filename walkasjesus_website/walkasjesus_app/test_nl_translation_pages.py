@@ -5,12 +5,23 @@ from django.urls import reverse
 from django.utils.translation import override
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
+
 from walkasjesus_app.models import (
     BibleBooks,
     Commandment,
     LawOfMessiah,
     LawOfMessiahBibleReference,
     Lesson,
+    PrimaryBibleReference,
+    DirectBibleReference,
+    IndirectBibleReference,
+    ExampleBibleReference,
+    OTLawBibleReference,
+    WisdomBibleReference,
+    DuplicateBibleReference,
+    StudyBibleReference,
+    LawOfMessiahDrawing,
 )
 
 
@@ -100,6 +111,67 @@ class DutchTranslationPagesTest(TestCase):
         self.assertLess(html.index('id="commentary"'), html.index('id="jewishsources"'))
         self.assertLess(html.index('href="#commentary"'), html.index('href="#jewishsources"'))
 
+    def test_step_reading_layout_groups_references_and_reorders_resources(self):
+        step = Commandment.objects.get(pk=self.step_id)
+        for model in (PrimaryBibleReference, DirectBibleReference, IndirectBibleReference,
+                      OTLawBibleReference, ExampleBibleReference, WisdomBibleReference,
+                      DuplicateBibleReference, StudyBibleReference):
+            model.objects.create(commandment=step, book='Matthew', begin_chapter=5, begin_verse=3,
+                                 end_chapter=5, end_verse=3)
+        for kind in ('sermon', 'song'):
+            LawOfMessiahDrawing.objects.create(
+                commandment=step, media_type=kind, title=f'Test {kind}', language='en',
+                url=f'https://example.org/{kind}', is_public=True,
+            )
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = 'en'
+        with override('en'), patch('walkasjesus_app.views.detail_view._step_to_law_mapping',
+                                   return_value={str(self.step_id): self.law_id}):
+            response = self.client.get(reverse('commandments:detail', args=[self.step_id]))
+        self.assertEqual(response.status_code, 200)
+        soup = BeautifulSoup(response.content, 'html.parser')
+        settings_link = soup.select_one('a.step-menu-toggle')
+        settings_panel = soup.select_one(settings_link['href'])
+        self.assertIsNotNone(settings_panel.select_one('#step-view-title'))
+        self.assertIsNone(soup.select_one('#step-study-mode').get('checked'))
+        groups = soup.select('#biblereferences details.step-bible-group')
+        self.assertEqual([group.summary.get_text() for group in groups],
+                         ['Direct Bible References', 'Indirect Bible References', 'OT Law Bible References',
+                          'Example Bible References', 'Wisdom Bible References', 'Duplicate Bible References',
+                          'Study Bible References'])
+        self.assertEqual([group.has_attr('open') for group in groups],
+                         [True, True, False, False, False, False, False])
+        self.assertTrue(all(group.parent.get('class') == ['our-services-text'] for group in groups))
+        self.assertTrue(all(group.select_one('li .bible-verse-text') for group in groups))
+        self.assertIsNotNone(soup.select_one('#commandment_details .scriptura-commentary-btn'))
+        self.assertIsNotNone(soup.select_one('#jewishsources').find_parent(attrs={'data-step-study-section': True}))
+        html = response.content.decode()
+        sections = ['sermons', 'questions', 'songs', 'strongdictionary', 'jewishsources', 'related-commandments']
+        positions = [html.index(f'id="{section}"') for section in sections]
+        self.assertEqual(positions, sorted(positions))
+        self.assertContains(response, 'js/step-detail.js')
+        self.assertNotContains(response, 'id="mediasettings"')
+        self.assertNotContains(response, 'Resource Language Settings')
+
+    def test_step_display_preferences_do_not_change_law_pages(self):
+        response = self.client.get(reverse('commandments:law_of_messiah_detail', args=[self.law_id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'id="step-study-mode"')
+        self.assertNotContains(response, 'class="floating-menu step-section-menu"')
+        self.assertNotContains(response, 'data-step-study-section')
+
+    def test_navigation_offers_study_controls_instead_of_kids_shortcut(self):
+        for page_name, args in [('commandments:index', []), ('commandments:detail', [self.step_id])]:
+            with self.subTest(page_name=page_name):
+                response = self.client.get(reverse(page_name, args=args))
+                self.assertEqual(response.status_code, 200)
+                soup = BeautifulSoup(response.content, 'html.parser')
+                nav = soup.select_one('#ftco-navbar')
+                self.assertIsNotNone(nav.select_one('.navbar-top-actions [data-study-mode-toggle]'))
+                self.assertIsNotNone(nav.select_one('.navbar-nav > li:last-child [data-study-mode-toggle]'))
+                self.assertIsNone(nav.select_one('.chk-kids-mode'))
+                self.assertIsNotNone(soup.select_one('#changeLanguageModal .chk-kids-mode'))
+                self.assertEqual(len(soup.select('script[src*="js/step-detail.js"]')), 1)
+
     def test_detail_jewish_sources_labels_follow_the_render_language(self):
         for page_name, pk in [
             ('commandments:detail', self.step_id),
@@ -111,6 +183,18 @@ class DutchTranslationPagesTest(TestCase):
                     response = self.client.get(reverse(page_name, args=[pk]))
                     self.assertEqual(response.status_code, 200)
                     self.assertContains(response, f'<h4>{label}</h4>')
+                    help_text = (
+                        'Zet de studiehulpmiddelen aan voor commentaar bij iedere passage, meer Bijbelteksten, '
+                        'het Strong-woordenboek en Joodse bronnen.' if language == 'nl' else
+                        'Enable study tools for commentary at every passage, more Bible references, '
+                        'the Strong dictionary and Jewish sources.'
+                    )
+                    soup = BeautifulSoup(response.content, 'html.parser')
+                    self.assertEqual(soup.select_one('.btn-study-mode')['data-jc-tooltip'], help_text)
+                    self.assertEqual(soup.select_one('.nav-item-mobile-study')['data-jc-tooltip'], help_text)
+                    if page_name == 'commandments:detail':
+                        self.assertContains(response, 'Toon studiehulpmiddelen' if language == 'nl' else 'Show study tools')
+                        self.assertEqual(soup.select_one('#step-view-help').get_text(), help_text)
                     html = response.content.decode()
                     self.assertEqual(html.count('class="sefaria-attribution bs-search-translation-note mb-2"'),
                                      2 if language == 'nl' else 0)

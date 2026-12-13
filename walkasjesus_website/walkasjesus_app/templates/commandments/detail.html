@@ -27,11 +27,11 @@
 {% endblock %}
 {% block extra_page_styles %}
 <link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
-<link href="{% static 'css/step-detail.css' %}?v=4" rel="stylesheet">
+<link href="{% static 'css/step-detail.css' %}?v=6" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout commandments_detail_v16 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id %}
+{% cache cache_timeout commandments_detail_v17 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id %}
 <nav class="floating-menu step-section-menu" aria-label="{% trans 'On this page' %}">
     <a href="#step-view-settings" class="step-menu-toggle" aria-expanded="false" aria-controls="step-section-links" aria-label="{% trans 'On this page' %}">
         <i class="fa fa-bars" aria-hidden="true"></i><span class="step-menu-label">{% trans 'On this page' %}</span>
@@ -168,15 +168,7 @@
             </div>
         </div>                               
         <div class="row detail-study-page" data-original-study-links="1" data-long-passage-bible-study-only="1" data-bible-auto-load-verse-limit="{{ bible_auto_load_verse_limit }}">
-            <div class="col-12">
-                <section id="step-view-settings" class="step-view-settings" aria-labelledby="step-view-title">
-                    <h2 id="step-view-title">{% trans 'How would you like to explore this step?' %}</h2>
-                    <label for="step-study-mode"><input type="checkbox" id="step-study-mode" data-study-mode-toggle aria-describedby="step-view-help"> {% trans 'Show study tools' %}</label>
-                    <p id="step-view-help">{% trans 'Enable study tools for commentary at every passage, more Bible references, the Strong dictionary and Jewish sources.' %}</p>
-                    <p class="text-muted">{% trans 'Your choice is remembered in this browser for all steps.' %}</p>
-                    <p id="step-view-storage-error" data-study-mode-error class="text-warning" role="status" hidden>{% trans 'Your choice works on this page, but could not be saved in this browser.' %}</p>
-                </section>
-            </div>
+            {% include "bible_study/_detail_study_settings.html" %}
             <div id="commandment_details" class="col-xl-12 col-lg-12 col-md-12 col-sm-12" data-verses-url="{% url 'commandments:commandment_verses' commandment.id %}" data-commentary-language="{{ request.LANGUAGE_CODE|slice:':2' }}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-commentary-cache-timeout="{{ commentary_cache_timeout_seconds }}" data-david-stern-commentary-footer="{{ david_stern_commentary_footer_text }}" data-david-stern-commentary-available="{% if david_stern_commentary_available %}1{% else %}0{% endif %}" data-scriptura-disabled-commentators="{{ scriptura_disabled_commentators }}">
                 <div class="our-services-wrapper mb-60">
                     <div class="services-inner">
@@ -609,32 +601,7 @@
                 </div>
             </div>              
             {% endif %}
-            <div id="questions" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
-                <div class="our-services-wrapper mb-60">
-                    <div class="services-inner">
-                        <div class="our-services-img">
-                            <img src="{% static 'images/questions.png' %}" width="65" alt="">
-                        </div>
-                        <div class="our-services-text">
-                            <h4>{% trans 'Questions' %}</h4>
-                            <h5>{% trans 'Share your hearts together by discussing the following questions:' %}</h5>
-                            <ul>
-                                <li>{% trans "Is there anything you don't understand within this step?" %}</li>
-                                <li>{% trans "Wat appeals to you about all Bible references and resources?" %}</li>
-                                <li>{% trans "How do you apply this step in your life or do you experience any boundaries?" %}</li>
-                            </ul>
-                            {% if commandment.questions %}
-                                {% trans 'Extra questions' %}:
-                                <ul>
-                                {% for question in commandment.questions %}
-                                    <li>{{ question.text }}</li>
-                                {% endfor %}
-                                </ul>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-            </div>
+            {% include "bible_study/_detail_questions.html" with extra_questions=commandment.questions %}
             {% if commandment.songs %}
             <div id="songs" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">

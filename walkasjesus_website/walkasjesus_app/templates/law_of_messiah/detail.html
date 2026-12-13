@@ -26,12 +26,16 @@
 
 {% block extra_page_styles %}
 <link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
+<link href="{% static 'css/step-detail.css' %}?v=6" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout law_of_messiah_detail_v17 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
-<nav class="floating-menu">
-    <ul class="main-menu">
+{% cache cache_timeout law_of_messiah_detail_v18 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
+<nav class="floating-menu step-section-menu" aria-label="{% trans 'On this page' %}">
+    <a href="#step-view-settings" class="step-menu-toggle" aria-expanded="false" aria-controls="step-section-links" aria-label="{% trans 'On this page' %}">
+        <i class="fa fa-bars" aria-hidden="true"></i><span class="step-menu-label">{% trans 'On this page' %}</span>
+    </a>
+    <ul class="main-menu" id="step-section-links">
         {% if key_nt_scriptures or key_ot_scriptures or supportive_nt_scriptures or supportive_ot_scriptures %}
         <li>
             <a href="#biblereferences" class="ripple">
@@ -46,14 +50,19 @@
             </a>
         </li>
         {% endif %}
-        <li>
+        <li class="step-study-menu-item">
             <a href="#strongdictionary" class="ripple">
                 <i><img title="{% trans 'Jump to:' %} {% trans "Strong's Dictionary" %}" src="{% static 'images/s_aleph.png' %}" width="40" alt=""></i>
             </a>
         </li>
-        <li>
+        <li class="step-study-menu-item">
             <a href="#jewishsources" class="ripple">
                 <i><img title="{% trans 'Jump to:' %} {% trans 'Jewish Sources' %}" src="{% static 'images/s_jew.png' %}" width="40" alt=""></i>
+            </a>
+        </li>
+        <li>
+            <a href="#questions" class="ripple">
+                <i><img title="{% trans 'Jump to:' %} {% trans 'Questions' %}" src="{% static 'images/questions.png' %}" width="40" alt=""></i>
             </a>
         </li>
         {% if drawings %}
@@ -150,7 +159,7 @@
     </ul>
     <div class="menu-bg"></div>
 </nav>
-<section class="ftco-daily-verse img" style="background-image:url('{% if law.primary_drawing_url %}{{ law.primary_drawing_url }}{% else %}{% static 'images/bg_2.jpg' %}{% endif %}');">
+<section class="ftco-daily-verse img step-detail-page" style="background-image:url('{% if law.primary_drawing_url %}{{ law.primary_drawing_url }}{% else %}{% static 'images/bg_2.jpg' %}{% endif %}');">
     <div class="overlay"></div>
     <div class="container">
         <div class="row justify-content-center">
@@ -167,6 +176,7 @@
         </div>
 
         <div class="row detail-study-page" data-original-study-links="1" data-verses-url="{% url 'commandments:law_of_messiah_verses' law.id %}" data-long-passage-bible-study-only="1" data-bible-auto-load-verse-limit="{{ bible_auto_load_verse_limit }}" data-commentary-language="{{ request.LANGUAGE_CODE|slice:':2' }}" data-commentary-translate-url="{% url 'commandments:commentary_translate' %}" data-commentary-scriptura-url="{% url 'commandments:commentary_scriptura' %}" data-commentary-cache-timeout="{{ commentary_cache_timeout_seconds }}" data-david-stern-commentary-footer="{{ david_stern_commentary_footer_text }}" data-david-stern-commentary-available="{% if david_stern_commentary_available %}1{% else %}0{% endif %}" data-scriptura-disabled-commentators="{{ scriptura_disabled_commentators }}">
+            {% include "bible_study/_detail_study_settings.html" with is_law=True %}
             <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">
                     <div class="services-inner law-commandment-main">
@@ -316,10 +326,11 @@
                             <h4>{% trans 'Bible references' %}</h4>
 
                             {% if key_nt_scriptures %}
-                            <h5>{% trans 'Key NT Scriptures' %}</h5>
+                            <details class="step-bible-group" data-step-default-open open>
+                            <summary>{% trans 'Key NT Scriptures' %}</summary>
                             <ul>
                                 {% for ref in key_nt_scriptures %}
-                                <li>
+                                <li{% if forloop.first %} data-detail-primary-reference{% endif %}>
                                     <b>{{ ref.display_reference }}</b>
                                     {% if ref.is_long_passage %}
                                             <button type="button" class="btn btn-sm btn-outline-secondary sefaria-commentary-btn bible-verse-load-link mt-1" data-verse-ref="{{ ref.pk }}"><i class="fa fa-book"></i> {% trans 'Study this passage on the Bible Study page' %}: {{ ref.display_reference }}</button>
@@ -338,13 +349,15 @@
                                 </li>
                                 {% endfor %}
                             </ul>
+                            </details>
                             {% endif %}
 
                             {% if key_ot_scriptures %}
-                            <h5>{% trans 'Key OT Scriptures' %}</h5>
+                            <details class="step-bible-group" data-step-default-open open>
+                            <summary>{% trans 'Key OT Scriptures' %}</summary>
                             <ul>
                                 {% for ref in key_ot_scriptures %}
-                                <li>
+                                <li{% if forloop.first and not key_nt_scriptures %} data-detail-primary-reference{% endif %}>
                                     <b>{{ ref.display_reference }}</b>
                                     {% if ref.is_long_passage %}
                                             <button type="button" class="btn btn-sm btn-outline-secondary sefaria-commentary-btn bible-verse-load-link mt-1" data-verse-ref="{{ ref.pk }}"><i class="fa fa-book"></i> {% trans 'Study this passage on the Bible Study page' %}: {{ ref.display_reference }}</button>
@@ -363,10 +376,12 @@
                                 </li>
                                 {% endfor %}
                             </ul>
+                            </details>
                             {% endif %}
 
                             {% if supportive_nt_scriptures %}
-                            <h5>{% trans 'Supportive NT Scriptures' %}</h5>
+                            <details class="step-bible-group">
+                            <summary>{% trans 'Supportive NT Scriptures' %}</summary>
                             <ul>
                                 {% for ref in supportive_nt_scriptures %}
                                 <li>
@@ -388,10 +403,12 @@
                                 </li>
                                 {% endfor %}
                             </ul>
+                            </details>
                             {% endif %}
 
                             {% if supportive_ot_scriptures %}
-                            <h5>{% trans 'Supportive OT Scriptures' %}</h5>
+                            <details class="step-bible-group">
+                            <summary>{% trans 'Supportive OT Scriptures' %}</summary>
                             <ul>
                                 {% for ref in supportive_ot_scriptures %}
                                 <li>
@@ -414,6 +431,7 @@
                                 </li>
                                 {% endfor %}
                             </ul>
+                            </details>
                             {% endif %}
 
                             <p><b><i>{% trans 'Bible verses copyright' %}: {% if bible.copyright %}{{ bible.copyright }}{% else %}{% trans 'Not provided for this Bible translation.' %}{% endif %}</i></b></p>
@@ -507,9 +525,6 @@
             {% endif %}
 
             {% url 'commandments:law_of_messiah_jewish_sources' law.id as jewish_context_url %}
-            {% include "bible_study/_detail_dictionary_sources.html" %}
-            {% include "bible_study/_detail_jewish_sources.html" %}
-
             {% if drawings %}
             <div id="drawings" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">
@@ -590,30 +605,6 @@
                         <div class="our-services-text">
                             <h4>{% trans 'Short Movies' %}</h4>
                             {% for item in law_media_by_type.shortmovie %}
-                                <div targetaudience="{{ item.target_audience }}">
-                                    <h5>{{ item.author }}{% if item.title %} - {{ item.title }}{% endif %}</h5>
-                                    {% if item.description %}<p>{{ item.description }}</p>{% endif %}
-                                    <div class="video-iframe">
-                                        <iframe src="{{ item.url|youtube_captions_url }}" frameborder="0" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="position:absolute;top:0;left:0;width:97%;height:97%;"></iframe>
-                                    </div>
-                                </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            {% endif %}
-
-            {% if law_media_by_type.song %}
-            <div id="songs" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
-                <div class="our-services-wrapper mb-60">
-                    <div class="services-inner">
-                        <div class="our-services-img">
-                        <img src="{% static 'images/song.png' %}" width="65px" alt="">
-                        </div>
-                        <div class="our-services-text">
-                            <h4>{% trans 'Songs' %}</h4>
-                            {% for item in law_media_by_type.song %}
                                 <div targetaudience="{{ item.target_audience }}">
                                     <h5>{{ item.author }}{% if item.title %} - {{ item.title }}{% endif %}</h5>
                                     {% if item.description %}<p>{{ item.description }}</p>{% endif %}
@@ -741,6 +732,32 @@
             </div>
             {% endif %}
 
+            {% include "bible_study/_detail_questions.html" with is_law=True %}
+
+            {% if law_media_by_type.song %}
+            <div id="songs" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+                <div class="our-services-wrapper mb-60">
+                    <div class="services-inner">
+                        <div class="our-services-img">
+                        <img src="{% static 'images/song.png' %}" width="65px" alt="">
+                        </div>
+                        <div class="our-services-text">
+                            <h4>{% trans 'Songs' %}</h4>
+                            {% for item in law_media_by_type.song %}
+                                <div targetaudience="{{ item.target_audience }}">
+                                    <h5>{{ item.author }}{% if item.title %} - {{ item.title }}{% endif %}</h5>
+                                    {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+                                    <div class="video-iframe">
+                                        <iframe src="{{ item.url|youtube_captions_url }}" frameborder="0" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="position:absolute;top:0;left:0;width:97%;height:97%;"></iframe>
+                                    </div>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
             {% if law_media_by_type.book %}
             <div id="books" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">
@@ -815,8 +832,15 @@
             </div>
             {% endif %}
 
+            <div class="col-12" data-step-study-section>
+                <div class="row">
+                    {% include "bible_study/_detail_dictionary_sources.html" %}
+                    {% include "bible_study/_detail_jewish_sources.html" %}
+                </div>
+            </div>
+
             {% if related_lawofmessiah %}
-            <div class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+            <div id="related-commandments" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">
                     <div class="services-inner">
                         <div class="our-services-img">

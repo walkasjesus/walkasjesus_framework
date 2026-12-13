@@ -1,0 +1,27 @@
+{% load static i18n %}
+<div id="questions" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+    <div class="our-services-wrapper mb-60">
+        <div class="services-inner">
+            <div class="our-services-img">
+                <img src="{% static 'images/questions.png' %}" width="65" alt="">
+            </div>
+            <div class="our-services-text">
+                <h4>{% trans 'Questions' %}</h4>
+                <h5>{% trans 'Share your hearts together by discussing the following questions:' %}</h5>
+                <ul>
+                    <li>{% if is_law %}{% trans "Is there anything you don't understand within this commandment?" %}{% else %}{% trans "Is there anything you don't understand within this step?" %}{% endif %}</li>
+                    <li>{% trans "Wat appeals to you about all Bible references and resources?" %}</li>
+                    <li>{% if is_law %}{% trans "How do you apply this commandment in your life or do you experience any boundaries?" %}{% else %}{% trans "How do you apply this step in your life or do you experience any boundaries?" %}{% endif %}</li>
+                </ul>
+                {% if extra_questions %}
+                    {% trans 'Extra questions' %}:
+                    <ul>
+                    {% for question in extra_questions %}
+                        <li>{{ question.text }}</li>
+                    {% endfor %}
+                    </ul>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>

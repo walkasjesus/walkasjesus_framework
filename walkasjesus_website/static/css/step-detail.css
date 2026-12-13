@@ -62,17 +62,17 @@
     outline-offset: 3px;
 }
 
-html[data-step-view="read"] .step-detail-page #biblereferences :is(
+html[data-step-view="read"] .step-detail-page #biblereferences .step-bible-group > ul > li:not([data-detail-primary-reference]) :is(
     .sefaria-commentary-btn, .detail-original-text-btn,
-    .bible-study-commentary-slot, .bible-study-inline-original-panel,
-    .detail-legend-button-preview
+    .bible-study-commentary-slot, .bible-study-inline-original-panel
 ),
+html[data-step-view="read"] .step-detail-page #biblereferences .detail-legend-button-preview,
 html[data-step-view="read"] .step-detail-page [data-step-study-section],
 html[data-step-view="read"] .step-section-menu .step-study-menu-item {
     display: none !important;
 }
 
-html[data-step-view="read"] .step-detail-page #biblereferences .detail-bible-study-link {
+html[data-step-view="read"] .step-detail-page #biblereferences .step-bible-group > ul > li:not([data-detail-primary-reference]) .detail-bible-study-link {
     background: transparent !important;
     border: 0 !important;
     border-radius: 0;
@@ -145,6 +145,8 @@ html[data-step-view="read"] .step-detail-page #biblereferences .detail-bible-stu
 
 @media (max-width: 575.98px), (max-height: 700px) {
     .step-section-menu {
+        max-height: calc(100dvh - 10rem);
+        top: calc(50% + 4rem);
         width: 46px;
     }
 

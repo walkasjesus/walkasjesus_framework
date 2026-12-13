@@ -3621,6 +3621,9 @@
   bsSyncAdvancedSearchControls('bs-dictionary-search');
   enforceBibleSlotLimit();
   refreshBibleSlots();
+  if (bsInitialParams.get('book')) {
+    bsInitPassageInput();
+  }
   var initialNavState = currentBibleStudyState();
   bsFetchChapterMax(initialNavState.book, initialNavState.chapter, bsMetaBibleId(), function() {
     var state = currentBibleStudyState();

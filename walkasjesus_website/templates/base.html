@@ -47,7 +47,8 @@
     {% block extra_head_assets %}{% endblock %}
   {% endcache %}
   {% include "bible_study/_bible_study_styles.html" %}
-  <link href="{% static 'css/site-settings.css' %}" rel="stylesheet">
+  <link href="{% static 'css/site-settings.css' %}?v=study-mode-3" rel="stylesheet">
+  <script src="{% static 'js/step-detail.js' %}?v=4"></script>
   {% block extra_page_styles %}{% endblock %}
   <script src="{% static 'js/site-settings.js' %}"></script>
   {% block head_meta %}
@@ -107,12 +108,12 @@
                 <i class="fas fa-sign-in-alt"></i>
               </a>
               {% endif %}
-              <div class="btn btn-primary btn-outline-primary btn-superbook flex-fill" data-toggle="kids-tooltip" data-placement="bottom" title="{% trans 'When activating the Kids Site, you will find the same commandments with limited videos and resources' %}">
-                <div class="custom-control custom-checkbox image-checkbox site-settings-kids-toggle navbar-kids-toggle">
-                  <input type="checkbox" class="custom-control-input chk-kids-mode" id="chk-kids-mode-1" role="switch">
-                  <label class="custom-control-label" for="chk-kids-mode-1">
-                      <img src="/static/images/gizmo.png" alt="">
-                      <span class="sr-only">{% trans 'Activate the Kids Site' %}</span>
+              <div class="btn btn-primary btn-outline-primary btn-study-mode flex-fill jc-tooltip-host jc-tooltip-immediate site-study-tooltip" data-jc-tooltip="{% trans 'Enable study tools for commentary at every passage, more Bible references, the Strong dictionary and Jewish sources.' %}">
+                <div class="custom-control custom-checkbox image-checkbox site-study-toggle navbar-study-toggle">
+                  <input type="checkbox" class="custom-control-input" id="navbar-study-mode" data-study-mode-toggle role="switch">
+                  <label class="custom-control-label" for="navbar-study-mode">
+                      <i class="fa fa-book" aria-hidden="true"></i>
+                      <span class="sr-only">{% trans 'Show study tools' %}</span>
                       <span class="site-settings-switch" aria-hidden="true"></span>
                   </label>
                 </div>
@@ -141,9 +142,20 @@
             {% endif %}
             <li class="nav-item d-lg-none nav-item-mobile-utility"><a href="javascript:void(0);" class="nav-link nav-link-mobile-utility" data-toggle="modal" data-target="#changeLanguageModal"><i class="fas fa-sliders-h mr-2" aria-hidden="true"></i><span>{% trans 'Site Settings' %}</span></a></li>
           </ul>
+          <ul class="navbar-nav nav study-menu-actions d-lg-none">
+            <li class="nav-item nav-item-mobile-study custom-control custom-checkbox image-checkbox site-study-toggle jc-tooltip-host jc-tooltip-immediate site-study-tooltip" data-jc-tooltip="{% trans 'Enable study tools for commentary at every passage, more Bible references, the Strong dictionary and Jewish sources.' %}">
+                <input type="checkbox" class="custom-control-input" id="mobile-study-mode" data-study-mode-toggle role="switch">
+                <label class="nav-link custom-control-label" for="mobile-study-mode">
+                  <i class="fa fa-book" aria-hidden="true"></i>
+                  <span>{% trans 'Show study tools' %}</span>
+                  <i class="site-settings-switch" aria-hidden="true"></i>
+                </label>
+            </li>
+          </ul>
         </div>
       </div>
 	  </nav>
+    <p data-study-mode-error class="container text-warning small" role="status" hidden>{% trans 'Your choice works on this page, but could not be saved in this browser.' %}</p>
 
     <!-- Site settings -->
     {% include "modal.html" %}
@@ -230,7 +242,7 @@
   <!-- loader -->
   <div id="ftco-loader" class="show fullscreen"><svg class="circular" width="48px" height="48px"><circle class="path-bg" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke="#eeeeee"/><circle class="path" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke-miterlimit="10" stroke="#F96D00"/></svg></div>
 
-  {% cache cache_timeout javascript_v6 %}
+  {% cache cache_timeout javascript_v8 %}
   <script src="{% static 'js/jquery.min.js' %}"></script>
   <script src="{% static 'js/jquery-migrate-3.0.1.min.js' %}"></script>
   <script src="{% static 'js/popper.min.js' %}"></script>
@@ -259,7 +271,7 @@
   <!-- Global site tag (gtag.js) - Google Analytics -->
   <script type="text/javascript" src="{% static 'js/gtag.js' %}"></script>
 
-  <script src="{% static 'js/customjs.js' %}?v=detail-dictionary-sources-1"></script>
+  <script src="{% static 'js/customjs.js' %}?v=step-reading-mode-2"></script>
 
   <script>
     if (window.jcInitChangeLanguageModal) {

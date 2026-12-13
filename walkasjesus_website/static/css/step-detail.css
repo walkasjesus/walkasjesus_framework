@@ -1,0 +1,162 @@
+.step-view-settings {
+    background: #fff1f0;
+    border: 1px solid #e8beb9;
+    border-left: 4px solid #b7473d;
+    border-radius: 0.75rem;
+    color: var(--study-text);
+    margin-bottom: 1.5rem;
+    padding: 1rem 1.25rem;
+}
+
+.step-view-settings h2 {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.step-view-settings label {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    font-weight: 600;
+    gap: 0.65rem;
+    margin-bottom: 0;
+    min-height: 44px;
+}
+
+.step-view-settings input {
+    accent-color: #a9362e;
+    cursor: pointer;
+    flex-shrink: 0;
+    height: 1.5rem;
+    margin: 0;
+    width: 1.5rem;
+}
+
+.step-view-settings input:focus-visible {
+    outline: 2px solid #a9362e;
+    outline-offset: 3px;
+}
+
+.step-view-settings p {
+    font-size: 0.875rem;
+    margin: 0.4rem 0 0;
+}
+
+.step-bible-group {
+    border-bottom: 1px solid var(--study-line);
+    margin-bottom: 1rem;
+    padding-bottom: 0.75rem;
+}
+
+.step-bible-group > summary {
+    color: var(--study-heading);
+    cursor: pointer;
+    font-size: 1.125rem;
+    font-weight: 600;
+    padding: 0.5rem 0;
+}
+
+.step-bible-group > summary:focus-visible {
+    outline: 2px solid var(--study-accent);
+    outline-offset: 3px;
+}
+
+html[data-step-view="read"] .step-detail-page #biblereferences .step-bible-group > ul > li:not([data-detail-primary-reference]) :is(
+    .sefaria-commentary-btn, .detail-original-text-btn,
+    .bible-study-commentary-slot, .bible-study-inline-original-panel
+),
+html[data-step-view="read"] .step-detail-page #biblereferences .detail-legend-button-preview,
+html[data-step-view="read"] .step-detail-page [data-step-study-section],
+html[data-step-view="read"] .step-section-menu .step-study-menu-item {
+    display: none !important;
+}
+
+html[data-step-view="read"] .step-detail-page #biblereferences .step-bible-group > ul > li:not([data-detail-primary-reference]) .detail-bible-study-link {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0;
+    min-height: 0;
+    padding: 0;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.step-section-menu {
+    max-height: calc(100dvh - 8rem);
+    max-width: calc(100vw - 1rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    width: 52px;
+    transition: width 180ms ease;
+}
+
+.step-section-menu.is-expanded {
+    width: 245px;
+}
+
+.step-section-menu .step-menu-toggle {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    color: var(--study-heading);
+    cursor: pointer;
+    display: flex;
+    gap: 1rem;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    width: 100%;
+}
+
+.step-section-menu .step-menu-toggle:focus-visible {
+    outline: 2px solid var(--study-accent);
+    outline-offset: -2px;
+}
+
+.step-section-menu .main-menu li a {
+    gap: 0.75rem;
+    justify-content: flex-start;
+    min-height: 44px;
+    height: auto;
+    overflow: hidden;
+    width: 100%;
+}
+
+.step-section-menu .main-menu img {
+    flex-shrink: 0;
+}
+
+.step-section-menu .step-menu-label {
+    display: none;
+    font-size: 0.8rem;
+    line-height: 1.4;
+    padding-right: 0.5rem;
+    text-align: left;
+}
+
+.step-section-menu.is-expanded .step-menu-label {
+    display: inline;
+}
+
+.step-section-menu a[data-jc-tooltip]::before {
+    display: none;
+}
+
+@media (max-width: 575.98px), (max-height: 700px) {
+    .step-section-menu {
+        max-height: calc(100dvh - 10rem);
+        top: calc(50% + 4rem);
+        width: 46px;
+    }
+
+    .step-section-menu .step-menu-toggle {
+        padding-left: 0.5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .step-section-menu {
+        transition: none;
+    }
+}

@@ -413,7 +413,9 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
 }
 
 .site-settings-kids-toggle .custom-control-label::before,
-.site-settings-kids-toggle .custom-control-label::after {
+.site-settings-kids-toggle .custom-control-label::after,
+.site-study-toggle .custom-control-label::before,
+.site-study-toggle .custom-control-label::after {
     display: none;
 }
 
@@ -445,17 +447,20 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
     width: 1.125rem;
 }
 
-.site-settings-kids-toggle input:checked + label .site-settings-switch {
+.site-settings-kids-toggle input:checked + label .site-settings-switch,
+.site-study-toggle input:checked + label .site-settings-switch {
     background: #947323;
     border-color: #947323;
 }
 
-.site-settings-kids-toggle input:checked + label .site-settings-switch::after {
+.site-settings-kids-toggle input:checked + label .site-settings-switch::after,
+.site-study-toggle input:checked + label .site-settings-switch::after {
     left: auto;
     right: 0.125rem;
 }
 
-.site-settings-kids-toggle input:focus-visible + label {
+.site-settings-kids-toggle input:focus-visible + label,
+.site-study-toggle input:focus-visible + label {
     outline: 2px solid #ad8930;
     outline-offset: 2px;
 }
@@ -464,12 +469,12 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
     justify-content: flex-start;
 }
 
-.navbar-kids-toggle {
+.navbar-study-toggle {
     height: 100%;
     width: 100%;
 }
 
-.navbar-top-actions .btn-superbook {
+.navbar-top-actions .btn-study-mode {
     height: 2.375rem;
     padding-bottom: 1px;
     padding-top: 1px;
@@ -479,7 +484,7 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
     pointer-events: none;
 }
 
-.navbar-kids-toggle .custom-control-label {
+.navbar-study-toggle .custom-control-label {
     align-items: center;
     display: flex;
     gap: 6px;
@@ -488,27 +493,73 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
     width: 100%;
 }
 
-.navbar-kids-toggle img {
-    flex-shrink: 0;
-    height: 100%;
-    object-fit: contain;
-    width: auto;
-}
-
-.navbar-kids-toggle .site-settings-switch {
+.navbar-study-toggle .site-settings-switch {
     flex-basis: 32px;
     height: 20px;
 }
 
-.navbar-kids-toggle .site-settings-switch::after {
+.navbar-study-toggle .site-settings-switch::after {
     height: 14px;
     left: 2px;
     top: 2px;
     width: 14px;
 }
 
-.navbar-kids-toggle input:checked + label .site-settings-switch::after {
+.navbar-study-toggle input:checked + label .site-settings-switch::after {
     right: 2px;
+}
+
+.nav-item-mobile-study .custom-control-label {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    gap: 0.75rem;
+    min-height: 44px;
+    width: 100%;
+}
+
+#ftco-navbar.scrolled .study-menu-actions {
+    display: flex !important;
+}
+
+.site-study-tooltip::after {
+    left: auto;
+    letter-spacing: normal;
+    right: 0;
+    text-transform: none;
+    transform: none;
+    transition: none;
+    width: 230px;
+}
+
+.site-study-tooltip:focus-within::after {
+    opacity: 1;
+    transition-delay: 0s;
+}
+
+@media (min-width: 992px) {
+    #ftco-navbar.scrolled .navbar-collapse:is(.show, .collapsing) {
+        align-items: flex-start;
+        display: flex !important;
+    }
+
+    #ftco-navbar.scrolled .navbar-nav:not(.study-menu-actions) {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .study-menu-actions {
+        flex-shrink: 0;
+    }
+
+    #ftco-navbar.scrolled .navbar-nav > .nav-item > .nav-link {
+        padding-left: 0.5rem;
+        padding-right: 0.5rem;
+    }
+
+    .nav-item-mobile-study {
+        margin-left: auto;
+    }
 }
 
 .site-typography-reset {

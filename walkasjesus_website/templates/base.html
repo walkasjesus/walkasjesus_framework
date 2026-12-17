@@ -43,7 +43,7 @@
     <!-- Cookielaw -->
     <link href="{% static 'cookielaw/css/cookielaw.css' %}" rel="stylesheet">
     <!-- Customcss which needs presedence -->
-    <link href="{% static 'css/customcss.css' %}" rel="stylesheet">
+    <link href="{% static 'css/customcss.css' %}?v=sefaria-author-tooltip-1" rel="stylesheet">
     {% block extra_head_assets %}{% endblock %}
   {% endcache %}
   {% include "bible_study/_bible_study_styles.html" %}
@@ -271,7 +271,7 @@
   <!-- Global site tag (gtag.js) - Google Analytics -->
   <script type="text/javascript" src="{% static 'js/gtag.js' %}"></script>
 
-  <script src="{% static 'js/customjs.js' %}?v=step-reading-mode-2"></script>
+  <script src="{% static 'js/customjs.js' %}?v=sefaria-author-tooltip-1"></script>
 
   <script>
     if (window.jcInitChangeLanguageModal) {

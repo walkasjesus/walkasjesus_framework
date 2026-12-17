@@ -1077,6 +1077,98 @@ class DutchOriginalTextTestCase(TestCase):
             [('prefix', 'נִ'), ('root', 'כְתֹּב')],
         )
 
+    def test_missing_lemma_letters_are_compared_without_changing_the_word(self):
+        cases = (
+            ('Numbers', 6, 25, 'H0215', 'אור', 'ו'),
+            ('Numbers', 6, 25, 'H6440', 'פנה', 'ה'),
+            ('Numbers', 6, 26, 'H5375', 'נשא', 'נ'),
+            ('Numbers', 6, 26, 'H7760', 'שום', 'ו'),
+            ('Numbers', 6, 26, 'H6440', 'פנה', 'ה'),
+            ('Genesis', 1, 7, 'H6213', 'עשה', 'ה'),
+        )
+        for book, chapter, verse, code, lemma, missing in cases:
+            with self.subTest(code=code):
+                word = next(
+                    word for word in original_text_payload(book, chapter, verse)['words']
+                    if any(part.get('strongs_number', '').startswith(code) for part in word['word_components'])
+                )
+                root = next(part for part in word['word_components'] if part['role'] == 'root')
+                comparison = root['lemma_letter_comparisons'][0]['letters']
+                self.assertEqual(''.join(letter['glyph'] for letter in comparison), lemma)
+                self.assertEqual([letter['glyph'] for letter in comparison if letter['missing']], [missing])
+                self.assertEqual([item['source'] for item in root['lemma_letter_comparisons']], ['stepbible'])
+                self.assertEqual(
+                    [letter['glyph'] for part in word['word_components'] for letter in part['letters']],
+                    [letter['glyph'] for letter in word['hebrew_letters']],
+                )
+                self.assertEqual(word['gematria_value'], sum(letter['value'] for letter in word['hebrew_letters']))
+
+    def test_missing_final_he_in_noun_lemma_requires_an_identified_ending(self):
+        from walkasjesus_app.lib.strongs_service import _parse_hebrew_word_components
+
+        for surface, grammar in (
+            ('פָּנָי/ו', 'HNcmpc/Sp3ms'),
+            ('פָּנִים', 'HNcmpa'),
+        ):
+            with self.subTest(surface=surface):
+                components = _parse_hebrew_word_components(
+                    '{H6440=פָּנֶה=face}/H9023=Ps3m=his' if '/' in surface else '{H6440=פָּנֶה=face}',
+                    surface, grammar,
+                )
+                root = next(part for part in components if part['role'] == 'root')
+                letters = root['lemma_letter_comparisons'][0]['letters']
+                self.assertEqual(''.join(letter['glyph'] for letter in letters), 'פנה')
+                self.assertEqual([letter['glyph'] for letter in letters if letter['missing']], ['ה'])
+        for surface, grammar in (('פָּנָי', 'HNcmsa'), ('פָּנֶה', 'HNcmsa'), ('פָּנָי', 'ANcmpc')):
+            with self.subTest(surface=surface, grammar=grammar):
+                root = _parse_hebrew_word_components('{H6440=פָּנֶה=face}', surface, grammar)[0]
+                self.assertNotIn('lemma_letter_comparisons', root)
+
+    def test_missing_lemma_letters_in_varied_verb_forms(self):
+        cases = (
+            (12, 1, 'לֶךְ', 'H1980', 'הלך', 'ה'),
+            (12, 4, 'וַי', 'H1980', 'הלך', 'ה'),
+            (2, 15, 'וַי', 'H3947', 'לקח', 'ל'),
+            (4, 1, 'וַת', 'H3205', 'ילד', 'י'),
+            (1, 22, 'פ', 'H6509', 'פרה', 'ה'),
+            (1, 14, 'וְהָי', 'H1961', 'היה', 'ה'),
+            (2, 2, 'וַי', 'H3615', 'כלה', 'ה'),
+            (1, 9, 'יִק', 'H6960', 'קוה', 'ה'),
+            (6, 21, 'קַח', 'H3947', 'לקח', 'ל'),
+            (8, 16, 'צֵ', 'H3318', 'יצא', 'י'),
+            (3, 16, 'ת', 'H3205', 'ילד', 'י'),
+        )
+        for chapter, verse, start, code, lemma, missing in cases:
+            with self.subTest(chapter=chapter, verse=verse, code=code):
+                word = next(
+                    word for word in original_text_payload('Genesis', chapter, verse)['words']
+                    if word['text'].startswith(start)
+                    and any(part.get('strongs_number', '').startswith(code) for part in word['word_components'])
+                )
+                root = next(part for part in word['word_components'] if part['role'] == 'root')
+                letters = root['lemma_letter_comparisons'][0]['letters']
+                self.assertEqual(''.join(letter['glyph'] for letter in letters), lemma)
+                self.assertEqual([letter['glyph'] for letter in letters if letter['missing']], [missing])
+                self.assertEqual(
+                    [letter['glyph'] for part in word['word_components'] for letter in part['letters']],
+                    [letter['glyph'] for letter in word['hebrew_letters']],
+                )
+
+    def test_missing_lemma_letter_requires_unambiguous_supported_verb_form(self):
+        from walkasjesus_app.lib.strongs_service import _hebrew_letter_data, _hebrew_missing_lemma_letter
+
+        prefix = {'role': 'prefix', 'analysis_origin': 'inferred', 'morphology_code': 'HVqi3ms', 'surface': 'יִ'}
+        for lemma, surface, changes in (
+            ('נשא', 'שׂא', {}),
+            ('אור', 'אר', {}),
+            ('ננן', 'נּן', {}),
+            ('נשא', 'שּׂא', {'analysis_origin': 'stepbible'}),
+            ('נשא', 'שּׂא', {'morphology_code': 'HNcmsa'}),
+        ):
+            with self.subTest(lemma=lemma, surface=surface, changes=changes):
+                component = {'lemma': lemma, 'letters': _hebrew_letter_data(surface)}
+                self.assertEqual(_hebrew_missing_lemma_letter(component, {**prefix, **changes}), [])
+
     def test_niphal_perfect_segments_prefix_and_endings(self):
         cases = (
             ('Genesis', 3, 5, 'וְנִפְ', [

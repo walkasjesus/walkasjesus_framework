@@ -965,6 +965,18 @@
       outline-offset: 3px;
     }
 
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology .bs-grammar-surface,
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-lemma-comparison-word {
+      font-size: 1.5rem;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-lemma-missing {
+      color: var(--study-service-text, #b95151);
+      font-weight: 700;
+      text-decoration: underline;
+      text-decoration-style: dotted;
+    }
+
     :is(.bible-study-shell, .waj-study-panels) .bs-hebrew-morphology ul {
       list-style: disc outside none;
       margin-top: 0.2rem;
@@ -2134,6 +2146,12 @@
       overflow: visible;
       position: relative;
       z-index: 10;
+    }
+
+    :is(.bible-study-shell, .waj-study-panels) .services-inner:has(.sefaria-author-tooltip:is(:hover, :focus-visible)) {
+      overflow: visible;
+      position: relative;
+      z-index: 20;
     }
 
     :is(.bible-study-shell, .waj-study-panels) .bs-occurrence-verse-btn:disabled {

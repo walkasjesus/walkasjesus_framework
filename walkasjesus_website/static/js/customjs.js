@@ -213,6 +213,8 @@ $(document).ready(function(){
   var scripturaChapterCache = {};
   var sefariaRelatedCache = {};
   var sefariaTextCache = {};
+  var sefariaAuthorCache = {};
+  var sefariaAuthorPending = {};
   var translationCache = {};
   var SCRIPTURA_CHAPTER_CACHE_VERSION = 'v2';
 
@@ -1092,6 +1094,18 @@ $(document).ready(function(){
       select_commentator: {
         en: 'Select a commentator:',
         nl: 'Kies een commentator:'
+      },
+      loading_author: {
+        en: 'Loading author information...',
+        nl: 'Auteursinformatie laden...'
+      },
+      author_unavailable: {
+        en: 'Author information is not available from Sefaria.',
+        nl: 'Auteursinformatie is niet beschikbaar bij Sefaria.'
+      },
+      author_load_error: {
+        en: 'Could not load author information from Sefaria.',
+        nl: 'Auteursinformatie van Sefaria kon niet worden geladen.'
       },
       no_scriptura_commentators_enabled: {
         en: 'No Scriptura commentators are currently enabled.',
@@ -2836,7 +2850,7 @@ $(document).ready(function(){
       if (!$panel.length) {
         return;
       }
-      var cachedRelatedHtml = getCommentaryCachedValue(sefariaRelatedCache, 'sefaria_related', ref);
+      var cachedRelatedHtml = getCommentaryCachedValue(sefariaRelatedCache, 'sefaria_related_v3', ref);
 
       if ($panel.is(':visible')) {
         setCommentaryButtonActive($btn, false);
@@ -2868,9 +2882,12 @@ $(document).ready(function(){
             if (link.type === 'commentary' && link.collectiveTitle && link.collectiveTitle.en) {
               var name = link.collectiveTitle.en;
               if (!commentators[name]) {
-                commentators[name] = { hasEn: !!link.sourceHasEn };
+                commentators[name] = { hasEn: !!link.sourceHasEn, indexTitle: link.index_title || '' };
               } else if (link.sourceHasEn) {
                 commentators[name].hasEn = true;
+                if (!commentators[name].indexTitle) {
+                  commentators[name].indexTitle = link.index_title || '';
+                }
               }
             }
           });
@@ -2888,19 +2905,114 @@ $(document).ready(function(){
             return;
           }
 
-          var html = '<div class="sefaria-commentators"><p class="sefaria-select-label">' + uiMessage('select_commentator') + '</p>';
+          var $commentators = $('<div class="sefaria-commentators"></div>');
+          $('<p class="sefaria-select-label"></p>').text(uiMessage('select_commentator')).appendTo($commentators);
           $.each(englishNames, function(i, name) {
-            var safeName = $('<span>').text(name).html();
-            var safeRef = $('<span>').text(ref).html();
-            html += '<button class="btn btn-sm sefaria-commentator-btn mr-1 mb-1" data-commentator="' + safeName + '" data-ref="' + safeRef + '">' + safeName + '</button>';
+            $('<button type="button" class="btn btn-sm sefaria-commentator-btn sefaria-author-tooltip jc-tooltip-host jc-tooltip-immediate mr-1 mb-1"></button>')
+              .attr('data-commentator', name)
+              .attr('data-ref', ref)
+              .attr('data-sefaria-index', commentators[name].indexTitle)
+              .attr('data-jc-tooltip', '')
+              .attr('aria-label', name)
+              .text(name).appendTo($commentators);
           });
-          html += '</div><div class="sefaria-commentary-text"></div><p class="sefaria-attribution" style="font-size:10px; margin-top:10px; color:#999;">' + uiMessage('jewish_commentary_by_sefaria') + ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer" style="color:#5c4a1e;">Sefaria</a></p>';
-          setCommentaryCachedValue(sefariaRelatedCache, 'sefaria_related', ref, html);
+          var html = $('<div></div>').append($commentators).html() + '<div class="sefaria-commentary-text"></div><p class="sefaria-attribution" style="font-size:10px; margin-top:10px; color:#999;">' + uiMessage('jewish_commentary_by_sefaria') + ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer" style="color:#5c4a1e;">Sefaria</a></p>';
+          setCommentaryCachedValue(sefariaRelatedCache, 'sefaria_related_v3', ref, html);
           $panel.html(html);
         },
         error: function() {
           $panel.html('<p class="sefaria-no-result"><em>' + uiMessage('could_not_reach_sefaria') + '</em></p>');
         }
+      });
+    });
+
+    $(document).on('mouseenter focusin', '.sefaria-commentary-panel .sefaria-author-tooltip', function() {
+      var $button = $(this);
+      var indexTitle = String($button.attr('data-sefaria-index') || '');
+      var cacheKey = getCommentaryLanguage() + '|' + indexTitle;
+
+      function showTooltip(text) {
+        $button.attr('data-jc-tooltip', text).attr('aria-description', text);
+        var tooltip = window.getComputedStyle($button[0], '::after');
+        var width = parseFloat(tooltip.width);
+        var height = parseFloat(tooltip.height);
+        if (tooltip.boxSizing !== 'border-box') {
+          width += parseFloat(tooltip.paddingLeft) + parseFloat(tooltip.paddingRight);
+          height += parseFloat(tooltip.paddingTop) + parseFloat(tooltip.paddingBottom);
+        }
+        var rect = $button[0].getBoundingClientRect();
+        var left = rect.left + rect.width / 2 - width / 2;
+        var shift = Math.max(8 - left, 0) + Math.min(window.innerWidth - 8 - left - width, 0);
+        $button[0].style.setProperty('--sefaria-tooltip-shift', shift + 'px');
+        var above = rect.bottom + 6 + height > window.innerHeight - 8 && rect.top > height + 14;
+        $button[0].style.setProperty('--sefaria-tooltip-top', above ? 'auto' : 'calc(100% + 6px)');
+        $button[0].style.setProperty('--sefaria-tooltip-bottom', above ? 'calc(100% + 6px)' : 'auto');
+      }
+
+      if (!indexTitle) {
+        showTooltip(uiMessage('author_unavailable'));
+        return;
+      }
+      var cached = getCommentaryCachedValue(sefariaAuthorCache, 'sefaria_author', cacheKey);
+      if (cached) {
+        showTooltip(cached);
+        return;
+      }
+      showTooltip(uiMessage('loading_author'));
+      if (!sefariaAuthorPending[cacheKey]) {
+        sefariaAuthorPending[cacheKey] = Promise.resolve($.getJSON(
+          'https://www.sefaria.org/api/index/' + encodeURIComponent(indexTitle)
+        )).then(function(index) {
+          var authors = Array.isArray(index.authors) ? index.authors.filter(function(author) {
+            return !!author;
+          }) : [];
+          if (!authors.length) {
+            return uiMessage('author_unavailable');
+          }
+          return Promise.all(authors.map(function(author) {
+            if (!author.slug) {
+              return Promise.resolve((author.en || 'Author') + ': No author description is available from Sefaria.');
+            }
+            return Promise.resolve($.getJSON('https://www.sefaria.org/api/topics/' + encodeURIComponent(author.slug)))
+              .then(function(topic) {
+                var description = String((topic.description || {}).en || '').trim().replace(/\s+/g, ' ');
+                if (!description) {
+                  return (author.en || author.slug) + ': No author description is available from Sefaria.';
+                }
+                var sentence = description.match(/^.*?[.!?](?:\s|$)/);
+                var summary = sentence ? sentence[0].trim() : description;
+                summary = summary.length > 240 ? summary.slice(0, 237).replace(/\s+\S*$/, '') + '...' : summary;
+                var properties = topic.properties || {};
+                var birth = properties.birthYear && properties.birthYear.value;
+                var death = properties.deathYear && properties.deathYear.value;
+                if (typeof birth === 'number' && birth > 0 && typeof death === 'number' && death > 0) {
+                  var birthApprox = properties.birthYearIsApprox && properties.birthYearIsApprox.value;
+                  var deathApprox = properties.deathYearIsApprox && properties.deathYearIsApprox.value;
+                  summary += ' (' + (birthApprox ? 'c. ' : '') + birth + '–' + (deathApprox ? 'c. ' : '') + death + ')';
+                }
+                return summary;
+              });
+          })).then(function(descriptions) {
+            var text = descriptions.join(' ');
+            return new Promise(function(resolve) {
+              translateCommentaryText(text, function(translated, machineTranslated) {
+                var source = getCommentaryLanguage() === 'nl'
+                  ? (machineTranslated ? 'Sefaria, automatisch vertaald' : 'Sefaria, Engels')
+                  : 'Sefaria';
+                resolve(translated + ' (' + source + ')');
+              });
+            });
+          });
+        }).then(function(text) {
+          setCommentaryCachedValue(sefariaAuthorCache, 'sefaria_author', cacheKey, text);
+          return text;
+        }).finally(function() {
+          delete sefariaAuthorPending[cacheKey];
+        });
+      }
+      sefariaAuthorPending[cacheKey].then(showTooltip, function(error) {
+        console.error('Could not load Sefaria author information:', error);
+        showTooltip(uiMessage('author_load_error'));
       });
     });
 

@@ -54,6 +54,10 @@ their heading toggles the entire settings body, including the legend, without
 resetting form values. Search dialogs stay outside that collapse. Bible-text and
 Strong's dictionary results appear in their own cards directly below Settings
 and remain visible when Settings is collapsed. Empty results take up no space.
+Sefaria commentator buttons load brief author descriptions from the linked
+work's Sefaria index and author topics on hover or keyboard focus. Descriptions
+are translated through the existing commentary translation service and cached;
+missing information and loading failures are shown explicitly.
 Selecting a search result scrolls to the passage beneath the navigation bar.
 If a translation reference cannot safely be mapped to Hebrew numbering, its
 source verse opens separately in that translation's numbering, without
@@ -745,11 +749,20 @@ complete word form without guessing a segment. Strong numbers and contextual
 glosses accompany a segment only when all source segments and displayed
 components align. Strong numbers in grammar link to their available explanation
 in the same panel, using the same matching as the component list.
+For Hebrew verb forms with confidently separated inflectional parts, selected simple
+verb forms without an ending, and noun forms with a confidently separated ending
+replacing a final He, grammar compares the unpointed STEPBible lemma with the
+displayed stem. A red underlined letter
+marks a lemma consonant absent from the form; this is a spelling comparison, not a
+claim that every marked letter is a missing root radical. The verse text and its
+gematria remain unchanged. Only a single, unambiguously positioned missing consonant
+is marked; other or ambiguous forms are not reconstructed. These rules do not provide
+a complete linguistic analysis of every Hebrew word.
 A possessive suffix explanation already covered by its aligned
 structured analysis is not repeated in the component list; other suffix
 explanations remain. Difficult terms,
 including construct and absolute forms, have accessible explanations on hover
-and focus. Word segments use the original-text Hebrew font and size.
+and focus. Word segments use the original-text Hebrew font at 1.5rem.
 Hover or focus explanations cover the seven common Hebrew stems and distinguish
 Pulal from Pual; short examples are illustrative, not automatic translations.
 The lower lemma/candidate letter-values
@@ -995,7 +1008,8 @@ For Hitpael verbs, morphology plus an exact consonantal lemma match identifies t
 two-letter stem prefix (for example `הִתְ`, `מִתְ`, or `יִתְ`). This prefix has no separate
 Strong's number: it is verb-stem formation, not an independent service word or a fixed translation.
 Imperfect and consecutive verb forms are split at their person prefix (Aleph, Nun, Tav or
-Yod) when morphology and the consonants support the tagged lemma, including matching
+Yod) when morphology and the consonants support the tagged lemma, including selected
+Qal forms whose initial Yod is absent and whose person prefix carries Tsere, as well as matching
 weak final-he lemmas. Recognizable second-person feminine singular `י`, feminine-plural
 `נה`/`ןָ` and masculine-plural `וּ` endings are separated when the remaining stem still matches.
 Feminine singular construct

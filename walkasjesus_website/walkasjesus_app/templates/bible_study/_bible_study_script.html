@@ -27,6 +27,13 @@
   var bsLastWordSearch = null;
   var bsSourceResultRequest = null;
   var bsCombineVerses = false;
+  var bsWordStudyInvitationDismissed = false;
+  var bsWordStudyInvitationStorageKey = 'bibleStudyHideWordStudyInvitation';
+  try {
+    bsWordStudyInvitationDismissed = window.localStorage.getItem(bsWordStudyInvitationStorageKey) === '1';
+  } catch (error) {
+    console.warn('Could not read the word study suggestion preference:', error);
+  }
   var bsNaslagEnabled = String($('.bible-study-shell').data('commentary-language') || '').toLowerCase().slice(0, 2) === 'nl';
   var bsNaslagData = null;
   var bsNaslagRequestVersion = 0;
@@ -1771,6 +1778,12 @@
         '<div class="row bible-study-results" id="bs-verse-area" data-book="' + escapeHtml(state.book) + '" data-chapter="' + escapeHtml(String(state.chapter)) + '" data-start-verse="' + escapeHtml(String(state.startVerse)) + '" data-end-verse="' + escapeHtml(String(state.endVerse)) + '"><div class="col-12"><div class="our-services-wrapper mb-3 bible-study-verse-card"><div class="services-inner" style="padding:1rem 1.2rem; align-items:flex-start;"><div class="our-services-text w-100"><div class="row w-100 bible-study-translation-row">' + combinedCards + '</div></div></div></div>' + combinedVerseActions + '</div></div>' +
         '<div class="row mt-2"><div class="col-12 bs-bottom-navigation">' + bibleStudyPassageNavHtml(state) + '</div></div>'
       );
+      if (!bsWordStudyInvitationDismissed) {
+        var invitation = document.getElementById('bs-word-study-invitation-template');
+        if (invitation && invitation.content) {
+          $('#bs-verse-area .bible-study-combined-verse-actions').first().before(invitation.content.cloneNode(true));
+        }
+      }
       ensureBibleStudyCopyButtons(state);
       updateBibleStudyScripturaVisibility();
       return;
@@ -3429,6 +3442,26 @@
   $(document).on('change', '#bs-combine-verses', function() {
     syncBibleStudySectionToggle();
     queueBibleStudyAutoApply(0);
+  });
+  $(document).on('change', '.bs-word-study-invitation-toggle', function() {
+    if (this.checked) {
+      $('#bs-combine-verses').prop('checked', false).trigger('change');
+    }
+  });
+  $(document).on('click', '.bs-word-study-invitation-close', function() {
+    bsWordStudyInvitationDismissed = true;
+    $(this).closest('.bs-word-study-invitation').remove();
+  });
+  $(document).on('click', '.bs-word-study-invitation-hide', function() {
+    var $invitation = $(this).closest('.bs-word-study-invitation');
+    try {
+      window.localStorage.setItem(bsWordStudyInvitationStorageKey, '1');
+      bsWordStudyInvitationDismissed = true;
+      $invitation.remove();
+    } catch (error) {
+      console.warn('Could not save the word study suggestion preference:', error);
+      $invitation.find('.bs-word-study-invitation-error').prop('hidden', false);
+    }
   });
   $(document).on('change', '#bs-show-sections', function() {
     bsSectionPreference = $(this).is(':checked');

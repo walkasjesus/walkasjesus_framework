@@ -3151,6 +3151,23 @@ class BibleStudyLanguageCoverageTestCase(SimpleTestCase):
 
     @patch('walkasjesus_app.context_processors.available_sword_commentators_json', return_value='[]')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_word_study_invitation_is_translated(self, registry, _commentators):
+        registry.return_value.all_in_supported_languages.return_value = []
+        registry.return_value.get.return_value = None
+        for language, heading, toggle, close, hide, combined in (
+            ('en', 'Would you like to study words in more depth?', 'Show verse-by-verse word study', 'Close word study suggestion', 'Do not show this suggestion again in this browser', '(turn off for verse-by-verse word study)'),
+            ('nl', 'Wil je diepere woordstudie doen?', 'Woordstudie per vers tonen', 'Suggestie voor woordstudie sluiten', 'Deze melding niet meer tonen in deze browser', '(uitzetten voor diepere woordstudie per vers)'),
+        ):
+            with self.subTest(language=language), translation.override(language):
+                response = self.client.get(reverse('commandments:bible_study'), HTTP_ACCEPT_LANGUAGE=language, follow=True)
+                self.assertContains(response, heading)
+                self.assertContains(response, toggle)
+                self.assertContains(response, f'aria-label="{close}"')
+                self.assertContains(response, hide)
+                self.assertContains(response, combined)
+
+    @patch('walkasjesus_app.context_processors.available_sword_commentators_json', return_value='[]')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
     def test_bible_study_page_renders_settings_and_results(self, mock_bible_translation, _mock_sword_commentators):
         english_bible = MockBibleStudyBible(
             'en-kjv',

@@ -292,6 +292,22 @@
   <div id="bs-word-search-results" class="bs-word-search-results" aria-live="polite"></div>
   <div id="bs-sefaria-search-results" class="bs-sefaria-section bs-word-search-results" data-search-kind="sefaria" aria-live="polite"></div>
 
+  <template id="bs-word-study-invitation-template">
+    <section class="bs-word-study-invitation" aria-labelledby="bs-word-study-invitation-title">
+      <button type="button" class="bs-word-study-invitation-close" aria-label="{% trans 'Close word study suggestion' %}">&times;</button>
+      <h2 id="bs-word-study-invitation-title">{% trans 'Would you like to study words in more depth?' %}</h2>
+      <label><input type="checkbox" class="bs-word-study-invitation-toggle"> {% trans 'Show verse-by-verse word study' %}</label>
+      <p>{% trans 'When you enable this option:' %}</p>
+      <ul>
+        <li>{% trans 'The Bible text above is split into separate verses.' %}</li>
+        <li>{% trans 'Where reliable word links are available, you can select words to explore their original-language details.' %}</li>
+        <li>{% trans 'Commentary buttons appear alongside each verse.' %}</li>
+      </ul>
+      <button type="button" class="bs-word-study-invitation-hide">{% trans 'Do not show this suggestion again in this browser' %}</button>
+      <p class="bs-word-study-invitation-error text-danger" role="alert" hidden>{% trans 'This preference could not be saved in this browser. You can still close the suggestion for now.' %}</p>
+    </section>
+  </template>
+
   <div id="bs-results-region" data-search-kind="passage">
   {% if selected_bibles %}
   <div class="row mb-2">

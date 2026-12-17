@@ -32,6 +32,13 @@ appears only when a requested range exceeds the selected translations' limit.
 On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
+In combined mode, a dismissible word-study invitation appears between the text
+and verse actions. Its checkbox switches to verse-by-verse mode. The close button
+dismisses it until reload; the separate hide action remembers the choice in the
+browser's local storage.
+On Law of Messiah details, the study-tools invitation likewise offers temporary
+or browser-persistent dismissal; the shared study-tools setting remains available
+in the site navigation.
 The Bible Study page currently trials the cream/gold Site Settings styling for
 controls, cards, search dialogs and passage previews. Its stylesheet loads only
 on this page. The Law of Messiah listing filter, Scripture action rows and

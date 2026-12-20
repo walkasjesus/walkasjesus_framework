@@ -1,10 +1,15 @@
 {% load i18n %}
-<div class="col-12">
-    <section id="step-view-settings" class="step-view-settings" aria-labelledby="step-view-title">
+<div class="col-12"{% if is_law %} id="step-view-settings"{% endif %}>
+    <section {% if not is_law %}id="step-view-settings" {% endif %}class="step-view-settings"{% if is_law %} data-law-study-invitation{% endif %} aria-labelledby="step-view-title">
+        {% if is_law %}<button type="button" class="step-view-close" data-law-invitation-close aria-label="{% trans 'Close study tools suggestion' %}">&times;</button>{% endif %}
         <h2 id="step-view-title">{% if is_law %}{% trans 'How would you like to explore this commandment?' %}{% else %}{% trans 'How would you like to explore this step?' %}{% endif %}</h2>
         <label for="step-study-mode"><input type="checkbox" id="step-study-mode" data-study-mode-toggle aria-describedby="step-view-help"> {% trans 'Show study tools' %}</label>
         <p id="step-view-help">{% trans 'Enable study tools for commentary at every passage, more Bible references, the Strong dictionary and Jewish sources.' %}</p>
         <p class="text-muted">{% trans 'Your choice is remembered in this browser for all steps and Law of Messiah commandments.' %}</p>
         <p id="step-view-storage-error" data-study-mode-error class="text-warning" role="status" hidden>{% trans 'Your choice works on this page, but could not be saved in this browser.' %}</p>
+        {% if is_law %}
+        <button type="button" class="step-view-hide" data-law-invitation-hide>{% trans 'Do not show this suggestion again in this browser' %}</button>
+        <p data-law-invitation-error class="text-danger" role="alert" hidden>{% trans 'This preference could not be saved in this browser. You can still close the suggestion for now.' %}</p>
+        {% endif %}
     </section>
 </div>

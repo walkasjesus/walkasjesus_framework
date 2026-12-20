@@ -26,11 +26,11 @@
 
 {% block extra_page_styles %}
 <link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
-<link href="{% static 'css/step-detail.css' %}?v=6" rel="stylesheet">
+<link href="{% static 'css/step-detail.css' %}?v=7" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout law_of_messiah_detail_v18 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
+{% cache cache_timeout law_of_messiah_detail_v19 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
 <nav class="floating-menu step-section-menu" aria-label="{% trans 'On this page' %}">
     <a href="#step-view-settings" class="step-menu-toggle" aria-expanded="false" aria-controls="step-section-links" aria-label="{% trans 'On this page' %}">
         <i class="fa fa-bars" aria-hidden="true"></i><span class="step-menu-label">{% trans 'On this page' %}</span>

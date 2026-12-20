@@ -129,7 +129,7 @@
                   </div>
                 </div>
                 <div class="form-check mt-2">
-                  <input type="checkbox" class="form-check-input" id="bs-dictionary-search-bible" checked>
+                  <input type="checkbox" class="form-check-input" id="bs-dictionary-search-bible">
                   <label class="form-check-label" for="bs-dictionary-search-bible">{% trans "Also search Strong in Bible" %}</label>
                 </div>
               </div>
@@ -242,8 +242,8 @@
             <h6 class="font-weight-bold"><span class="bs-legend-icon"><i class="fa fa-book"></i></span>{% trans "Search words in Strong's Dictionary" %}</h6>
             <p class="small text-muted mb-1">{% trans 'Use the third box for a word meaning, a Strong’s number such as H2416 or G26, or a Hebrew/Greek word. Check Hebrew, Greek or both; at least one language must be selected. Hebrew is selected initially.' %}</p>
             <p class="small text-muted mb-1">{% trans 'Dictionary search uses local lemmas, English meanings and available Dutch Statenvertaling renderings. The typed word need not appear in the translation. Options next to Search selected words in Bible control the Bible section, book range, results per page and Bible order. These settings are separate from text search options.' %}</p>
-            <p class="small text-muted mb-1">{% trans 'Also search Strong in Bible is on by default. Turn it off to search only the local dictionary, without fetching Bible verses. Select words and use Search selected words in Bible to fetch their occurrences in the first selected translation.' %}</p>
-            <p class="small text-muted mb-0">{% trans 'The first matching Strong’s word starts selected. Select more word buttons to include their occurrence verses; deselect them to remove those verses. Deselecting all shows no verses. Selection is kept while paging, and page buttons show reference ranges. Close the result panel with its cross.' %}</p>
+            <p class="small text-muted mb-1">{% trans 'Also search Strong in Bible is off by default. Enable it to fetch Bible verses automatically, or use Search selected words in Bible to fetch them for the selected words.' %}</p>
+            <p class="small text-muted mb-0">{% trans 'The first matching Strong’s word starts selected. Enable comparison to select two words side by side; a third replaces the oldest. Selected words determine which verses are shown. Selection is kept while paging. Close the result panel with its cross.' %}</p>
           </div>
           <div class="col-md-6 mb-3">
             <h6 class="font-weight-bold"><span class="bs-legend-icon"><i class="fa fa-language"></i></span>{% trans "Original text + Strong's" %}</h6>
@@ -291,6 +291,22 @@
 
   <div id="bs-word-search-results" class="bs-word-search-results" aria-live="polite"></div>
   <div id="bs-sefaria-search-results" class="bs-sefaria-section bs-word-search-results" data-search-kind="sefaria" aria-live="polite"></div>
+
+  <template id="bs-word-study-invitation-template">
+    <section class="bs-word-study-invitation" aria-labelledby="bs-word-study-invitation-title">
+      <button type="button" class="bs-word-study-invitation-close" aria-label="{% trans 'Close word study suggestion' %}">&times;</button>
+      <h2 id="bs-word-study-invitation-title">{% trans 'Would you like to study words in more depth?' %}</h2>
+      <label><input type="checkbox" class="bs-word-study-invitation-toggle"> {% trans 'Show verse-by-verse word study' %}</label>
+      <p>{% trans 'When you enable this option:' %}</p>
+      <ul>
+        <li>{% trans 'The Bible text above is split into separate verses.' %}</li>
+        <li>{% trans 'Where reliable word links are available, you can select words to explore their original-language details.' %}</li>
+        <li>{% trans 'Commentary buttons appear alongside each verse.' %}</li>
+      </ul>
+      <button type="button" class="bs-word-study-invitation-hide">{% trans 'Do not show this suggestion again in this browser' %}</button>
+      <p class="bs-word-study-invitation-error text-danger" role="alert" hidden>{% trans 'This preference could not be saved in this browser. You can still close the suggestion for now.' %}</p>
+    </section>
+  </template>
 
   <div id="bs-results-region" data-search-kind="passage">
   {% if selected_bibles %}

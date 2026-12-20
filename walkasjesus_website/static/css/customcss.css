@@ -1715,6 +1715,24 @@ p {
     border-color: #c8a84b;
     color: #3d2f08;
 }
+.sefaria-author-tooltip::after {
+    background: #5c4a1e;
+    font-size: 0.8rem;
+    min-width: 220px;
+    max-width: min(300px, calc(100vw - 16px));
+    top: var(--sefaria-tooltip-top, calc(100% + 6px));
+    bottom: var(--sefaria-tooltip-bottom, auto);
+    transform: translateX(calc(-50% + var(--sefaria-tooltip-shift, 0px)));
+    width: max-content;
+}
+.sefaria-author-tooltip:hover,
+.sefaria-author-tooltip:focus-visible {
+    z-index: 1;
+}
+.sefaria-author-tooltip:focus-visible::after {
+    opacity: 1;
+    transition-delay: 0s;
+}
 .sefaria-commentary-body {
     font-size: 13px;
     line-height: 1.6;

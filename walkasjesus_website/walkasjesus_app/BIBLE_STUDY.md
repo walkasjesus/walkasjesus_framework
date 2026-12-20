@@ -32,6 +32,15 @@ appears only when a requested range exceeds the selected translations' limit.
 On desktop (992px and wider), the study container
 uses the available screen width with small side margins; smaller layouts retain
 their existing responsive behavior.
+In combined mode, a dismissible word-study invitation appears between the text
+and verse actions. Its checkbox switches to verse-by-verse mode. The close button
+dismisses it until reload; the separate hide action remembers the choice in the
+browser's local storage.
+Dictionary search can compare two selected words side by side; selecting a third
+replaces the oldest selection. Turning comparison off keeps the most recent word.
+On Law of Messiah details, the study-tools invitation likewise offers temporary
+or browser-persistent dismissal; the shared study-tools setting remains available
+in the site navigation.
 The Bible Study page currently trials the cream/gold Site Settings styling for
 controls, cards, search dialogs and passage previews. Its stylesheet loads only
 on this page. The Law of Messiah listing filter, Scripture action rows and
@@ -54,6 +63,10 @@ their heading toggles the entire settings body, including the legend, without
 resetting form values. Search dialogs stay outside that collapse. Bible-text and
 Strong's dictionary results appear in their own cards directly below Settings
 and remain visible when Settings is collapsed. Empty results take up no space.
+Sefaria commentator buttons load brief author descriptions from the linked
+work's Sefaria index and author topics on hover or keyboard focus. Descriptions
+are translated through the existing commentary translation service and cached;
+missing information and loading failures are shown explicitly.
 Selecting a search result scrolls to the passage beneath the navigation bar.
 If a translation reference cannot safely be mapped to Hebrew numbering, its
 source verse opens separately in that translation's numbering, without
@@ -653,24 +666,23 @@ language checkboxes are directly in the third box: Hebrew (initially checked) an
 Greek. Check either or both; searching with neither selected shows an explicit
 validation message. There is no dropdown or extra dictionary description below Search.
 Word study is shown only by the third box's dictionary search.
-**Also search Strong in Bible** is checked by default, preserving automatic
-occurrence fetching. Unchecking it uses the existing local dictionary endpoint
+**Also search Strong in Bible** is unchecked by default. Enabling it fetches
+occurrences automatically. Otherwise the existing local dictionary endpoint is used
 without `study_scope=all`: dictionary matches are paged locally, and selected
 lemma details use only local Strong's data. Selection changes in this mode do
 not fetch Bible verses. **Search selected words in Bible** explicitly fetches
-occurrences of all selected codes in the first selected translation, without
-changing the checkbox preference. Clicking it scrolls to the loading panel and then
-the verse results (or an error), below the dictionary details, with room for the
-fixed navigation bar. The loading message distinguishes local dictionary searches
-from Bible occurrence searches. Existing dictionary details are kept when this
-button fetches verses, preventing detail-loading layout shifts from moving the
-verse results out of view. The button is disabled when nothing is selected.
+occurrences of selected codes in the first selected translation, without
+changing the checkbox preference. Clicking it scrolls to the results area. The
+loading message distinguishes local dictionary searches from Bible occurrence
+searches. The button is disabled when nothing is selected.
 Only this explicit button activates result scrolling and late-detail scroll
 correction. Selecting or deselecting word buttons resets that behavior and restores
 keyboard focus without scrolling. Applying occurrence options searches the same
 selected codes without activating result scrolling. Scope filters apply to verses,
 not to the validity of selected dictionary entries: selections with no occurrences
 in the chosen scope produce an empty result rather than a selection error.
+In comparison mode, each selected word has its own occurrence results and pagination
+below its details; on narrow screens the two columns stack.
 Dictionary result summaries show the query followed by each selected Strong's code
 and its dictionary lemma. The pagination line shows the reference range without
 repeating those codes. Multiple selections keep each code paired with its own lemma.
@@ -745,11 +757,20 @@ complete word form without guessing a segment. Strong numbers and contextual
 glosses accompany a segment only when all source segments and displayed
 components align. Strong numbers in grammar link to their available explanation
 in the same panel, using the same matching as the component list.
+For Hebrew verb forms with confidently separated inflectional parts, selected simple
+verb forms without an ending, and noun forms with a confidently separated ending
+replacing a final He, grammar compares the unpointed STEPBible lemma with the
+displayed stem. A red underlined letter
+marks a lemma consonant absent from the form; this is a spelling comparison, not a
+claim that every marked letter is a missing root radical. The verse text and its
+gematria remain unchanged. Only a single, unambiguously positioned missing consonant
+is marked; other or ambiguous forms are not reconstructed. These rules do not provide
+a complete linguistic analysis of every Hebrew word.
 A possessive suffix explanation already covered by its aligned
 structured analysis is not repeated in the component list; other suffix
 explanations remain. Difficult terms,
 including construct and absolute forms, have accessible explanations on hover
-and focus. Word segments use the original-text Hebrew font and size.
+and focus. Word segments use the original-text Hebrew font at 1.5rem.
 Hover or focus explanations cover the seven common Hebrew stems and distinguish
 Pulal from Pual; short examples are illustrative, not automatic translations.
 The lower lemma/candidate letter-values
@@ -995,7 +1016,8 @@ For Hitpael verbs, morphology plus an exact consonantal lemma match identifies t
 two-letter stem prefix (for example `הִתְ`, `מִתְ`, or `יִתְ`). This prefix has no separate
 Strong's number: it is verb-stem formation, not an independent service word or a fixed translation.
 Imperfect and consecutive verb forms are split at their person prefix (Aleph, Nun, Tav or
-Yod) when morphology and the consonants support the tagged lemma, including matching
+Yod) when morphology and the consonants support the tagged lemma, including selected
+Qal forms whose initial Yod is absent and whose person prefix carries Tsere, as well as matching
 weak final-he lemmas. Recognizable second-person feminine singular `י`, feminine-plural
 `נה`/`ןָ` and masculine-plural `וּ` endings are separated when the remaining stem still matches.
 Feminine singular construct

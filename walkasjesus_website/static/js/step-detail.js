@@ -3,6 +3,7 @@
 
     var root = document.documentElement;
     var storageKey = 'jc_step_study_mode';
+    var invitationStorageKey = 'jc_law_hide_study_invitation';
     var study = false;
     var storageFailed = false;
 
@@ -17,11 +18,33 @@
         reportStorageError(error);
     }
     root.setAttribute('data-step-view', study ? 'study' : 'read');
+    try {
+        if (localStorage.getItem(invitationStorageKey) === '1') {
+            root.setAttribute('data-law-study-invitation-hidden', 'true');
+        }
+    } catch (error) {
+        console.warn('Could not read the study tools suggestion preference.', error);
+    }
 
     document.addEventListener('DOMContentLoaded', function () {
         var controls = document.querySelectorAll('[data-study-mode-toggle]');
         var errorMessages = document.querySelectorAll('[data-study-mode-error]');
         var menu = document.querySelector('.step-section-menu');
+        var invitation = document.querySelector('[data-law-study-invitation]');
+        if (invitation) {
+            invitation.querySelector('[data-law-invitation-close]').addEventListener('click', function () {
+                invitation.hidden = true;
+            });
+            invitation.querySelector('[data-law-invitation-hide]').addEventListener('click', function () {
+                try {
+                    localStorage.setItem(invitationStorageKey, '1');
+                    root.setAttribute('data-law-study-invitation-hidden', 'true');
+                } catch (error) {
+                    console.warn('Could not save the study tools suggestion preference.', error);
+                    invitation.querySelector('[data-law-invitation-error]').hidden = false;
+                }
+            });
+        }
 
         function apply() {
             root.setAttribute('data-step-view', study ? 'study' : 'read');

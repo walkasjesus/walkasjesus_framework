@@ -552,6 +552,25 @@
           var surfaceHtml = surface ? (item.surface ? '' : (isDutch ? 'Volledige woordvorm: ' : 'Full word form: ')) +
             '<bdi class="bs-original-language-hbo bs-grammar-surface" dir="rtl">' + escapeHtml(surface) + '</bdi>' +
             (codes.length ? ' ' + codes.join(', ') : '') + ' ' : '';
+          var lemmaComparison = group.map(function(part) {
+            var comparison = (part.lemma_letter_comparisons || []).find(function(item) {
+              return item.source === 'stepbible';
+            });
+            if (!comparison) { return ''; }
+            var letters = (comparison.letters || []).map(function(letter) {
+                var glyph = escapeHtml(String(letter.glyph || ''));
+                var absent = isDutch ? 'ontbreekt in het stamgedeelte' : 'absent from the stem segment';
+                return letter.missing ? '<span class="bs-hebrew-lemma-missing" aria-label="' +
+                  escapeHtml(glyph + ' — ' + absent) + '">' + glyph + '</span>' : glyph;
+            }).join('');
+            return '<p class="bs-hebrew-lemma-comparison mb-1">' +
+              '<bdi class="bs-original-language-hbo bs-hebrew-lemma-comparison-word" dir="rtl">' + letters + '</bdi> — ' +
+              escapeHtml(isDutch ? 'Lemmavorm (medeklinkers, STEPBible). ' : 'Lemma spelling (consonants, STEPBible). ') +
+              escapeHtml(isDutch
+                ? 'De rood onderstreepte letter ontbreekt in het weergegeven stamgedeelte. Dit is een vergelijking met de lemmavorm, niet altijd een verdwenen wortelletter.'
+                : 'The red underlined letter is absent from the displayed stem segment. This compares the lemma spelling and is not always a lost root letter.') +
+              '</p>';
+          }).join('');
           var parts = (item.parts || []).map(function(part) {
             var label = isDutch ? part.label_nl : part.label_en;
             var value = isDutch ? part.value_nl : part.value_en;
@@ -563,13 +582,13 @@
           if (parts) {
             return '<div class="mb-2"><p class="mb-1">' + surfaceHtml + (gloss ? gloss + ' — ' : '') + 'STEPBible ' +
               (isDutch ? 'grammaticacode' : 'grammar code') + ': <strong>' +
-              escapeHtml(String(item.code || '')) + '</strong></p><ul class="mb-1">' + parts + '</ul></div>';
+              escapeHtml(String(item.code || '')) + '</strong></p><ul class="mb-1">' + parts + '</ul>' + lemmaComparison + '</div>';
           }
           var localDescription = String(item.local_description || '').trim();
           var description = localDescription || String(item.description || '');
           var descriptionClass = localDescription ? '' : ' bs-translatable-text';
           return '<p class="mb-1">' + surfaceHtml + (gloss ? gloss + ' — ' : '') + '<code>' + escapeHtml(String(item.code || '')) + '</code>: <span class="' + descriptionClass.trim() + '">' +
-            originalTextShared().hebrewStemLabelHtml(description) + '</span></p>';
+            originalTextShared().hebrewStemLabelHtml(description) + '</span></p>' + lemmaComparison;
         }).join('');
 
         var total = parseInt((word && word.gematria_value) || 0, 10) || 0;

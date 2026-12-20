@@ -947,8 +947,76 @@ def _hebrew_surface_stems(letters):
     return variants
 
 
+def _hebrew_lemma_missing_letters(component):
+    lemma_letters = _hebrew_letter_data(component.get('lemma'))
+    lemma = _hebrew_consonants(lemma_letters)
+    surface = _hebrew_consonants(component.get('letters') or [])
+    if len(lemma) < 3 or len(surface) != len(lemma) - 1:
+        return []
+    possible_indices = [
+        index for index in range(len(lemma))
+        if lemma[:index] + lemma[index + 1:] == surface
+    ]
+    if len(possible_indices) != 1:
+        return []
+    return [
+        {'glyph': letter['glyph'][0], 'missing': index == possible_indices[0]}
+        for index, letter in enumerate(lemma_letters)
+    ]
+
+
+def _hebrew_missing_lemma_letter(component, prefix):
+    code = str(prefix.get('morphology_code') or '')
+    if (
+        prefix.get('role') != 'prefix'
+        or prefix.get('analysis_origin') != 'inferred'
+        or not re.fullmatch(r'H?V[a-zN][wiju][123][mfc][sp]', code)
+    ):
+        return []
+    comparison = _hebrew_lemma_missing_letters(component)
+    if not comparison:
+        return []
+    missing_index = next(index for index, letter in enumerate(comparison) if letter['missing'])
+    lemma_letters = _hebrew_letter_data(component.get('lemma'))
+    surface_letters = component.get('letters') or []
+    if (
+        code.lstrip('H').startswith('Vq') and missing_index == 0
+        and comparison[missing_index]['glyph'] == 'נ'
+        and '\u05bc' not in surface_letters[0]['glyph']
+    ):
+        return []
+    if (
+        missing_index == 1 and comparison[missing_index]['glyph'] == 'ו'
+        and not any(mark in lemma_letters[1]['glyph'] for mark in ('\u05b9', '\u05bc'))
+    ):
+        return []
+    return comparison
+
+
+def _hebrew_missing_noun_lemma_letter(component, ending):
+    if (
+        ending.get('role') != 'suffix'
+        or ending.get('analysis_origin') != 'inferred'
+        or ending.get('gloss') not in {'Plural ending', 'Dual ending', 'Feminine construct ending'}
+        or not re.fullmatch(r'H?Nc[fmb][spd][ac]', str(ending.get('morphology_code') or ''))
+    ):
+        return []
+    lemma_letters = _hebrew_letter_data(component.get('lemma'))
+    lemma = _hebrew_consonants(lemma_letters)
+    if (
+        len(lemma) < 3 or not lemma.endswith('ה')
+        or _hebrew_consonants(component.get('letters') or []) != lemma[:-1]
+    ):
+        return []
+    return [
+        {'glyph': letter['glyph'][0], 'missing': index == len(lemma_letters) - 1}
+        for index, letter in enumerate(lemma_letters)
+    ]
+
+
 def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''):
     components = []
+    component_grammars = {}
     for match in _HEBREW_COMPONENT_RE.finditer(str(raw_components or '')):
         strongs_number = _normalize_step_code(match.group('strong'))
         value = str(match.group('value') or '').strip()
@@ -1005,6 +1073,7 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
         grammar_parts = str(raw_grammar or '').split('/')
         if len(grammar_parts) == len(surface_components):
             for component, grammar in zip(surface_components, grammar_parts):
+                component_grammars[id(component)] = grammar
                 if component['role'] == 'root' and re.fullmatch(r'H?(?:Rd?|T[nrc])', grammar):
                     component['role'] = 'grammatical'
 
@@ -1117,6 +1186,9 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
                     and stem == lemma[1:] and '\u05bc' in stem_letters[0]['glyph']
                 ) or (
                     lemma == 'הלכ' and stem == 'לכ'
+                ) or (
+                    len(lemma) == 3 and lemma.startswith('י')
+                    and stem == lemma[1:] and '\u05b5' in component['letters'][0]['glyph']
                 ) or (
                     lemma.endswith('ננ') and stem == lemma[:-1]
                     and '\u05bc' in stem_letters[-1]['glyph']
@@ -1583,7 +1655,30 @@ def _parse_hebrew_word_components(raw_components, raw_surface='', raw_grammar=''
                 and '\u05bc' in letters[-1]['glyph'] and '\u05b4' in letters[-1]['glyph']
             ):
                 letters[-1]['possible_overlap_role'] = 'suffix'
-    for component in components:
+    for index, component in enumerate(components):
+        if component['role'] == 'root' and str(raw_grammar or '').startswith('H'):
+            grammar = component_grammars.get(id(component), '')
+            incomplete = _hebrew_analysis_may_be_incomplete(raw_surface, raw_grammar, components)
+            comparison = (
+                _hebrew_missing_lemma_letter(component, components[index - 1])
+                if index and not incomplete else []
+            )
+            ending = components[index + 1] if index + 1 < len(components) else {}
+            if not comparison and re.fullmatch(r'H?V[a-zN][a-z][123][mfc][sp]', grammar):
+                has_verb_ending = (
+                    ending.get('role') == 'suffix'
+                    and ending.get('analysis_origin') == 'inferred'
+                    and ending.get('morphology_code') == grammar
+                    and ending.get('gloss') == 'Verb conjugation ending'
+                )
+                if not incomplete and (
+                    has_verb_ending or re.fullmatch(r'H?Vq(?:v2ms|[pq]3ms)', grammar)
+                ):
+                    comparison = _hebrew_lemma_missing_letters(component)
+            if not comparison and index + 1 < len(components):
+                comparison = _hebrew_missing_noun_lemma_letter(component, ending)
+            if comparison:
+                component['lemma_letter_comparisons'] = [{'source': 'stepbible', 'letters': comparison}]
         meanings = _HEBREW_SERVICE_MEANINGS.get(component['strongs_number'])
         if component['role'] == 'suffix' and _hebrew_consonants(component['letters']) == 'ו':
             meanings = _HEBREW_WAW_SUFFIX_MEANINGS.get(component['morphology_code'], meanings)
@@ -2802,7 +2897,7 @@ def _token_payload_from_step_row(row_data, language):
 
 
 def original_text_payload(book_name, chapter, verse, reference_system='english'):
-    cache_key = f'bible_study:original:v58:{reference_system}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original:v63:{reference_system}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -4582,7 +4677,7 @@ def localized_original_text_payload(book_name, chapter, verse, language_code='en
             return _original_display_glosses(payload, book_name, chapter, verse, 'en', reference_system)
         return payload
 
-    cache_key = f'bible_study:original-local:v57:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
+    cache_key = f'bible_study:original-local:v62:{reference_system}:{source}:{book_name}:{chapter}:{verse}'
     cached = cache.get(cache_key)
     if cached is not None:
         return cached

@@ -43,6 +43,36 @@
     margin: 0.4rem 0 0;
 }
 
+[data-law-study-invitation] {
+    padding-right: 2.75rem;
+    position: relative;
+}
+[data-law-study-invitation-hidden="true"] [data-law-study-invitation] {
+    display: none;
+}
+.step-view-close {
+    background: transparent;
+    border: 0;
+    color: #773c34;
+    font-size: 1.5rem;
+    line-height: 1;
+    padding: 0.5rem;
+    position: absolute;
+    right: 0.5rem;
+    top: 0.5rem;
+}
+.step-view-hide {
+    background: none;
+    border: 0;
+    color: #773c34;
+    cursor: pointer;
+    font-size: 0.875rem;
+    margin-top: 0.6rem;
+    padding: 0;
+    text-align: left;
+    text-decoration: underline;
+}
+
 .step-bible-group {
     border-bottom: 1px solid var(--study-line);
     margin-bottom: 1rem;

@@ -3,7 +3,10 @@
 
     var root = document.documentElement;
     var storageKey = 'jc_step_study_mode';
-    var invitationStorageKey = 'jc_law_hide_study_invitation';
+    var invitationStorageKeys = {
+        step: 'jc_step_hide_study_invitation',
+        law: 'jc_law_hide_study_invitation'
+    };
     var study = false;
     var storageFailed = false;
 
@@ -19,9 +22,11 @@
     }
     root.setAttribute('data-step-view', study ? 'study' : 'read');
     try {
-        if (localStorage.getItem(invitationStorageKey) === '1') {
-            root.setAttribute('data-law-study-invitation-hidden', 'true');
-        }
+        Object.keys(invitationStorageKeys).forEach(function (kind) {
+            if (localStorage.getItem(invitationStorageKeys[kind]) === '1') {
+                root.setAttribute('data-study-invitation-hidden-' + kind, 'true');
+            }
+        });
     } catch (error) {
         console.warn('Could not read the study tools suggestion preference.', error);
     }
@@ -30,18 +35,19 @@
         var controls = document.querySelectorAll('[data-study-mode-toggle]');
         var errorMessages = document.querySelectorAll('[data-study-mode-error]');
         var menu = document.querySelector('.step-section-menu');
-        var invitation = document.querySelector('[data-law-study-invitation]');
+        var invitation = document.querySelector('[data-study-invitation]');
         if (invitation) {
-            invitation.querySelector('[data-law-invitation-close]').addEventListener('click', function () {
+            var invitationKind = invitation.getAttribute('data-study-invitation');
+            invitation.querySelector('[data-study-invitation-close]').addEventListener('click', function () {
                 invitation.hidden = true;
             });
-            invitation.querySelector('[data-law-invitation-hide]').addEventListener('click', function () {
+            invitation.querySelector('[data-study-invitation-hide]').addEventListener('click', function () {
                 try {
-                    localStorage.setItem(invitationStorageKey, '1');
-                    root.setAttribute('data-law-study-invitation-hidden', 'true');
+                    localStorage.setItem(invitationStorageKeys[invitationKind], '1');
+                    root.setAttribute('data-study-invitation-hidden-' + invitationKind, 'true');
                 } catch (error) {
                     console.warn('Could not save the study tools suggestion preference.', error);
-                    invitation.querySelector('[data-law-invitation-error]').hidden = false;
+                    invitation.querySelector('[data-study-invitation-error]').hidden = false;
                 }
             });
         }

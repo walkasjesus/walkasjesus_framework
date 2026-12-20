@@ -43,11 +43,12 @@
     margin: 0.4rem 0 0;
 }
 
-[data-law-study-invitation] {
+[data-study-invitation] {
     padding-right: 2.75rem;
     position: relative;
 }
-[data-law-study-invitation-hidden="true"] [data-law-study-invitation] {
+[data-study-invitation-hidden-law="true"] [data-study-invitation="law"],
+[data-study-invitation-hidden-step="true"] [data-study-invitation="step"] {
     display: none;
 }
 .step-view-close {

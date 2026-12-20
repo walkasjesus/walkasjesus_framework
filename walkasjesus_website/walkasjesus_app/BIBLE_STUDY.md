@@ -38,9 +38,10 @@ dismisses it until reload; the separate hide action remembers the choice in the
 browser's local storage.
 Dictionary search can compare two selected words side by side; selecting a third
 replaces the oldest selection. Turning comparison off keeps the most recent word.
-On Law of Messiah details, the study-tools invitation likewise offers temporary
-or browser-persistent dismissal; the shared study-tools setting remains available
-in the site navigation.
+On step and Law of Messiah details, the shared study-tools invitation offers
+temporary or browser-persistent dismissal, stored separately for each page type.
+Existing Law dismissal preferences remain valid; the shared study-tools setting
+remains available in the site navigation.
 The Bible Study page currently trials the cream/gold Site Settings styling for
 controls, cards, search dialogs and passage previews. Its stylesheet loads only
 on this page. The Law of Messiah listing filter, Scripture action rows and

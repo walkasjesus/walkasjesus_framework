@@ -72,22 +72,27 @@ class DutchTranslationPagesTest(TestCase):
     def setUp(self):
         cache.clear()
 
-    def test_law_study_invitation_can_be_dismissed(self):
+    def test_detail_study_invitations_can_be_dismissed(self):
         for language in ('nl', 'en'):
-            with self.subTest(language=language), override(language):
-                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
-                response = self.client.get(reverse('commandments:law_of_messiah_detail', args=[self.law_id]))
-                soup = BeautifulSoup(response.content, 'html.parser')
-                invitation = soup.select_one('[data-law-study-invitation]')
-                self.assertIsNotNone(invitation.select_one('[data-law-invitation-close]'))
-                self.assertIsNotNone(invitation.select_one('[data-law-invitation-hide]'))
-                self.assertIsNotNone(invitation.select_one('[data-law-invitation-error][hidden]'))
-                self.assertEqual(
-                    invitation.select_one('[data-law-invitation-hide]').get_text(strip=True),
-                    'Deze melding niet meer tonen in deze browser' if language == 'nl'
-                    else 'Do not show this suggestion again in this browser',
-                )
-                self.assertIsNotNone(soup.select_one('.navbar-top-actions [data-study-mode-toggle]'))
+            for page_name, pk, kind in [
+                ('commandments:detail', self.step_id, 'step'),
+                ('commandments:law_of_messiah_detail', self.law_id, 'law'),
+            ]:
+                with self.subTest(language=language, kind=kind), override(language):
+                    self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                    response = self.client.get(reverse(page_name, args=[pk]))
+                    soup = BeautifulSoup(response.content, 'html.parser')
+                    invitation = soup.select_one(f'[data-study-invitation="{kind}"]')
+                    self.assertIsNotNone(invitation)
+                    self.assertIsNotNone(invitation.select_one('[data-study-invitation-close]'))
+                    self.assertIsNotNone(invitation.select_one('[data-study-invitation-hide]'))
+                    self.assertIsNotNone(invitation.select_one('[data-study-invitation-error][hidden]'))
+                    self.assertEqual(
+                        invitation.select_one('[data-study-invitation-hide]').get_text(strip=True),
+                        'Deze melding niet meer tonen in deze browser' if language == 'nl'
+                        else 'Do not show this suggestion again in this browser',
+                    )
+                    self.assertIsNotNone(soup.select_one('.navbar-top-actions [data-study-mode-toggle]'))
 
     @patch('walkasjesus_app.lib.sefaria._topic_index')
     def test_detail_jewish_sources_render_without_loading_sefaria(self, topic_index):

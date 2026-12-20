@@ -8482,7 +8482,7 @@ h1, h2, h3, h4, h5,
   font-size: 70px;
   font-weight: normal;
   color: #fff;
-  font-family: "mufanpfs"; }
+  font-family: "Kalam"; }
   .slider-text .bread span {
     color: #e2b900; }
 
@@ -8796,7 +8796,7 @@ h1, h2, h3, h4, h5,
         position: absolute;
         left: 16px;
         opacity: 0.2;
-        font-family: "mufanpfs";
+        font-family: "Kalam";
         color: #000000; }
         .sermon-wrap .img .number-content h3 {
           text-align: center;
@@ -8810,8 +8810,11 @@ h1, h2, h3, h4, h5,
         border-radius: 5px;
         background-color: white;
         opacity: 0.6;
-        font-family: "mufanpfs";
+        font-family: "Kalam";
+        font-weight: 400;
         color: #000000; }
+      .sermon-wrap .img .text-content h3.step-title {
+        font-size: 1.3125rem; }
       .sermon-wrap .img .text-content .btn-custom {
         border: 1px solid rgba(255, 255, 255, 0.4);
         -webkit-border-radius: 5px;
@@ -9024,7 +9027,7 @@ h1, h2, h3, h4, h5,
   overflow: hidden;
   z-index: 0; }
   .daily-verse .subheading {
-    font-family: "mufanpfs";
+    font-family: "Kalam";
     display: inline-block;
     font-size: 55px;
     color: #fff;
@@ -9032,15 +9035,17 @@ h1, h2, h3, h4, h5,
     margin-top: 30px;
     margin-bottom: 15px;
     text-align: center; }
+  .step-detail-page .daily-verse .subheading {
+    font-size: 41.25px; }
     .daily-verse .subheading-quote p {
-      font-family: "mufanpfs";
+      font-family: "Kalam";
       font-size: 35px;
       color: #e2b900;
       padding-right: 20px;
       line-height: 1.5;
       margin-bottom: 20px; }
       .daily-verse .subheading_lesson{
-        font-family: "mufanpfs";
+        font-family: "Kalam";
         display: inline-block;
         font-size: 55px;
         color: #fff;
@@ -9250,7 +9255,7 @@ textarea.form-control {
     font-weight: 400;
     color: #000000; }
     .ftco-footer .ftco-heading-2.logo {
-      font-family: "mufanpfs";
+      font-family: "Kalam";
       font-size: 30px; }
       .ftco-footer .ftco-heading-2.logo span {
         color: #e2b900; }

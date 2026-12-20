@@ -1,0 +1,153 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from django.test import RequestFactory, TestCase, override_settings
+from PIL import Image
+
+from walkasjesus_app.models import Commandment, LawOfMessiahDrawing, PrimaryBibleReference, Question
+from walkasjesus_app.views.mobile_catalog import mobile_catalog
+from walkasjesus_app.views.mobile_bible import passage_texts
+
+
+class MobileCatalogTests(TestCase):
+    def setUp(self):
+        indexes = {
+            edition: {'Matthew': {(1, 1): f'{edition} text'}}
+            for edition in ('asv', 'statenvertaling', 'openvertaling', 'openvertaling-parafrase')
+        }
+        patcher = patch('walkasjesus_app.views.mobile_catalog.catalog_bibles', return_value=indexes)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        Commandment.objects.bulk_create([
+            Commandment(id=number, title=f'Example step {number}') for number in range(1, 78)
+        ])
+        self.step = Commandment.objects.get(pk=1)
+        Question.objects.create(commandment=self.step, text='Example question?')
+        PrimaryBibleReference.objects.create(
+            commandment=self.step, book='Matthew', begin_chapter=1, begin_verse=1,
+        )
+        LawOfMessiahDrawing.objects.bulk_create([
+            LawOfMessiahDrawing(commandment=self.step, title='Public', url='https://example.org/public',
+                                media_type='book', language='en', target_audience='adults', is_public=True),
+            LawOfMessiahDrawing(commandment=self.step, title='Private', url='https://example.org/private',
+                                media_type='book', language='en', target_audience='adults', is_public=False),
+            LawOfMessiahDrawing(commandment=self.step, title='Children', url='https://example.org/children',
+                                media_type='book', language='en', target_audience='kids', is_public=True),
+            LawOfMessiahDrawing(commandment=self.step, title='Image', url='https://example.org/image',
+                                media_type='picture', language='en', target_audience='any', is_public=True),
+        ])
+
+    def test_complete_public_versioned_catalog(self):
+        response = self.client.get('/api/mobile/v1/catalog/')
+        self.assertEqual(response.status_code, 200)
+        catalog = response.json()
+        self.assertEqual(catalog['schema_version'], 1)
+        self.assertEqual([step['id'] for step in catalog['steps']], list(range(1, 78)))
+        first = catalog['steps'][0]
+        self.assertEqual(first['translations']['en']['title'], 'Example step 1')
+        self.assertTrue(first['translations']['nl']['fallback'])
+        self.assertEqual(first['questions'][0]['en']['text'], 'Example question?')
+        self.assertIn('Matthew', first['references'][0]['display']['en']['text'])
+        self.assertEqual(first['references'][0]['passages']['asv'], '1:1 asv text')
+        self.assertEqual(first['references'][0]['source']['book'], 'Matthew')
+        self.assertEqual([item['title'] for item in first['media']], ['Public'])
+        self.assertIn('/step/1/', first['urls']['en'])
+        self.assertEqual(catalog['revision'], self.client.get('/api/mobile/v1/catalog/').json()['revision'])
+        self.step.title = 'Changed example'
+        self.step.save(update_fields=['title'])
+        self.assertNotEqual(catalog['revision'], self.client.get('/api/mobile/v1/catalog/').json()['revision'])
+
+    def test_missing_step_never_publishes_partial_catalog(self):
+        Commandment.objects.filter(pk=77).delete()
+        self.assertEqual(self.client.get('/api/mobile/v1/catalog/').status_code, 503)
+
+    def test_unavailable_bible_data_fails_export(self):
+        with patch('walkasjesus_app.views.mobile_catalog.catalog_bibles', side_effect=OSError('missing')):
+            with self.assertLogs('walkasjesus_app.views.mobile_catalog', level='ERROR'):
+                self.assertEqual(self.client.get('/api/mobile/v1/catalog/').status_code, 503)
+
+    def test_passages_use_the_selected_edition_numbering_and_report_missing_verses(self):
+        reference = PrimaryBibleReference(book='Psalms', begin_chapter=3, begin_verse=1, end_chapter=3, end_verse=2)
+        indexes = {
+            'asv': {'Psalms': {(3, 1): 'English first', (3, 2): 'English second'}},
+            'openvertaling': {'Psalms': {(3, 1): 'Dutch heading', (3, 2): 'Dutch first'}},
+            'openvertaling-parafrase': {'Psalms': {(3, 1): 'Heading'}},
+            'statenvertaling': {'Psalms': {(3, 1): '', (3, 2): 'Dutch first'}},
+        }
+        result = passage_texts(reference, indexes)
+        self.assertEqual(result['asv'], '3:1 English first\n3:2 English second')
+        self.assertEqual(result['openvertaling'], '3:1 Dutch heading\n3:2 Dutch first')
+        self.assertIsNone(result['openvertaling-parafrase'])
+        self.assertIsNone(result['statenvertaling'])
+
+    def test_incomplete_range_is_not_presented_as_complete(self):
+        reference = PrimaryBibleReference(book='Psalms', begin_chapter=3, begin_verse=1, end_chapter=3, end_verse=3)
+        indexes = {'asv': {'Psalms': {(3, 1): 'first', (3, 3): 'third'}}}
+        self.assertIsNone(passage_texts(reference, indexes)['asv'])
+        reference.end_chapter = 5
+        reference.end_verse = 1
+        indexes['asv']['Psalms'] = {(3, 1): 'first', (5, 1): 'next'}
+        self.assertIsNone(passage_texts(reference, indexes)['asv'])
+
+    def test_export_prefetches_related_data(self):
+        request = RequestFactory().get('/api/mobile/v1/catalog/')
+        with self.assertNumQueries(11):
+            self.assertEqual(mobile_catalog(request).status_code, 200)
+
+    def test_only_permitted_public_drawing_is_exported_with_attribution(self):
+        LawOfMessiahDrawing.objects.bulk_create([
+            LawOfMessiahDrawing(commandment=self.step, author='Other artist', img_url='/media/other.jpg',
+                                media_type='drawing', target_audience='any', is_public=True),
+            LawOfMessiahDrawing(commandment=self.step, author='Jenske Visser', img_url='/media/private.jpg',
+                                media_type='drawing', target_audience='any', is_public=False),
+            LawOfMessiahDrawing(commandment=self.step, author='Jenske Visser', img_url='/media/drawing.jpg',
+                                media_type='drawing', target_audience='any', is_public=True),
+        ])
+        with patch('walkasjesus_app.views.mobile_catalog.media_file_exists', return_value=True):
+            steps = self.client.get('/api/mobile/v1/catalog/').json()['steps']
+        drawing = LawOfMessiahDrawing.objects.get(img_url='/media/drawing.jpg')
+        self.assertEqual(steps[0]['drawing'], {
+            'url': f'http://testserver/api/mobile/v1/drawings/{drawing.pk}/', 'author': 'Jenske Visser',
+        })
+        self.assertIsNone(steps[1]['drawing'])
+
+    def test_drawing_route_checks_access_before_thumbnail_redirect(self):
+        drawing = LawOfMessiahDrawing.objects.create(
+            commandment=self.step, author='Jenske Visser', img_url='/media/drawing.jpg',
+            media_type='drawing', target_audience='any', is_public=True,
+        )
+        url = f'/api/mobile/v1/drawings/{drawing.pk}/'
+        with patch('walkasjesus_app.views.mobile_catalog.media_file_exists', return_value=True), \
+             patch.object(LawOfMessiahDrawing, 'thumbnail_url', return_value='/media/cache/drawing.jpg'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response['Location'], '/media/cache/drawing.jpg')
+            self.assertEqual(response['Cache-Control'], 'no-store')
+            drawing.is_public = False
+            drawing.save(update_fields=['is_public'])
+            self.assertEqual(self.client.get(url).status_code, 404)
+        with patch('walkasjesus_app.views.mobile_catalog.media_file_exists', return_value=False):
+            drawing.is_public = True
+            drawing.save(update_fields=['is_public'])
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_drawing_thumbnail_is_recreated_after_cache_removal(self):
+        with TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
+            image_path = Path(directory) / 'drawing.png'
+            Image.new('RGB', (40, 60), 'red').save(image_path)
+            drawing = LawOfMessiahDrawing.objects.create(
+                commandment=self.step, author='Jenske Visser', img_url='/media/drawing.png',
+                media_type='drawing', target_audience='any', is_public=True,
+            )
+            url = f'/api/mobile/v1/drawings/{drawing.pk}/'
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302)
+            thumbnail = Path(directory) / response['Location'].removeprefix('/media/')
+            self.assertTrue(thumbnail.is_file())
+            for _ in range(2):
+                thumbnail.unlink()
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertEqual(Path(directory) / response['Location'].removeprefix('/media/'), thumbnail)
+                self.assertTrue(thumbnail.is_file())

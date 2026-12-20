@@ -16,8 +16,8 @@
 }
 
 @font-face {
-    font-family: 'mufanpfs';
-    src: url('../fonts/mufanpfs/mufanpfs.otf') format('opentype');
+    font-family: 'Kalam';
+    src: url('../fonts/kalam/Kalam-Regular.ttf') format('truetype');
     font-weight: normal;
     font-style: normal;
   }
@@ -666,7 +666,7 @@ p {
 }
 
 .background-quote span {
-    font-family: "mufanpfs";
+    font-family: "Kalam";
     font-size: 27px;
 }
 
@@ -945,8 +945,8 @@ p {
 
 .commandment_id.law-commandment-id h3 {
     font-size: 30pt;
-    font-family: "mufanpfs";
-    font-weight: bold;
+    font-family: "Kalam";
+    font-weight: normal;
     margin-left: 0px;
     text-align: center;
     padding: 5px 7px;
@@ -1867,8 +1867,8 @@ p {
 
 .commandment_id h4 {
     font-size: 30pt;
-    font-family: "mufanpfs";
-    font-weight: bold;
+    font-family: "Kalam";
+    font-weight: normal;
     margin-left: -5px;
     text-align: center;
     padding: 5px 7px;

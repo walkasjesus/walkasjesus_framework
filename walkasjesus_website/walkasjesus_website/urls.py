@@ -21,6 +21,7 @@ from django.urls import include, path
 from django.views.generic import TemplateView
 
 from walkasjesus_app.sitemaps import CommandmentSitemap, LessonSitemap, StaticViewSitemap
+from walkasjesus_app.views.mobile_catalog import mobile_catalog, mobile_drawing
 
 sitemaps = {
     'static': StaticViewSitemap,
@@ -29,6 +30,8 @@ sitemaps = {
 }
 
 urlpatterns = [
+    path('api/mobile/v1/catalog/', mobile_catalog, name='mobile-catalog'),
+    path('api/mobile/v1/drawings/<int:drawing_id>/', mobile_drawing, name='mobile-drawing'),
     path('', include('walkasjesus_app.urls', namespace='commandments')),
     path('account/', include('account_app.urls', namespace='account')),
     path('rosetta/', include('rosetta.urls')),

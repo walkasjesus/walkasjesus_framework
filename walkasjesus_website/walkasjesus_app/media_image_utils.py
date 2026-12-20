@@ -2,6 +2,7 @@ from pathlib import Path
 from functools import lru_cache
 
 from django.conf import settings
+from sorl.thumbnail import default
 from sorl.thumbnail import get_thumbnail
 
 
@@ -103,5 +104,6 @@ def thumbnail_url_or_placeholder(img_url, geometry='620x877', quality=85):
     thumbnail = get_thumbnail(resolved_path, geometry, quality=quality)
     thumbnail_storage_path = media_url_to_storage_path(thumbnail.url)
     if thumbnail_storage_path and not (Path(settings.MEDIA_ROOT) / thumbnail_storage_path).is_file():
-        thumbnail = get_thumbnail(resolved_path, geometry, quality=quality, force=True)
+        default.kvstore.delete(thumbnail, delete_thumbnails=False)
+        thumbnail = get_thumbnail(resolved_path, geometry, quality=quality)
     return thumbnail.url

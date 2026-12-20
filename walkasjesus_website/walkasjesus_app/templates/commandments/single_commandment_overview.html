@@ -14,7 +14,7 @@
                 {% include "commandments/_media_type_badges.html" with media_type_badges=commandment.media_type_badge_list detail_url=detail_url only %}
             </div>
             <div class="text-content p-4 text-center">
-                <h3>{{ commandment.title }}</h3>
+                <h3 class="step-title">{{ commandment.title }}</h3>
                 <p class="">
                     <a href="{% url 'commandments:detail' commandment.id %}" class="btn-custom p-2 text-center"><span class="icon-play"></span> {% trans 'Discover how?!' %}</a>
                 </p>

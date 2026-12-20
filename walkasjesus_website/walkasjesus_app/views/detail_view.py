@@ -242,7 +242,7 @@ def _enforce_kids_only_media_types(grouped, kids_mode):
     return grouped
 
 
-def _collect_shared_media_by_type(commandment=None, lesson=None):
+def _group_shared_media_by_type(resources):
     grouped = {media_type: [] for media_type in _shared_media_types()}
     seen = set()
 
@@ -260,19 +260,22 @@ def _collect_shared_media_by_type(commandment=None, lesson=None):
             fallback_locator if not (normalized_title or normalized_author) else '',
         )
 
-    query = LawOfMessiahDrawing.objects.none()
-    if commandment is not None:
-        query = query | LawOfMessiahDrawing.objects.filter(commandment=commandment)
-    if lesson is not None:
-        query = query | LawOfMessiahDrawing.objects.filter(lesson=lesson)
-
-    for media in query.filter(is_public=True).distinct().order_by('media_type', 'id'):
+    for media in resources:
         key = media_key(media)
         if key in seen:
             continue
         seen.add(key)
         grouped[media.media_type].append(media)
     return grouped
+
+
+def _collect_shared_media_by_type(commandment=None, lesson=None):
+    query = LawOfMessiahDrawing.objects.none()
+    if commandment is not None:
+        query = query | LawOfMessiahDrawing.objects.filter(commandment=commandment)
+    if lesson is not None:
+        query = query | LawOfMessiahDrawing.objects.filter(lesson=lesson)
+    return _group_shared_media_by_type(query.filter(is_public=True).distinct().order_by('media_type', 'id'))
 
 
 def _apply_shared_media_to_commandment_display(commandment, grouped):

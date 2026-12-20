@@ -1849,6 +1849,8 @@ class BibleStudySearchView(View):
 
         data = api_payload.get('data', {}) if isinstance(api_payload, dict) else {}
         verses = data.get('verses', []) if isinstance(data, dict) else []
+        if mode == 'text' and request.GET.get('page_summary_only') == '1':
+            return JsonResponse({'offset': offset, 'range_label': _search_result_reference_span(verses)})
         results = []
         for verse in verses[:limit]:
             if not isinstance(verse, dict):
@@ -1868,7 +1870,9 @@ class BibleStudySearchView(View):
         for page_number in range(1, page_summary_count + 1):
             page_offset = (page_number - 1) * limit
             page_verses = verses if page_offset == offset else []
-            if page_offset != offset:
+            if page_offset != offset and not (
+                mode == 'text' and request.GET.get('defer_page_summaries') == '1'
+            ):
                 try:
                     summary_payload = _api_bible_search_payload(bible_id, query, limit, page_offset, sort, fuzziness, search_range, request=request, bible=bible)
                     summary_data = summary_payload.get('data', {}) if isinstance(summary_payload, dict) else {}
@@ -2050,10 +2054,21 @@ class BibleStudySearchView(View):
                           if not search_range or self.reference_in_scope(ref, search_range)]
             if sort == 'reverse-canonical':
                 references = list(reversed(references))
+            batch_offset = 0
+            batch_size = limit
+            batched = 'batch_offset' in request.GET or 'batch_size' in request.GET
+            if batched:
+                try:
+                    batch_offset = int(request.GET.get('batch_offset', '0'))
+                    batch_size = int(request.GET.get('batch_size', str(limit)))
+                except ValueError:
+                    return JsonResponse({'error': 'Invalid occurrence batch.'}, status=400)
+                if batch_offset < 0 or batch_offset >= limit or batch_size < 1 or batch_size > limit:
+                    return JsonResponse({'error': 'Invalid occurrence batch.'}, status=400)
             results = []
             verse_sources = {}
             try:
-                for reference in references[offset:offset + limit]:
+                for reference in references[offset + batch_offset:offset + min(limit, batch_offset + batch_size)]:
                     parsed = self.parse_step_reference(reference)
                     if not parsed:
                         raise ValueError('Invalid concordance reference.')
@@ -2120,13 +2135,19 @@ class BibleStudySearchView(View):
                  'range_label': self.occurrence_range_label(references[(number - 1) * limit:number * limit])}
                 for number in range(1, page_count + 1)
             ]
-            return JsonResponse({
+            response = {
                 'mode': 'strongs', 'query': query, 'bible_display_name': _bible_dropdown_label(bible),
                 'results': results, 'total': total, 'verse_count': total, 'page': page,
                 'page_count': page_count, 'pages': pages, 'limit': limit, 'offset': offset,
                 'word_study': {'candidates': candidates, 'dictionary': True} if mode == 'lexicon' else None,
                 'selected_strongs': codes,
-            })
+            }
+            if batched:
+                next_offset = batch_offset + len(results)
+                response['next_batch_offset'] = next_offset if (
+                    len(results) and next_offset < limit and offset + next_offset < total
+                ) else None
+            return JsonResponse(response)
         except ValueError as ex:
             return JsonResponse({'error': str(ex)}, status=400)
         except BibleApiRateLimitExceeded as ex:

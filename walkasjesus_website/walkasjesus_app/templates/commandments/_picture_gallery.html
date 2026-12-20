@@ -1,0 +1,29 @@
+{% load i18n %}
+<div id="detail-picture-carousel" class="carousel slide" data-ride="carousel" aria-label="{% trans 'Pictures' %}">
+    {% if pictures|length > 1 %}
+    <ol class="carousel-indicators" aria-hidden="true">
+        {% for picture in pictures %}
+        <li data-target="#detail-picture-carousel" data-slide-to="{{ forloop.counter0 }}"{% if forloop.first %} class="active"{% endif %}></li>
+        {% endfor %}
+    </ol>
+    {% endif %}
+    <div class="carousel-inner" style="width:97%;height:97%;">
+        {% for picture in pictures %}
+        <div class="carousel-item{% if forloop.first %} active{% endif %}">
+            <img class="d-block w-100" src="{{ picture.img_url }}" alt="{% if picture.title %}{{ picture.title }}{% elif picture.description %}{{ picture.description }}{% else %}{{ picture.author }}{% endif %}" loading="lazy">
+            {% if picture.description %}<p>{{ picture.description }}</p>{% endif %}
+            {% if picture.author %}<p>{% trans 'Photographer' %}: {{ picture.author }}</p>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% if pictures|length > 1 %}
+    <a class="carousel-control-prev" href="#detail-picture-carousel" role="button" data-slide="prev">
+        <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+        <span class="sr-only">{% trans 'Previous' %}</span>
+    </a>
+    <a class="carousel-control-next" href="#detail-picture-carousel" role="button" data-slide="next">
+        <span class="carousel-control-next-icon" aria-hidden="true"></span>
+        <span class="sr-only">{% trans 'Next' %}</span>
+    </a>
+    {% endif %}
+</div>

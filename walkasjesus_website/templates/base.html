@@ -242,7 +242,7 @@
   <!-- loader -->
   <div id="ftco-loader" class="show fullscreen"><svg class="circular" width="48px" height="48px"><circle class="path-bg" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke="#eeeeee"/><circle class="path" cx="24" cy="24" r="22" fill="none" stroke-width="4" stroke-miterlimit="10" stroke="#F96D00"/></svg></div>
 
-  {% cache cache_timeout javascript_v8 %}
+  {% cache cache_timeout javascript_v10 cache_on_language request.LANGUAGE_CODE %}
   <script src="{% static 'js/jquery.min.js' %}"></script>
   <script src="{% static 'js/jquery-migrate-3.0.1.min.js' %}"></script>
   <script src="{% static 'js/popper.min.js' %}"></script>
@@ -271,7 +271,8 @@
   <!-- Global site tag (gtag.js) - Google Analytics -->
   <script type="text/javascript" src="{% static 'js/gtag.js' %}"></script>
 
-  <script src="{% static 'js/customjs.js' %}?v=sefaria-author-tooltip-1"></script>
+  {% include "bible_study/_ui_messages.html" %}
+  <script src="{% static 'js/customjs.js' %}?v=study-i18n-3"></script>
 
   <script>
     if (window.jcInitChangeLanguageModal) {

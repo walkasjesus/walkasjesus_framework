@@ -1,6 +1,6 @@
 from django.db import models
 from django.utils import translation
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext, pgettext_lazy
 
 from walkasjesus_app.media_image_utils import media_file_exists
 from walkasjesus_app.models.commandment_categories import CommandmentCategories
@@ -10,14 +10,14 @@ MEDIA_BADGE_TYPES = ['movie', 'shortmovie', 'wajvideo', 'sermon', 'podcast', 'te
 
 # Singular/plural display labels for each media badge type.
 MEDIA_BADGE_LABELS = {
-    'movie': ('Movie', 'Movies'),
-    'shortmovie': ('Short Movie', 'Short Movies'),
-    'wajvideo': ('WaJVideo', 'WaJVideos'),
-    'sermon': ('Sermon', 'Sermons'),
-    'podcast': ('Podcast', 'Podcasts'),
-    'testimony': ('Testimony', 'Testimonies'),
-    'blog': ('Blog', 'Blogs'),
-    'book': ('Book', 'Books'),
+    'movie': (pgettext_lazy('media type', 'Movie'), pgettext_lazy('media type', 'Movies')),
+    'shortmovie': (pgettext_lazy('media type', 'Short Movie'), pgettext_lazy('media type', 'Short Movies')),
+    'wajvideo': (pgettext_lazy('media type', 'WaJVideo'), pgettext_lazy('media type', 'WaJVideos')),
+    'sermon': (pgettext_lazy('media type', 'Sermon'), pgettext_lazy('media type', 'Sermons')),
+    'podcast': (pgettext_lazy('media type', 'Podcast'), pgettext_lazy('media type', 'Podcasts')),
+    'testimony': (pgettext_lazy('media type', 'Testimony'), pgettext_lazy('media type', 'Testimonies')),
+    'blog': (pgettext_lazy('media type', 'Blog'), pgettext_lazy('media type', 'Blogs')),
+    'book': (pgettext_lazy('media type', 'Book'), pgettext_lazy('media type', 'Books')),
 }
 
 

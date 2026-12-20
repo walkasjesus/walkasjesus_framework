@@ -6,7 +6,11 @@ import requests
 
 
 class PoTranslator:
-    MASK_PATTERN = re.compile(r'%(?:\([^)]+\))?[#0\- +]?(?:\d+|\*)?(?:\.\d+)?[hlL]?[diouxXeEfFgGcrs]|\{\{.*?\}\}|\{%.*?%\}|<[^>]+>', re.DOTALL)
+    MASK_PATTERN = re.compile(
+        r'%%|%(?:\([^)]+\))?[#0\- +]*(?:\d+|\*)?(?:\.\d+)?[hlL]?[diouxXeEfFgGcrs]'
+        r'|\{\{.*?\}\}|\{%.*?%\}|\{(?:[^{}]|\{[^{}]*\})*\}|<[^>]+>',
+        re.DOTALL,
+    )
     MAX_CHUNK_LENGTH = 5500
 
     def _mask_tokens(self, text):
@@ -23,6 +27,8 @@ class PoTranslator:
     def _unmask_tokens(self, text, replacements):
         result = text
         for token, original in replacements:
+            if result.count(token) != 1:
+                raise ValueError(f'Translation did not preserve placeholder {token}')
             result = result.replace(token, original)
         return result
 
@@ -90,18 +96,18 @@ class PoTranslator:
     def translate(self, po_file_path, source_language, destination_language):
         po = polib.pofile(po_file_path)
 
+        for entry in po:
+            if entry.msgid_plural and not entry.obsolete and 'fuzzy' not in entry.flags and not entry.translated():
+                raise ValueError(f'Plural entry requires manual translation: {entry.msgid[:120]}')
+
         entries = [
             entry for entry in po
-            if not entry.obsolete and ('fuzzy' in entry.flags or (not entry.msgstr and not entry.msgstr_plural))
+            if not entry.obsolete and 'fuzzy' not in entry.flags and not entry.msgid_plural and not entry.msgstr
         ]
 
         for entry in entries:
-            try:
-                entry.msgstr = self._translate_text(entry.msgid, source_language, destination_language)
-                if entry.msgstr and 'fuzzy' in entry.flags:
-                    entry.flags.remove('fuzzy')
-            except Exception as ex:
-                print(ex)
-                print(f'Could not translate entry: {entry.msgid[:120]}')
+            entry.msgstr = self._translate_text(entry.msgid, source_language, destination_language)
+            if not entry.msgstr.strip():
+                raise ValueError(f'Empty translation for entry: {entry.msgid[:120]}')
 
         po.save()

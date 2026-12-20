@@ -2,6 +2,10 @@
 
 This repository is the heart of the application which will show all the different components of the Walk as Jesus Application in a fancy Python Framework [Django](https://www.djangoproject.com/)
 
+For component ownership, submodules and feature boundaries, see the
+[project structure guide](docs/project-structure.md). Agent guidance is in
+[Copilot instructions](.github/copilot-instructions.md) and `.github/skills/`.
+
 ## Installation steps to run the application
 
 To run this website on a local machine please run the following steps:

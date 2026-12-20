@@ -655,7 +655,12 @@ autocomplete and Enter-to-open behavior. The other boxes retain independent quer
 text and route directly to their respective search methods on Search or Enter.
 The second box always uses `mode=text`: it searches the first selected translation
 without original-word analysis, candidate filtering, or an alignment warning. The
-word-study checkbox and Search method selector have been removed. Options and Apply
+word-study checkbox and Search method selector have been removed. The
+selected translation and query appear while searching; the current page of verses
+is shown as soon as it arrives, without waiting for the reference ranges of other
+pages. Those ranges are filled in progressively; failures leave results usable and
+show a warning. A newer search or page selection supersedes pending range updates.
+Options and Apply
 apply only to this text search (scope, page size, sorting, fuzziness, exact phrase).
 Dictionary occurrence options reuse the same template and scope controls, with
 independent Bible section/book range, page size and canonical/reverse-canonical
@@ -672,9 +677,13 @@ without `study_scope=all`: dictionary matches are paged locally, and selected
 lemma details use only local Strong's data. Selection changes in this mode do
 not fetch Bible verses. **Search selected words in Bible** explicitly fetches
 occurrences of selected codes in the first selected translation, without
-changing the checkbox preference. Clicking it scrolls to the results area. The
-loading message distinguishes local dictionary searches from Bible occurrence
-searches. The button is disabled when nothing is selected.
+changing the checkbox preference. Clicking it scrolls immediately to the verse
+results (or their loading message), below the dictionary details. In comparison
+mode it scrolls to the uppermost result panel, including when the columns stack. The
+occurrence results show the selected translation and words immediately, then load
+the current page in small batches as verses become available. An error leaves any
+already loaded verses visible. The loading message distinguishes local dictionary
+searches from Bible occurrence searches. The button is disabled when nothing is selected.
 Only this explicit button activates result scrolling and late-detail scroll
 correction. Selecting or deselecting word buttons resets that behavior and restores
 keyboard focus without scrolling. Applying occurrence options searches the same

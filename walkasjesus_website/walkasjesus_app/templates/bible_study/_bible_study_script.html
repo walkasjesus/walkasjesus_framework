@@ -1003,14 +1003,111 @@
       if (!occurrence) {
         $detail.find('.bs-original-word-detail').prepend('<p class="small text-muted">{% trans "Dictionary form (lemma), not a word form from a specific verse. Grammar and letter values can differ in actual verses." as bs_lemma_form_label %}{{ bs_lemma_form_label|escapejs }}</p>');
       }
+      scrollBibleStudyOccurrenceResults(true);
     }).fail(function(xhr) {
-      if (version !== bsWordStudyVersion) { return; }
+      if (version !== bsWordStudyVersion || !$.contains(document, $detail[0])) { return; }
       $detail.find('.bs-original-word-detail').text((xhr.responseJSON || {}).error || '{% trans "Original-word analysis is unavailable right now." as bs_word_study_error %}{{ bs_word_study_error|escapejs }}');
+      scrollBibleStudyOccurrenceResults(true);
     });
+  }
+
+  function bibleStudyOccurrenceScrollTarget() {
+    var $results = $('#bs-word-search-results');
+    var comparisonTargets = $results.find('#bs-search-word-study .bs-comparison-results').get();
+    return comparisonTargets.reduce(function(upper, target) {
+      return !upper || target.getBoundingClientRect().top < upper.getBoundingClientRect().top ? target : upper;
+    }, null) || $results.children().not('#bs-search-word-study').first()[0];
+  }
+
+  function scrollBibleStudyOccurrenceResults(onlyIfActive) {
+    window.WAJBibleStudyPanels.scrollToSearchResult(bibleStudyOccurrenceScrollTarget, onlyIfActive);
   }
 
   function scrollBibleStudySearchResults(onlyIfActive) {
     window.WAJBibleStudyPanels.scrollToSearchResult(document.getElementById('bs-word-search-results'), onlyIfActive);
+  }
+
+  function occurrenceLoadingHtml(query, bibleId, codes, comparing) {
+    var words = codes.map(function(code) {
+      var candidate = bsDictionaryCandidates[code] || {};
+      return '<em>' + escapeHtml(code) + '</em>' + (candidate.lemma
+        ? ' - <span class="' + (candidate.language === 'Hebrew' ? 'bs-original-language-hbo' : 'bs-original-language-grc') + '">' +
+          escapeHtml(candidate.lemma) + '</span>' : '');
+    }).join(' · ');
+    return wordSearchLoadingHtml(query, bibleId, words,
+      '{% trans "Searching Bible verses containing the selected Strong’s words…" as bs_occurrence_batch_loading %}{{ bs_occurrence_batch_loading|escapejs }}', comparing);
+  }
+
+  function wordSearchLoadingHtml(query, bibleId, words, loadingText, comparing) {
+    var bible = selectedBibleDescriptors().filter(function(item) { return item.id === bibleId; })[0];
+    return '<div class="bs-word-search-panel"><div class="bs-word-search-panel-head"><span class="bible-study-translation-title">' +
+      '{% trans "Search results" %}' + (bible ? ' · ' + escapeHtml(bible.displayName) : '') + '</span>' +
+      (comparing ? '' : '<button type="button" class="bs-word-search-close-btn" aria-label="{% trans "Close search results" %}" title="{% trans "Close search results" %}"><i class="fa fa-times" aria-hidden="true"></i></button>') +
+      '</div><div class="bs-word-search-summary"><div><strong>' + escapeHtml(query) + '</strong>' +
+      (words ? ' - ' + words : '') + '</div></div><p class="mb-0 text-muted" role="status"><i class="fa fa-spinner fa-spin mr-1"></i>' +
+      escapeHtml(loadingText) + '</p></div>';
+  }
+
+  function loadTextSearchPageRanges(requestData, payload, version, $target) {
+    var $pages = $target.children('.bs-word-search-panel').find('.bs-word-search-pages');
+    if (!$pages.length) { return; }
+    var pending = (payload.pages || []).filter(function(item) { return !item.current; });
+    function next() {
+      if (!pending.length || version !== bsWordSearchVersion || !$.contains(document, $pages[0])) { return; }
+      var item = pending.shift();
+      $.ajax({
+        url: bibleStudySearchUrl(), dataType: 'json',
+        data: $.extend({}, requestData, {offset: item.offset, page_summary_only: 1})
+      }).done(function(summary) {
+        if (version !== bsWordSearchVersion || !$.contains(document, $pages[0])) { return; }
+        if (summary.range_label) {
+          $pages.find('.bs-word-search-page-btn').filter(function() {
+            return String($(this).attr('data-search-offset')) === String(item.offset);
+          }).text(String(item.page) + '. ' + summary.range_label);
+        }
+        next();
+      }).fail(function(xhr) {
+        if (version !== bsWordSearchVersion || !$.contains(document, $pages[0])) { return; }
+        if (!$pages.siblings('.bs-page-range-error').length) {
+          var message = '{% trans "Some page ranges could not be loaded." as bs_page_range_error %}{{ bs_page_range_error|escapejs }}';
+          if ((xhr.responseJSON || {}).error) { message += ' ' + xhr.responseJSON.error; }
+          $pages.after($('<div class="alert alert-warning small bs-page-range-error" role="alert"></div>').text(message));
+        }
+      });
+    }
+    next();
+  }
+
+  function occurrenceLoadingStatus() {
+    return '<p class="mb-0 text-muted bs-occurrence-loading" role="status"><i class="fa fa-spinner fa-spin mr-1"></i>' +
+      '{% trans "Loading remaining verses…" as bs_occurrence_remaining %}{{ bs_occurrence_remaining|escapejs }}</p>';
+  }
+
+  function loadMoreOccurrenceResults(requestData, payload, $target, isCurrent) {
+    if (payload.next_batch_offset == null || !isCurrent()) { return; }
+    var $panel = $target.children('.bs-word-search-panel').last();
+    if (!$panel.length) { return; }
+    $panel.append(occurrenceLoadingStatus());
+    $.ajax({
+      url: bibleStudySearchUrl(), dataType: 'json',
+      data: $.extend({}, requestData, {
+        batch_offset: payload.next_batch_offset,
+        batch_size: Math.min(5, requestData.limit - payload.next_batch_offset)
+      })
+    }).done(function(nextPayload) {
+      if (!isCurrent() || !$.contains(document, $panel[0])) { return; }
+      var $batch = $('<div></div>');
+      renderBibleStudySearchResults(nextPayload, false, $batch);
+      $panel.find('.bs-occurrence-loading').remove();
+      $panel.append($batch.find('.bs-word-search-result'));
+      loadMoreOccurrenceResults(requestData, nextPayload, $target, isCurrent);
+    }).fail(function(xhr) {
+      if (!isCurrent() || !$.contains(document, $panel[0])) { return; }
+      $panel.find('.bs-occurrence-loading').remove();
+      var error = (xhr.responseJSON || {}).error || '{% trans "Search is not available for this translation right now." %}';
+      $panel.append($('<div class="alert alert-warning mb-0" role="alert"></div>').text(
+        '{% trans "Some verses could not be loaded. Search again to retry." as bs_occurrence_partial_error %}{{ bs_occurrence_partial_error|escapejs }}' + ' ' + error));
+    });
   }
 
   function loadDictionaryComparisonResults(code, offset, searchVersion) {
@@ -1020,31 +1117,43 @@
     if (!$target.length) { return; }
     var requestVersion = (bsComparisonRequestVersions[code] || 0) + 1;
     bsComparisonRequestVersions[code] = requestVersion;
-    $target.html('<p class="text-muted"><i class="fa fa-spinner fa-spin mr-1"></i>{% trans "Searching Bible verses containing the selected Strong’s words…" as bs_comparison_loading %}{{ bs_comparison_loading|escapejs }}</p>');
+    $target.html(occurrenceLoadingHtml(bsLastWordSearch.query, bsLastWordSearch.bibleId, [code], true));
+    var requestData = {
+      mode: 'lexicon', original_language: bsLastWordSearch.originalLanguage,
+      bible_id: bsLastWordSearch.bibleId, query: bsLastWordSearch.query,
+      limit: bsLastWordSearch.limit, offset: offset, sort: bsLastWordSearch.sort,
+      range: bsLastWordSearch.range, study_scope: 'all', selected_strongs: code,
+      batch_offset: 0, batch_size: 1
+    };
+    function isCurrent() {
+      return searchVersion === bsWordSearchVersion && bsComparisonRequestVersions[code] === requestVersion &&
+        $.contains(document, $target[0]);
+    }
     $.ajax({
       url: bibleStudySearchUrl(), dataType: 'json',
-      data: {
-        mode: 'lexicon', original_language: bsLastWordSearch.originalLanguage,
-        bible_id: bsLastWordSearch.bibleId, query: bsLastWordSearch.query,
-        limit: bsLastWordSearch.limit, offset: offset, sort: bsLastWordSearch.sort,
-        range: bsLastWordSearch.range, study_scope: 'all', selected_strongs: code
-      }
+      data: requestData
     }).done(function(payload) {
-      if (searchVersion !== bsWordSearchVersion || bsComparisonRequestVersions[code] !== requestVersion ||
-          !$.contains(document, $target[0])) { return; }
+      if (!isCurrent()) { return; }
       renderBibleStudySearchResults(payload, false, $target);
+      loadMoreOccurrenceResults(requestData, payload, $target, isCurrent);
+      scrollBibleStudyOccurrenceResults(true);
     }).fail(function(xhr) {
-      if (searchVersion !== bsWordSearchVersion || bsComparisonRequestVersions[code] !== requestVersion ||
-          !$.contains(document, $target[0])) { return; }
+      if (!isCurrent()) { return; }
       $target.html($('<div class="alert alert-warning mb-0" role="alert"></div>').text(
         (xhr.responseJSON || {}).error || '{% trans "Search is not available for this translation right now." %}'));
+      scrollBibleStudyOccurrenceResults(true);
     });
   }
 
-  function runBibleStudyWordSearch(offset, preserveSelection, scrollToResults) {
+  function runBibleStudyWordSearch(offset, preserveSelection, scrollToResults, scrollToOccurrences) {
+    window.WAJBibleStudyPanels.cancelSearchResultScroll(bibleStudyOccurrenceScrollTarget);
+    function scrollRequestedResults(onlyIfActive) {
+      if (scrollToOccurrences) { scrollBibleStudyOccurrenceResults(onlyIfActive); }
+      else { scrollBibleStudySearchResults(onlyIfActive); }
+    }
     if (preserveSelection && bsAllWordSearchPayload) {
       renderCompleteWordSearch(offset || 0);
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollRequestedResults(); }
       return;
     }
     if (!preserveSelection) {
@@ -1068,17 +1177,17 @@
     $target.attr('data-search-kind', options.mode);
     if (options.mode === 'lexicon' && !options.originalLanguage) {
       $target.html('<div class="alert alert-warning mb-0">{% trans "Select Hebrew, Greek or both before searching the dictionary." as bs_dictionary_language_required %}{{ bs_dictionary_language_required|escapejs }}</div>');
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollRequestedResults(); }
       return;
     }
     if (!query) {
       $target.html('<div class="alert alert-warning mb-0">{% trans "Enter one or more words to search." %}</div>');
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollRequestedResults(); }
       return;
     }
     if (!endpoint || !firstBible || !firstBible.id) {
       $target.html('<div class="alert alert-warning mb-0">{% trans "Choose a first translation before searching." %}</div>');
-      if (scrollToResults) { scrollBibleStudySearchResults(); }
+      if (scrollToResults) { scrollRequestedResults(); }
       return;
     }
 
@@ -1087,14 +1196,19 @@
         ? '{% trans "Searching Bible verses containing the selected Strong’s words…" as bs_dictionary_bible_loading %}{{ bs_dictionary_bible_loading|escapejs }}'
         : '{% trans "Searching related words in Strong's Dictionary…" as bs_dictionary_loading %}{{ bs_dictionary_loading|escapejs }}')
       : '{% trans "Searching the first selected translation…" as bs_verse_loading %}{{ bs_verse_loading|escapejs }}';
-    var loadingHtml = '<div class="bs-word-search-panel"><div class="bs-word-search-panel-head"><span class="bible-study-translation-title">{% trans "Search results" %}</span><button type="button" class="bs-word-search-close-btn" aria-label="{% trans "Close search results" %}" title="{% trans "Close search results" %}"><i class="fa fa-times" aria-hidden="true"></i></button></div><p class="mb-0 text-muted"><i class="fa fa-spinner fa-spin mr-1"></i>' + escapeHtml(loadingText) + '</p></div>';
+    var occurrenceSearch = options.mode === 'lexicon' && options.searchBible;
+    var selectedCodes = Object.keys(bsWordSelection || {}).filter(function(code) { return bsWordSelection[code]; });
+    var loadingHtml = occurrenceSearch
+      ? occurrenceLoadingHtml(query, firstBible.id, selectedCodes, false)
+      : options.mode === 'text' ? wordSearchLoadingHtml(query, firstBible.id, '', loadingText, false)
+      : '<div class="bs-word-search-panel"><div class="bs-word-search-panel-head"><span class="bible-study-translation-title">{% trans "Search results" %}</span><button type="button" class="bs-word-search-close-btn" aria-label="{% trans "Close search results" %}" title="{% trans "Close search results" %}"><i class="fa fa-times" aria-hidden="true"></i></button></div><p class="mb-0 text-muted"><i class="fa fa-spinner fa-spin mr-1"></i>' + escapeHtml(loadingText) + '</p></div>';
     if (preserveSelection) {
       $target.children().not('#bs-search-word-study').remove();
       $target.append(loadingHtml);
     } else {
       $target.html(loadingHtml);
     }
-    if (scrollToResults) { scrollBibleStudySearchResults(); }
+    if (scrollToResults) { scrollRequestedResults(); }
     bsLastWordSearch = $.extend({
       bibleId: firstBible.id,
       query: query
@@ -1106,27 +1220,29 @@
       bsDictionarySelectionOrder.forEach(function(code) {
         loadDictionaryComparisonResults(code, 0, version);
       });
-      if (scrollToResults) { scrollBibleStudySearchResults(true); }
+      if (scrollToResults) { scrollRequestedResults(true); }
       return;
     }
+    var requestData = $.extend({
+      mode: options.mode,
+      original_language: options.originalLanguage,
+      bible_id: firstBible.id,
+      query: options.mode === 'lexicon' ? query : bsSearchEffectiveQuery(query, options.exactPhrase),
+      limit: options.limit,
+      offset: options.offset,
+      sort: options.sort,
+      fuzziness: options.fuzziness,
+      range: options.range,
+      study_scope: options.mode === 'lexicon' && !options.searchBible ? 'dictionary' : 'all'
+    }, bsWordSelection === null ? {} : {
+      selected_strongs: selectedCodes.join(',')
+    }, occurrenceSearch ? {batch_offset: 0, batch_size: 1} :
+      options.mode === 'text' ? {defer_page_summaries: 1} : {});
     $.ajax({
       type: 'GET',
       url: endpoint,
       dataType: 'json',
-      data: $.extend({
-        mode: options.mode,
-        original_language: options.originalLanguage,
-        bible_id: firstBible.id,
-        query: options.mode === 'lexicon' ? query : bsSearchEffectiveQuery(query, options.exactPhrase),
-        limit: options.limit,
-        offset: options.offset,
-        sort: options.sort,
-        fuzziness: options.fuzziness,
-        range: options.range,
-        study_scope: options.mode === 'lexicon' && !options.searchBible ? 'dictionary' : 'all'
-      }, bsWordSelection === null ? {} : {
-        selected_strongs: Object.keys(bsWordSelection).filter(function(code) { return bsWordSelection[code]; }).join(',')
-      })
+      data: requestData
     }).done(function(payload) {
       if (version !== bsWordSearchVersion) { return; }
       if (options.mode === 'lexicon' && options.searchBible && bsDictionaryCompare && payload.word_study) {
@@ -1136,15 +1252,25 @@
         var $comparisonTarget = $('#bs-search-word-study .bs-comparison-results').filter(function() {
           return $(this).attr('data-code') === firstCode;
         });
-        if ($comparisonTarget.length) { renderBibleStudySearchResults(payload, false, $comparisonTarget); }
-        if (scrollToResults) { scrollBibleStudySearchResults(true); }
+        if ($comparisonTarget.length) {
+          renderBibleStudySearchResults(payload, false, $comparisonTarget);
+          loadMoreOccurrenceResults(requestData, payload, $comparisonTarget, function() {
+            return version === bsWordSearchVersion && $.contains(document, $comparisonTarget[0]);
+          });
+        }
+        if (scrollToResults) { scrollRequestedResults(true); }
         return;
       }
       if (payload.all_results) {
         bsAllWordSearchPayload = payload;
         renderCompleteWordSearch(options.offset);
       } else { renderBibleStudySearchResults(payload || {}, scrollToResults); }
-      if (scrollToResults) { scrollBibleStudySearchResults(true); }
+      if (occurrenceSearch) {
+        loadMoreOccurrenceResults(requestData, payload, $target, function() { return version === bsWordSearchVersion; });
+      } else if (options.mode === 'text') {
+        loadTextSearchPageRanges(requestData, payload, version, $target);
+      }
+      if (scrollToResults) { scrollRequestedResults(true); }
     }).fail(function(xhr) {
       if (version !== bsWordSearchVersion) { return; }
       var message = '{% trans "Search is not available for this translation right now." %}';
@@ -1157,11 +1283,12 @@
       } else {
         $target.html('<div class="alert alert-warning mb-0">' + escapeHtml(message) + '</div>');
       }
-      if (scrollToResults) { scrollBibleStudySearchResults(true); }
+      if (scrollToResults) { scrollRequestedResults(true); }
     });
   }
 
   $(document).on('click', '.bible-study-shell .bs-word-search-close-btn', function() {
+    window.WAJBibleStudyPanels.cancelSearchResultScroll(bibleStudyOccurrenceScrollTarget);
     ++bsWordSearchVersion;
     ++bsWordStudyVersion;
     $('#bs-word-search-results').empty();
@@ -1219,7 +1346,7 @@
     $.extend(bsLastWordSearch, bsDictionaryBibleOptions());
     bsLastWordSearch.searchBible = true;
     bsWordFocusCode = null;
-    runBibleStudyWordSearch(0, true, true);
+    runBibleStudyWordSearch(0, true, true, true);
   });
 
   $(document).on('change', '.bible-study-shell #bs-dictionary-search-bible', function() {
@@ -2066,10 +2193,10 @@
       }
       var hint = '{% trans "Show the original word and its Strong&#39;s details" as bsi18n_aligned_hint %}{{ bsi18n_aligned_hint|escapejs }}';
       if (token.inferred) {
-        var isDutch = String($('.bible-study-shell').data('commentary-language') || '').slice(0, 2) === 'nl';
-        hint += isDutch
-          ? ' · Afgeleide koppeling (' + (token.confidence === 'high' ? 'overeenstemming tussen bronnen' : 'één bron') + '): '
-          : ' · Inferred link (' + (token.confidence === 'high' ? 'sources agree' : 'one source') + '): ';
+        var linkHint = token.confidence === 'high'
+          ? '{% translate "Inferred link (sources agree)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'
+          : '{% translate "Inferred link (one source)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}';
+        hint += ' · ' + linkHint + ': ';
         hint += (token.sources || []).join(' / ');
       }
       parts.push('<span class="bs-aligned-word' + (token.inferred ? ' bs-aligned-word-inferred' : '') + '" data-verse="' + escapeHtml(String(verseNumber)) +

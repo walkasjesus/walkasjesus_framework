@@ -226,6 +226,48 @@ class ReverseWordStudyTestCase(SimpleTestCase):
 
 
 class ReverseWordStudyEndpointTestCase(SimpleTestCase):
+    @patch('walkasjesus_app.views.bible_study_view._api_bible_search_payload')
+    def test_text_search_can_defer_other_page_ranges(self, api_search):
+        api_search.return_value = {'data': {'total': 24, 'verses': [
+            {'id': 'GEN.1.11', 'reference': 'Gen.1:11', 'text': 'tree'},
+            {'id': 'GEN.1.12', 'reference': 'Gen.1:12', 'text': 'tree'},
+        ]}}
+        response = self.get(query='tree', mode='text', limit=10, offset=10,
+                            defer_page_summaries='1', sort='reverse-canonical', range='GEN')
+        self.assertEqual(response.status_code, 200)
+        payload = json.loads(response.content)
+        self.assertEqual([result['reference'] for result in payload['results']], ['Gen.1:11', 'Gen.1:12'])
+        self.assertEqual([page['range_label'] for page in payload['pages']], ['', 'Gen.1:11–Gen.1:12', ''])
+        self.assertEqual((payload['page'], payload['page_count'], payload['total']), (2, 3, 24))
+        api_search.assert_called_once()
+
+        api_search.reset_mock()
+        response = self.get(query='tree', mode='text', limit=10, offset=20,
+                            page_summary_only='1', sort='reverse-canonical', range='GEN')
+        self.assertEqual(json.loads(response.content), {'offset': 20, 'range_label': 'Gen.1:11–Gen.1:12'})
+        api_search.assert_called_once()
+        self.assertEqual(api_search.call_args.args[3:7], (20, 'reverse-canonical', 'AUTO', 'GEN'))
+
+    @patch('walkasjesus_app.views.bible_study_view._api_bible_search_payload')
+    def test_text_search_default_still_includes_other_page_ranges(self, api_search):
+        api_search.side_effect = [
+            {'data': {'total': 21, 'verses': [{'reference': 'Gen.1:1'}]}},
+            {'data': {'verses': [{'reference': 'Gen.1:11'}]}},
+            {'data': {'verses': [{'reference': 'Gen.1:21'}]}},
+        ]
+        response = self.get(query='tree', mode='text', limit=10)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([page['range_label'] for page in json.loads(response.content)['pages']],
+                         ['Gen.1:1', 'Gen.1:11', 'Gen.1:21'])
+        self.assertEqual([call.args[3] for call in api_search.call_args_list], [0, 10, 20])
+
+    @patch('walkasjesus_app.views.bible_study_view._api_bible_search_payload')
+    def test_text_page_range_reports_rate_limit(self, api_search):
+        api_search.side_effect = BibleApiRateLimitExceeded('Daily limit reached', 10, 10)
+        response = self.get(query='tree', mode='text', page_summary_only='1', offset=10)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(json.loads(response.content)['error'], 'Daily limit reached')
+
     @patch('walkasjesus_app.views.bible_study_view._record_bible_usage_for_sources')
     @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
     @patch('walkasjesus_app.views.bible_study_view.strongs_occurrence_references', return_value=['Hos.2:1'])
@@ -421,6 +463,31 @@ class ReverseWordStudyEndpointTestCase(SimpleTestCase):
             self.assertEqual(no_occurrences.status_code, 200)
             self.assertEqual(json.loads(no_occurrences.content)['total'], 0)
             self.assertEqual(json.loads(no_occurrences.content)['selected_strongs'], ['H6086'])
+
+    @patch('walkasjesus_app.views.bible_study_view._record_bible_usage_for_sources')
+    @patch('walkasjesus_app.views.bible_study_view.consume_bible_api_quota')
+    @patch('walkasjesus_app.views.bible_study_view.strongs_occurrence_references')
+    @patch('walkasjesus_app.views.bible_study_view.search_strongs_dictionary')
+    def test_occurrence_batches_preserve_page_and_only_fetch_each_verse_once(self, dictionary, references, quota, record):
+        dictionary.return_value = [{'strongs_number': 'H6086', 'lemma': 'tree'}]
+        references.return_value = [f'Gen.1:{index}' for index in range(1, 8)]
+        self.bible.verses = Mock(return_value='A verse about a tree.')
+        with self.settings(DISABLE_CACHE_FOR_DEBUG=True):
+            common = {'query': 'tree', 'mode': 'lexicon', 'study_scope': 'all',
+                      'selected_strongs': 'H6086', 'limit': 4, 'offset': 4,
+                      'sort': 'reverse-canonical'}
+            first = json.loads(self.get(**common, batch_offset=0, batch_size=1).content)
+            second = json.loads(self.get(**common, batch_offset=1, batch_size=3).content)
+            self.assertEqual([item['reference'] for item in first['results']], ['Gen.1:3'])
+            self.assertEqual([item['reference'] for item in second['results']], ['Gen.1:2', 'Gen.1:1'])
+            self.assertEqual(first['next_batch_offset'], 1)
+            self.assertIsNone(second['next_batch_offset'])
+            self.assertEqual(first['total'], 7)
+            self.assertEqual(first['page'], 2)
+            self.assertEqual(first['pages'], second['pages'])
+            self.assertEqual(self.bible.verses.call_count, 3)
+            self.assertEqual(self.get(**common, batch_offset=4, batch_size=1).status_code, 400)
+            self.assertEqual(self.get(**common, batch_offset=0, batch_size=5).status_code, 400)
 
     def test_occurrence_details_preserve_verse_morphology(self):
         response = self.get(query='H2416', mode='detail', book='Genesis', chapter=1, verse=20, word_index=6)

@@ -45,6 +45,27 @@ Never silently change a third-party snapshot.
 | `walkasjesus_website/data/strongs/` | Third-party Greek/Hebrew Strong's dictionaries and associated source/build files; examine the relevant source's own terms. |
 | `walkasjesus_website/data/ncv_data/` | Third-party versioned Nederlandse Concordante Vertaling data, including SQLite datasets. Consult its documentation and clarify rights before use. |
 
+### Law of Messiah translations
+
+The separate [Law of Messiah framework](https://github.com/walkasjesus/lawofmessiah_framework)
+and [Law of Messiah translations](https://github.com/walkasjesus/lawofmessiah_translations)
+projects own the Law of Messiah content-translation workflow. The latter is
+distinct from this website's UI translation submodule. Its current README
+explicitly excludes Rudolph/Juster commentary bodies from its locale catalog;
+the other framework also currently translates those bodies dynamically. Neither
+project currently supplies a confirmed shared commentary-translation source.
+
+For future integration, check the scope of any specific permission alongside
+the public license, including the websites, languages, translation provider,
+caching and redistribution involved. Establish a versioned source and interface
+in the owning projects. Consume that source here rather than maintain another
+translator; retain author attribution, original text and translation/review
+status. Permission to republish the original alone does not establish
+translation rights, but a separate grant may cover specific translations.
+Until the source and applicable rights are established, the existing runtime
+behavior in `walkasjesus_app/models/law_of_messiah.py` remains a separate
+implementation and should not be mistaken for that integration.
+
 Other sources under `walkasjesus_website/data/` are not necessarily
 submodules: `ogw_reference/` is a framework-maintained local reference dataset
 with documented provenance and reproducible import; the Git-ignored

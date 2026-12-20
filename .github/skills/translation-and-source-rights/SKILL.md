@@ -41,3 +41,21 @@ description: Add user-facing strings or Bible, commentary, media or other third-
 3. Add appropriate tests for attribution and access restrictions. If terms
    are missing or unclear, ask before incorporating the material; do not invent
    a license or silently omit a notice.
+
+## Law of Messiah book commentary
+
+- Treat Rudolph, Juster and classical-commentator text from the Law of Messiah
+  source as a separate content workflow, not ordinary website UI translation or
+  the Bible Study commentary panels. Coordinate its translation and publication
+  through the separate Law of Messiah projects; see `docs/project-structure.md`.
+- The existing Law of Messiah translation catalog explicitly excludes these
+  commentary bodies. Do not assume it already provides them, or copy them into
+  the website's generic PO catalog. Establish an authoritative, versioned source
+  and integration contract before replacing the current runtime translation.
+- Permission to republish original material does not by itself establish
+  permission to translate, send it to a translation provider, or redistribute
+  translations. Check any specific grant separately from the public license and
+  verify its scope for the intended websites, languages, provider and reuse.
+  Resolve any remaining rights or attribution uncertainty before creating,
+  importing, caching or publishing translations.
+  Preserve the original and distinguish translated text and review status.

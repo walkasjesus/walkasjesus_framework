@@ -26,6 +26,9 @@ the relevant submodule's own documentation too.
   other third-party data before copying, translating, caching or redistributing
   it. Preserve all required notices and make attribution visible where the
   license requires. If rights or attribution are uncertain, ask before use.
+- Law of Messiah book commentary translations belong to the separate Law of
+  Messiah projects, not this website's generic translation workflow. See
+  `docs/project-structure.md` for the current integration gap and rights checks.
 - Match existing public UI components, colors, typography, hover/focus states
   and accessibility. Ask before an intentional visual departure. Check visual
   changes in the browser at desktop and mobile widths; when changing mobile

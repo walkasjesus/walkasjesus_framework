@@ -4,12 +4,19 @@
 #
 # Find more info on [walkasjesus_translations/README.md](https://github.com/walkasjesus/walkasjesus_translations/blob/master/README.md)
 
+set -eo pipefail
+
 if [[ -f ./venv/Scripts/activate ]]; then
 	source ./venv/Scripts/activate
 elif [[ -f ./venv/bin/activate ]]; then 
 	source ./venv/bin/activate
 else
 	echo "ERROR: cannot find environment binary"
+	exit 1
+fi
+
+if ! python3 manage.py help prune_law_commentary_po_entries > /dev/null 2>&1; then
+	echo "ERROR: Required catalog safety command is unavailable; no catalogs were changed." >&2
 	exit 1
 fi
 

@@ -312,17 +312,16 @@
         if (!parts.length) {
           return escapeHtml(fallback);
         }
-        var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
         return parts.map(function(part) {
           var role = ['grammatical', 'root'].indexOf(part.role) >= 0 ? ' bs-hebrew-part-' + part.role : '';
           var title = part.user_selected
-            ? (isDutch ? 'Zelf gekozen betekenis; niet noodzakelijk passend in deze context.' : 'User-selected meaning; not necessarily appropriate in this context.')
+            ? ('{% translate "User-selected meaning; not necessarily appropriate in this context." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
             : part.inferred
-            ? (isDutch ? 'Afgeleid uit de Hebreeuwse grammatica; niet afzonderlijk gekoppeld in de vertaling.' : 'Inferred from Hebrew grammar; not separately linked in the translation.')
+            ? ('{% translate "Inferred from Hebrew grammar; not separately linked in the translation." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
             : part.adjacent
-              ? (isDutch ? 'OpenVertaling: aansluitend woord, niet afzonderlijk gekoppeld.' : 'OpenVertaling: adjacent word, not separately linked.')
+              ? ('{% translate "OpenVertaling: adjacent word, not separately linked." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
               : part.realigned
-                ? (isDutch ? 'KJV-woordgroep gesplitst op basis van Hebreeuwse context en grammatica.' : 'KJV word group split using Hebrew context and grammar.')
+                ? ('{% translate "KJV word group split using Hebrew context and grammar." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
                 : String(word.display_gloss_source || '');
           return '<span class="' + role.trim() + '" title="' + escapeHtml(title) + '">' + escapeHtml(String(part.text || '')) + '</span>';
         }).join(' ');
@@ -399,28 +398,28 @@
           '<p class="small text-muted mb-0 mt-2">{% trans "Traditional picture associations are interpretive background, not a translation of the word." %}</p></details>';
       }
 
-      function grammarTermHtml(value, isDutch) {
+      function grammarTermHtml(value) {
         var text = String(value || '');
         var key = text.toLowerCase().split(' (')[0];
         var terms = {
-          'status constructus': ['Bij naamwoorden verbindt deze vorm het woord met een volgend woord of een achtervoegsel, vaak als “van” of een bezitsrelatie. Bijvoorbeeld: “huis van de koning”. Bij een infinitief is het een vorm die ook met voorzetsels of achtervoegsels voorkomt.', 'For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes.'],
-          'construct': ['Bij naamwoorden verbindt deze vorm het woord met een volgend woord of een achtervoegsel, vaak als “van” of een bezitsrelatie. Bijvoorbeeld: “huis van de koning”. Bij een infinitief is het een vorm die ook met voorzetsels of achtervoegsels voorkomt.', 'For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes.'],
-          'status absolutus': ['Bij naamwoorden de gewone, niet-constructe vorm; bij een infinitief een aparte werkwoordsvorm. Het betekent niet dat de betekenis absoluut is.', 'For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute.'],
-          'absolute': ['Bij naamwoorden de gewone, niet-constructe vorm; bij een infinitief een aparte werkwoordsvorm. Het betekent niet dat de betekenis absoluut is.', 'For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute.'],
-          'status emphaticus': ['Een Aramese naamwoordsvorm die vaak bepaaldheid aanduidt; de precieze betekenis hangt af van de context.', 'An Aramaic noun form often marking definiteness; its exact meaning depends on context.'],
-          'emphatic': ['Een Aramese naamwoordsvorm die vaak bepaaldheid aanduidt; de precieze betekenis hangt af van de context.', 'An Aramaic noun form often marking definiteness; its exact meaning depends on context.'],
-          'imperfectum': ['Een werkwoordsvorm die vaak een onvoltooide handeling beschrijft. De tijd en betekenis hangen af van de context.', 'A verb form often describing an incomplete action. Its time and meaning depend on context.'],
-          'imperfect': ['Een werkwoordsvorm die vaak een onvoltooide handeling beschrijft. De tijd en betekenis hangen af van de context.', 'A verb form often describing an incomplete action. Its time and meaning depend on context.'],
-          'perfectum': ['Een werkwoordsvorm die vaak een handeling als voltooid beschrijft. Dit betekent niet automatisch verleden tijd.', 'A verb form often presenting an action as complete. It does not automatically mean past tense.'],
-          'perfect': ['Een werkwoordsvorm die vaak een handeling als voltooid beschrijft. Dit betekent niet automatisch verleden tijd.', 'A verb form often presenting an action as complete. It does not automatically mean past tense.'],
-          'infinitief': ['Een onbepaalde werkwoordsvorm, zoals “gaan”; zonder zelfstandig aangeduide persoon.', 'A non-finite verb form, such as “to go”, without a person specified by the form itself.'],
-          'infinitive': ['Een onbepaalde werkwoordsvorm, zoals “gaan”; zonder zelfstandig aangeduide persoon.', 'A non-finite verb form, such as “to go”, without a person specified by the form itself.'],
-          'deelwoord': ['Een werkwoordsvorm die een handeling of toestand beschrijft en ook als naamwoord of bijvoeglijk naamwoord kan functioneren.', 'A verb form describing an action or state that can also function as a noun or adjective.'],
-          'participle': ['Een werkwoordsvorm die een handeling of toestand beschrijft en ook als naamwoord of bijvoeglijk naamwoord kan functioneren.', 'A verb form describing an action or state that can also function as a noun or adjective.']
+          'status constructus': '{% translate "For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'construct': '{% translate "For nouns this form links the word to a following word or suffix, often expressing “of” or possession. Example: “house of the king”. An infinitive construct can also occur with prepositions or suffixes." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'status absolutus': '{% translate "For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'absolute': '{% translate "For nouns, the ordinary non-construct form; for an infinitive, a distinct verb form. It does not mean that the meaning is absolute." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'status emphaticus': '{% translate "An Aramaic noun form often marking definiteness; its exact meaning depends on context." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'emphatic': '{% translate "An Aramaic noun form often marking definiteness; its exact meaning depends on context." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'imperfectum': '{% translate "A verb form often describing an incomplete action. Its time and meaning depend on context." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'imperfect': '{% translate "A verb form often describing an incomplete action. Its time and meaning depend on context." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'perfectum': '{% translate "A verb form often presenting an action as complete. It does not automatically mean past tense." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'perfect': '{% translate "A verb form often presenting an action as complete. It does not automatically mean past tense." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'infinitief': '{% translate "A non-finite verb form, such as “to go”, without a person specified by the form itself." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'infinitive': '{% translate "A non-finite verb form, such as “to go”, without a person specified by the form itself." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'deelwoord': '{% translate "A verb form describing an action or state that can also function as a noun or adjective." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}',
+          'participle': '{% translate "A verb form describing an action or state that can also function as a noun or adjective." context "Bible study" as study_ui_text %}{{ study_ui_text|escapejs }}'
         };
         var description = terms[key];
         if (!description) { return escapeHtml(text); }
-        var help = text + ': ' + description[isDutch ? 0 : 1];
+        var help = text + ': ' + description;
         return '<span class="jc-tooltip-host jc-tooltip-immediate bs-grammar-help" tabindex="0" data-jc-tooltip="' +
           escapeHtml(help) + '" aria-label="' + escapeHtml(help) + '">' + escapeHtml(text) + '</span>';
       }
@@ -521,8 +520,8 @@
             }).join(', ');
           }
           var meaningsLabel = contextualHtml
-            ? (isDutch ? 'Mogelijke andere betekenissen (afhankelijk van de context)' : 'Other possible meanings (depending on context)')
-            : (isDutch ? 'Mogelijke betekenissen (afhankelijk van de context)' : 'Possible meanings (depending on context)');
+            ? ('{% translate "Other possible meanings (depending on context)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
+            : ('{% translate "Possible meanings (depending on context)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}');
           return '<div class="bs-hebrew-component-row bs-hebrew-part-' + escapeHtml(component.role || 'grammatical') + '">' +
             '<span class="bs-hebrew-component-role">' + escapeHtml(roleLabels[component.role] || roleLabels.grammatical) + '</span>' +
             (surface ? '<span class="bs-hebrew-component-letters bs-original-language-hbo">' +
@@ -549,7 +548,7 @@
             return escapeHtml(String(part.local_gloss || part.gloss || '').trim());
           }).filter(function(value) { return value; }).join(' ');
           var surface = String(item.surface || (word && word.text) || '').trim();
-          var surfaceHtml = surface ? (item.surface ? '' : (isDutch ? 'Volledige woordvorm: ' : 'Full word form: ')) +
+          var surfaceHtml = surface ? (item.surface ? '' : ('{% translate "Full word form: " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')) +
             '<bdi class="bs-original-language-hbo bs-grammar-surface" dir="rtl">' + escapeHtml(surface) + '</bdi>' +
             (codes.length ? ' ' + codes.join(', ') : '') + ' ' : '';
           var lemmaComparison = group.map(function(part) {
@@ -559,29 +558,27 @@
             if (!comparison) { return ''; }
             var letters = (comparison.letters || []).map(function(letter) {
                 var glyph = escapeHtml(String(letter.glyph || ''));
-                var absent = isDutch ? 'ontbreekt in het stamgedeelte' : 'absent from the stem segment';
+                var absent = '{% translate "absent from the stem segment" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}';
                 return letter.missing ? '<span class="bs-hebrew-lemma-missing" aria-label="' +
                   escapeHtml(glyph + ' — ' + absent) + '">' + glyph + '</span>' : glyph;
             }).join('');
             return '<p class="bs-hebrew-lemma-comparison mb-1">' +
               '<bdi class="bs-original-language-hbo bs-hebrew-lemma-comparison-word" dir="rtl">' + letters + '</bdi> — ' +
-              escapeHtml(isDutch ? 'Lemmavorm (medeklinkers, STEPBible). ' : 'Lemma spelling (consonants, STEPBible). ') +
-              escapeHtml(isDutch
-                ? 'De rood onderstreepte letter ontbreekt in het weergegeven stamgedeelte. Dit is een vergelijking met de lemmavorm, niet altijd een verdwenen wortelletter.'
-                : 'The red underlined letter is absent from the displayed stem segment. This compares the lemma spelling and is not always a lost root letter.') +
+              escapeHtml('{% translate "Lemma spelling (consonants, STEPBible). " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
+              escapeHtml('{% translate "The red underlined letter is absent from the displayed stem segment. This compares the lemma spelling and is not always a lost root letter." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
               '</p>';
           }).join('');
           var parts = (item.parts || []).map(function(part) {
             var label = isDutch ? part.label_nl : part.label_en;
             var value = isDutch ? part.value_nl : part.value_en;
             var valueHtml = part.is_hebrew_stem
-              ? originalTextShared().hebrewStemLabelHtml(value) : grammarTermHtml(value, isDutch);
+              ? originalTextShared().hebrewStemLabelHtml(value) : grammarTermHtml(value);
             return '<li>' + (part.code ? '<strong>' + escapeHtml(part.code) + '</strong> | ' : '') +
               escapeHtml(label) + ': ' + valueHtml + '</li>';
           }).join('');
           if (parts) {
             return '<div class="mb-2"><p class="mb-1">' + surfaceHtml + (gloss ? gloss + ' — ' : '') + 'STEPBible ' +
-              (isDutch ? 'grammaticacode' : 'grammar code') + ': <strong>' +
+              ('{% translate "grammar code" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + ': <strong>' +
               escapeHtml(String(item.code || '')) + '</strong></p><ul class="mb-1">' + parts + '</ul>' + lemmaComparison + '</div>';
           }
           var localDescription = String(item.local_description || '').trim();
@@ -594,7 +591,7 @@
         var total = parseInt((word && word.gematria_value) || 0, 10) || 0;
         return '<div class="bs-original-detail-section bs-hebrew-word-study">' +
           ((word.display_gloss_parts || []).length ? '<p class="small mb-2">' +
-            escapeHtml(isDutch ? 'Vertaling van dit woord: ' : 'Translation of this word: ') + originalGlossHtml(word, '') + '</p>' : '') +
+            escapeHtml('{% translate "Translation of this word: " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + originalGlossHtml(word, '') + '</p>' : '') +
           (componentRows ? '<div class="bs-hebrew-components">' + componentRows + '</div>' : '') +
           (!hasRoot && components.length && !components.some(function(part) {
             return part.role === 'grammatical' && part.surface && !/^H90/.test(part.strongs_number || '');
@@ -999,8 +996,8 @@
         });
         var explanation = '{% trans "Counts are linked translation words or word groups, not ground-text totals; links may be incomplete." as bs_usage_explanation %}{{ bs_usage_explanation|escapejs }}';
         var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
-        var showAll = isDutch ? 'Laat alles zien' : 'Show all';
-        var showLess = isDutch ? 'Laat minder zien' : 'Show less';
+        var showAll = '{% translate "Show all" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}';
+        var showLess = '{% translate "Show less" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}';
         var more = items.length > 20
           ? '<ol class="bs-original-meaning-list bs-original-local-usage-list bs-original-reference-extra" start="21" hidden>' + items.slice(20).join('') + '</ol>' +
             '<button type="button" class="bs-original-reference-toggle" aria-expanded="false" data-expand-label="' + escapeHtml(showAll) +
@@ -1059,7 +1056,7 @@
         var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
         return '<details class="bs-original-english-section bs-sefaria-section" data-lemma="' + escapeHtml(lemma) +
           '" data-strong="' + escapeHtml(strong) + '"><summary>' +
-          (isDutch ? 'Joodse toelichting' : 'Jewish perspectives') +
+          ('{% translate "Jewish perspectives" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
           '</summary><div class="bs-sefaria-content" aria-live="polite"></div></details>';
       }
 
@@ -1082,13 +1079,13 @@
           if (text && originals.indexOf(text) === -1) { originals.push(text); }
         });
         if (!originals.length) { return; }
-        $note.text(isDutch ? 'Vertaling laden…' : 'Loading translation…');
+        $note.text('{% translate "Loading translation…" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}');
         var supplied = suppliedTranslations || {};
         function applyTranslations(data) {
           var translations = $.extend({}, (data && data.translations) || {}, supplied);
           if (!originals.every(function(text) { return typeof translations[text] === 'string' && translations[text].trim(); })) {
             $scope.data('sefariaTranslationFailed', true);
-            $note.addClass('text-danger').text(isDutch ? 'Vertaling kon niet worden geladen.' : 'Translation could not be loaded.');
+            $note.addClass('text-danger').text('{% translate "Translation could not be loaded." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}');
             return;
           }
           $texts.each(function() {
@@ -1099,12 +1096,12 @@
           function updateNote() {
             var showingOriginal = !!$scope.data('sefariaShowingOriginal');
             $note.empty().append($('<em></em>').text(showingOriginal
-              ? (isDutch ? 'Originele Engelse tekst. ' : 'Original English text. ')
+              ? ('{% translate "Original English text. " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
               : ($scope.data('sefariaTranslationFailed')
-                ? (isDutch ? 'Een deel van de vertaling kon niet worden geladen. ' : 'Some translations could not be loaded. ')
-                : (isDutch ? 'Automatisch vertaald vanuit het Engels. ' : 'Automatically translated from English. '))));
+                ? ('{% translate "Some translations could not be loaded. " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
+                : ('{% translate "Automatically translated from English. " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'))));
             $('<a href="#" class="commentary-original-toggle"></a>')
-              .text(showingOriginal ? (isDutch ? 'Toon vertaling' : 'Show translation') : (isDutch ? 'Toon originele tekst' : 'Show original'))
+              .text(showingOriginal ? ('{% translate "Show translation" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') : ('{% translate "Show original" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'))
               .appendTo($note).on('click', function(event) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1136,7 +1133,7 @@
             console.error('Failed to translate Sefaria information:', xhr.status, xhr.responseText);
             $scope.data('sefariaTranslationFailed', true);
             $note.addClass('text-danger').attr('role', 'alert')
-              .text(isDutch ? 'Vertaling kon niet worden geladen.' : 'Translation could not be loaded.');
+              .text('{% translate "Translation could not be loaded." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}');
           }
         });
       }
@@ -1152,7 +1149,7 @@
             '"' + (searchTopic ? ' data-search-topic="1"' : '') +
             ' id="' + id + '-panel" role="tabpanel" aria-labelledby="' + id + '" hidden>' +
             '<p class="small mt-2">' + escapeHtml(topic.hebrew_title) + '</p>' +
-            (topic.related ? '<p class="small">' + (isDutch ? 'Verwant onderwerp; de betekenis hangt af van de context.' : 'Related topic; meaning depends on context.') + '</p>' : '') +
+            (topic.related ? '<p class="small">' + ('{% translate "Related topic; meaning depends on context." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>' : '') +
             '<div class="bs-sefaria-stage-content"></div></div>'
         };
       }
@@ -1176,11 +1173,9 @@
         if (entries.length) {
           var dictionaryId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
           tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + dictionaryId + '" aria-controls="' +
-            dictionaryId + '-panel" aria-selected="false" tabindex="-1">' + (isDutch ? 'Woordenboek' : 'Dictionary') + '</button>';
+            dictionaryId + '-panel" aria-selected="false" tabindex="-1">' + ('{% translate "Dictionary" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
           panels += '<div class="bs-sefaria-tabpanel" role="tabpanel" id="' + dictionaryId +
-            '-panel" aria-labelledby="' + dictionaryId + '" hidden><p class="small text-muted mt-2">' + (isDutch
-            ? 'Gelijkgeschreven woorden kunnen verschillen; niet elke betekenis past in dit vers.'
-            : 'Words with the same spelling can differ; not every meaning fits this verse.') + '</p>';
+            '-panel" aria-labelledby="' + dictionaryId + '" hidden><p class="small text-muted mt-2">' + ('{% translate "Words with the same spelling can differ; not every meaning fits this verse." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
           entries.forEach(function(entry) {
             panels += '<p class="mb-1"><a href="' + escapeHtml(entry.url) + '" target="_blank" rel="noopener noreferrer">Jastrow: ' +
               escapeHtml(entry.headword) + '</a> <small>(1903, public domain)</small></p><ul>';
@@ -1189,7 +1184,7 @@
             });
             panels += '</ul>';
             if (entry.references && entry.references.length) {
-              panels += '<p class="small">' + (isDutch ? 'Bronnen' : 'Sources') + ': ' + entry.references.map(function(ref) {
+              panels += '<p class="small">' + ('{% translate "Sources" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + ': ' + entry.references.map(function(ref) {
                 return '<a href="https://www.sefaria.org/' + encodeURIComponent(ref.replace(/ /g, '_')) +
                   '" target="_blank" rel="noopener noreferrer">' + escapeHtml(ref) + '</a>';
               }).join(', ') + '</p>';
@@ -1202,7 +1197,7 @@
           var searchId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
           tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + searchId +
             '" aria-controls="' + searchId + '-panel" aria-selected="false" tabindex="-1">' +
-            (isDutch ? 'Zoekresultaten' : 'Search results') + '</button>';
+            ('{% translate "Search results" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
           panels += '<div class="bs-sefaria-tabpanel bs-sefaria-search-result-panel bs-sefaria-word-search-panel" role="tabpanel" id="' +
             searchId + '-panel" aria-labelledby="' + searchId + '" data-query="' + escapeHtml(searchQuery) + '" hidden></div>';
           var relatedHtml = sefariaRelatedTabHtml(searchQuery, 'en');
@@ -1211,22 +1206,22 @@
         }
         if (tabs) {
           html += '<div class="bs-sefaria-tabs" role="tablist" aria-label="' +
-            (isDutch ? 'Joodse toelichting' : 'Jewish perspectives') + '">' + tabs + '</div>' + panels;
+            ('{% translate "Jewish perspectives" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '">' + tabs + '</div>' + panels;
         }
         if (unavailable.length) {
-          html += '<p class="text-danger" role="alert">' + (isDutch ? 'Een deel van de Sefaria-informatie kon niet worden geladen.' : 'Some Sefaria information could not be loaded.') + '</p>';
+          html += '<p class="text-danger" role="alert">' + ('{% translate "Some Sefaria information could not be loaded." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
         } else if (!topics.length && !entries.length) {
-          html += '<p class="text-muted">' + (isDutch ? 'Geen aanbevolen bronnen gevonden voor dit woord.' : 'No notable sources found for this word.') + '</p>';
+          html += '<p class="text-muted">' + ('{% translate "No notable sources found for this word." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
         }
         html += '<div class="bs-sefaria-footer">';
         topics.forEach(function(topic) {
           html += '<a class="btn btn-sm commentary-action-btn mt-2 mb-2 mr-1" href="' + escapeHtml(topic.url) +
             '?tab=notable-sources" target="_blank" rel="noopener noreferrer">' +
-            (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') + '</a>';
+            ('{% translate "Discover more on Sefaria" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</a>';
         });
-        html += '<p class="small text-muted mb-0">- ' + (isDutch ? 'Joodse toelichting aangeboden door' : 'Jewish perspectives provided by') +
+        html += '<p class="small text-muted mb-0">- ' + ('{% translate "Jewish perspectives provided by" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
           ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer">Sefaria</a>' +
-          ' (' + (isDutch ? 'geselecteerde verwijzingen' : 'selected links') +
+          ' (' + ('{% translate "selected links" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
           ': <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)</p></div>';
         $section.find('.bs-sefaria-content').html(html);
         translateSefaria($section.children('.bs-sefaria-content'));
@@ -1286,16 +1281,14 @@
                   '"><summary>' + escapeHtml(sefariaCategoryLabel(category.name)) +
                   ' (' + escapeHtml(category.count) + ')</summary><div class="bs-sefaria-stage-content"></div></details>';
               });
-              if (!html) { html = '<p class="text-muted">' + (isDutch ? 'Geen aanbevolen bronnen gevonden.' : 'No notable sources found.') + '</p>'; }
+              if (!html) { html = '<p class="text-muted">' + ('{% translate "No notable sources found." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>'; }
               if (searchTopic) {
                 if (!data.has_notable_sources) {
-                  html = '<p class="text-muted">' + (isDutch
-                    ? 'Dit onderwerp heeft geen gecureerde aanbevolen bronnen. Bekijk de volledige verzameling op Sefaria.'
-                    : 'This topic has no curated notable sources. Explore its full source collection on Sefaria.') + '</p>';
+                  html = '<p class="text-muted">' + ('{% translate "This topic has no curated notable sources. Explore its full source collection on Sefaria." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
                 }
                 html += '<p class="mt-2"><a class="btn btn-sm commentary-action-btn" href="' + escapeHtml(data.url) +
                   '" target="_blank" rel="noopener noreferrer">' +
-                  (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') + '</a></p>';
+                  ('{% translate "Discover more on Sefaria" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</a></p>';
               }
             } else if (stage === 'category') {
               var externalSources = data.external_sources || [];
@@ -1308,7 +1301,7 @@
               });
               if (!html && externalSources.length) {
                 html = '<p class="small text-muted mt-2">' +
-                  (isDutch ? 'Bekijk deze bronnen op Sefaria.' : 'Read these sources on Sefaria.') + '</p><ul>';
+                  ('{% translate "Read these sources on Sefaria." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p><ul>';
                 externalSources.forEach(function(source) {
                   html += '<li><a href="https://www.sefaria.org/' + encodeURIComponent(source.ref.replace(/ /g, '_')) +
                     '" target="_blank" rel="noopener noreferrer"><span class="bs-sefaria-text">' +
@@ -1380,7 +1373,7 @@
         return {
           tab: '<button type="button" class="bs-sefaria-tab" role="tab" id="' + id +
             '" aria-controls="' + id + '-panel" aria-selected="false" tabindex="-1">' +
-            (isDutch ? 'Gerelateerde onderwerpen' : 'Related topics') + '</button>',
+            ('{% translate "Related topics" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>',
           panel: '<div class="bs-sefaria-tabpanel bs-sefaria-related-panel" role="tabpanel" id="' + id +
             '-panel" aria-labelledby="' + id + '" data-query="' + escapeHtml(query) +
             '" data-query-language="' + escapeHtml(language) + '" hidden></div>'
@@ -1405,7 +1398,7 @@
           var id = 'bs-sefaria-tab-' + (++sefariaTabSequence);
           tabs += '<button type="button" class="bs-sefaria-tab" role="tab" id="' + id +
             '" aria-controls="' + id + '-panel" aria-selected="false" tabindex="-1">' +
-            (isDutch ? 'Meer onderwerpen op Sefaria' : 'More topics on Sefaria') + '</button>';
+            ('{% translate "More topics on Sefaria" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
           panels += '<div class="bs-sefaria-tabpanel" role="tabpanel" id="' + id +
             '-panel" aria-labelledby="' + id + '" hidden><ul class="mt-2">';
           linkedTopics.forEach(function(topic) {
@@ -1453,7 +1446,7 @@
               $panel.data('sefariaTopicsLoaded', true);
             }
             $panel.data('sefariaLoaded', true).html('<p class="small mt-2">' +
-              (isDutch ? 'Zoekterm: ' : 'Search term: ') + '<span class="bs-sefaria-text">' + escapeHtml(query) +
+              ('{% translate "Search term: " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '<span class="bs-sefaria-text">' + escapeHtml(query) +
               '</span></p>' + sefariaSearchResultsHtml(data, offset, query, isDutch));
             $panel.children('.bs-sefaria-category').each(function() {
               this.open = openCategories.indexOf($(this).attr('data-category')) !== -1;
@@ -1464,10 +1457,9 @@
             if (status === 'abort' || (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) ||
                 $panel.data('sefariaSearchVersion') !== version) { return; }
             console.error('Failed to search Sefaria from a word:', status, xhr.status, xhr.responseText);
-            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text(isDutch
-              ? 'Zoeken op Sefaria is niet gelukt. Probeer het opnieuw.' : 'Sefaria search failed. Please try again.'))
+            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text('{% translate "Sefaria search failed. Please try again." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'))
               .append($('<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page"></button>')
-                .attr('data-offset', offset).text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+                .attr('data-offset', offset).text('{% translate "Retry" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
           },
           complete: function() {
             if ($panel.data('sefariaSearchVersion') === version) {
@@ -1490,16 +1482,14 @@
           success: function(data) {
             if (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) { return; }
             var topics = data.related_topics || [];
-            var html = '<p class="small text-muted mt-2">' + (isDutch
-              ? 'Klik op een onderwerp om verder te zoeken.' : 'Click a topic to continue searching.') + '</p>';
+            var html = '<p class="small text-muted mt-2">' + ('{% translate "Click a topic to continue searching." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
             topics.forEach(function(topic) {
               html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-related-search mr-2 mb-2" data-search-query="' +
                 escapeHtml(topic.title) + '"><span class="bs-sefaria-text">' + escapeHtml(topic.title) +
                 '</span></button>';
             });
             if (!topics.length) {
-              html = '<p class="text-muted mt-2">' + (isDutch
-                ? 'Geen gerelateerde onderwerpen gevonden.' : 'No related topics found.') + '</p>';
+              html = '<p class="text-muted mt-2">' + ('{% translate "No related topics found." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
             }
             $panel.data('sefariaLoaded', true).html(html);
             translateSefaria($panel);
@@ -1507,9 +1497,7 @@
           error: function(xhr, status) {
             if (!$root[0].contains($panel[0]) && !$preview[0].contains($panel[0])) { return; }
             console.error('Failed to load related Sefaria topics:', status, xhr.status, xhr.responseText);
-            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text(isDutch
-              ? 'Gerelateerde onderwerpen konden niet worden geladen. Klik opnieuw op dit tabje om het nogmaals te proberen.'
-              : 'Related topics could not be loaded. Click this tab again to retry.'));
+            $panel.empty().append($('<p class="text-danger" role="alert"></p>').text('{% translate "Related topics could not be loaded. Click this tab again to retry." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
           },
           complete: function() { $panel.data('sefariaLoading', false); }
         });
@@ -1536,25 +1524,23 @@
           html += '</details>';
         });
         if (!Object.keys(groups).length) {
-          html += '<p class="text-muted">' + (isDutch ? 'Geen bruikbare Engelse bronteksten op deze resultatenpagina.' : 'No reusable English source texts on this results page.') + '</p>';
+          html += '<p class="text-muted">' + ('{% translate "No reusable English source texts on this results page." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
         }
-        html += '<p class="small text-muted">' + (isDutch
-          ? 'Zoekresultaten worden gefilterd op beschikbare Engelse tekst en hergebruiklicentie; ze zijn niet noodzakelijk gecureerde toelichting.'
-          : 'Results are filtered for available English text and reuse licensing; they are not necessarily curated commentary.') + '</p>';
+        html += '<p class="small text-muted">' + ('{% translate "Results are filtered for available English text and reuse licensing; they are not necessarily curated commentary." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</p>';
         if (offset || data.next_offset !== null) {
-          html += '<p class="small text-muted">' + (isDutch ? 'Resultatenpagina ' : 'Results page ') +
+          html += '<p class="small text-muted">' + ('{% translate "Results page " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
             (Math.floor((offset || 0) / 10) + 1) + '</p>';
         }
         if (offset) {
           html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page mr-2" data-offset="' +
-            Math.max(0, offset - 10) + '">' + (isDutch ? 'Vorige resultaten' : 'Previous results') + '</button>';
+            Math.max(0, offset - 10) + '">' + ('{% translate "Previous results" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
         }
         if (data.next_offset !== null) {
           html += '<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page" data-offset="' +
-            escapeHtml(data.next_offset) + '">' + (isDutch ? 'Volgende resultaten' : 'Next results') + '</button>';
+            escapeHtml(data.next_offset) + '">' + ('{% translate "Next results" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
         }
         return html + '<p class="mt-2"><a class="btn btn-sm commentary-action-btn" href="https://www.sefaria.org/search?q=' + encodeURIComponent(searchQuery) +
-          '&tab=text" target="_blank" rel="noopener noreferrer">' + (isDutch ? 'Ontdek meer op Sefaria' : 'Discover more on Sefaria') +
+          '&tab=text" target="_blank" rel="noopener noreferrer">' + ('{% translate "Discover more on Sefaria" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
           '</a></p>';
       }
 
@@ -1571,7 +1557,7 @@
         if (query.length < 2 || query.length > 120) {
           $results.html('<div class="bs-sefaria-content">' + sefariaSearchCloseHtml() + '</div>')
             .children('.bs-sefaria-content').append($('<p class="text-danger" role="alert"></p>').text(
-            isDutch ? 'Gebruik 2 tot 120 tekens om in Joodse bronnen te zoeken.' : 'Use 2 to 120 characters to search Jewish sources.'));
+            '{% translate "Use 2 to 120 characters to search Jewish sources." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
           if (scrollResults !== false) { window.WAJBibleStudyPanels.scrollToSearchResult($results[0], true); }
           return;
         }
@@ -1613,10 +1599,10 @@
               sefariaSearchTerm = data.term || null;
             }
             var html = sefariaSearchCloseHtml() + '<h5 class="bs-sefaria-search-heading">' +
-              (isDutch ? 'Joodse bronnen' : 'Jewish sources') + ': ' + escapeHtml(query) + '</h5>';
+              ('{% translate "Jewish sources" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + ': ' + escapeHtml(query) + '</h5>';
             if (data.query_translated) {
               html += '<p class="sefaria-attribution"><em>' +
-                (isDutch ? 'Zoekterm automatisch vertaald naar het Engels: ' : 'Search term automatically translated into English: ') +
+                ('{% translate "Search term automatically translated into English: " context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
                 escapeHtml(query) + ' &rarr; <strong>' + escapeHtml(searchQuery) + '</strong>.</em></p>';
             }
             if (sefariaSearchTerm) {
@@ -1632,7 +1618,7 @@
             var resultId = 'bs-sefaria-tab-' + (++sefariaTabSequence);
             var tabs = '<button type="button" class="bs-sefaria-tab" role="tab" id="' + resultId +
               '" aria-controls="' + resultId + '-panel" aria-selected="false" tabindex="-1">' +
-              (isDutch ? 'Zoekresultaten' : 'Search results') + '</button>';
+              ('{% translate "Search results" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '</button>';
             var topicHtml = sefariaSearchTopicsHtml(sefariaSearchTopics);
             tabs += topicHtml.tabs;
             var topicPanels = topicHtml.panels;
@@ -1642,14 +1628,14 @@
               topicPanels += relatedHtml.panel;
             }
             html += '<div class="bs-sefaria-tabs" role="tablist" aria-label="' +
-              (isDutch ? 'Joodse bronnen' : 'Jewish sources') + '">' + tabs + '</div>' +
+              ('{% translate "Jewish sources" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + '">' + tabs + '</div>' +
               '<div class="bs-sefaria-tabpanel bs-sefaria-search-result-panel" role="tabpanel" id="' + resultId +
               '-panel" aria-labelledby="' + resultId + '" hidden>' +
               sefariaSearchResultsHtml(data, offset, searchQuery, isDutch) + '</div>' + topicPanels +
               '<div class="bs-sefaria-footer"><p class="sefaria-attribution">- ' +
-              (isDutch ? 'Joodse toelichting aangeboden door' : 'Jewish perspectives provided by') +
+              ('{% translate "Jewish perspectives provided by" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
               ' <a href="https://www.sefaria.org/" target="_blank" rel="noopener noreferrer">Sefaria</a> · ' +
-              (isDutch ? 'geselecteerde verwijzingen' : 'selected references') +
+              ('{% translate "selected references" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') +
               ' · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p></div>';
             $results.children('.bs-sefaria-content').html(html);
             translateSefaria($results.children('.bs-sefaria-content'));
@@ -1661,10 +1647,10 @@
             console.error('Failed to search Sefaria:', status, xhr.status);
             var $errorPanel = isPage ? $pagePanel : $results.children('.bs-sefaria-content');
             $errorPanel.html(isPage ? '' : sefariaSearchCloseHtml()).append($('<p class="text-danger" role="alert"></p>').text(
-              isDutch ? 'Zoeken op Sefaria is niet gelukt. Probeer het opnieuw.' : 'Sefaria search failed. Please try again.'));
+              '{% translate "Sefaria search failed. Please try again." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
             if (isPage) {
               $errorPanel.append($('<button type="button" class="btn btn-sm commentary-action-btn bs-sefaria-search-page"></button>')
-                .attr('data-offset', offset || 0).text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+                .attr('data-offset', offset || 0).text('{% translate "Retry" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
             } else if (scrollResults !== false) {
               window.WAJBibleStudyPanels.scrollToSearchResult($results[0]);
             }
@@ -1877,15 +1863,13 @@
         var $content = $keywords.children('.bs-sefaria-content').empty();
         var keywords = data.keywords || [];
         $('<p class="small mb-2"></p>').text(
-          (isDutch ? 'Kernwoorden' : 'Keywords') + (data.primary_reference ? ' · ' + data.primary_reference : '')
+          ('{% translate "Keywords" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}') + (data.primary_reference ? ' · ' + data.primary_reference : '')
         ).appendTo($content);
         if (data.warning) {
           $('<p class="small text-muted"></p>').text(data.warning).appendTo($content);
         }
         if (!keywords.length) {
-          $('<p class="small text-muted"></p>').text(isDutch
-            ? 'Geen passende kernwoorden gevonden. Je kunt hieronder zelf zoeken.'
-            : 'No matching keywords found. You can search below.').appendTo($content);
+          $('<p class="small text-muted"></p>').text('{% translate "No matching keywords found. You can search below." context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}').appendTo($content);
         }
         var $buttons = $('<div class="d-flex flex-wrap"></div>').appendTo($content);
         var translations = {};
@@ -1897,9 +1881,9 @@
             translations[title] = translated;
           }
           var source = keyword.source === 'both'
-            ? (isDutch ? 'Titel en primaire Bijbeltekst' : 'Title and primary Bible passage')
-            : keyword.source === 'title' ? (isDutch ? 'Titel' : 'Title')
-              : (isDutch ? 'Primaire Bijbeltekst' : 'Primary Bible passage');
+            ? ('{% translate "Title and primary Bible passage" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
+            : keyword.source === 'title' ? ('{% translate "Title" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}')
+              : ('{% translate "Primary Bible passage" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}');
           $('<button type="button" class="btn btn-sm commentary-action-btn mr-2 mb-2" aria-pressed="false"></button>')
             .addClass(dictionary ? 'bs-dictionary-keyword' : 'bs-sefaria-keyword')
             .attr('data-query', query).attr('title', source)
@@ -2390,7 +2374,7 @@
           if (order.some(function(index, position) { return position > 0 && index < order[position - 1]; })) {
             var isDutch = String($root.data('commentary-language') || '').slice(0, 2) === 'nl';
             var $ordered = $('<div class="bs-meaning-applied-order"></div>');
-            $ordered.append($('<strong></strong>').text(isDutch ? 'Gekozen woordvolgorde:' : 'Selected word order:'));
+            $ordered.append($('<strong></strong>').text('{% translate "Selected word order:" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'));
             $ordered.append($('<span class="bs-original-word-translation bs-meaning-applied-text"></span>')
               .html(experiment.applied.map(function(word) { return originalGlossHtml(word, ''); }).join(' ')));
             $applied.append($ordered);

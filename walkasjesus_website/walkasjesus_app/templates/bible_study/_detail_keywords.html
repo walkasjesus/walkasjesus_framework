@@ -1,0 +1,10 @@
+{% load i18n %}
+<div class="{{ extra_class }} detail-study-keywords bs-sefaria-section mb-3"
+     aria-live="polite" aria-busy="true"
+     data-loading-text="{% trans 'Loading keyword suggestions...' %}"
+     data-error-text="{% trans 'Could not prepare keyword suggestions. Please try again.' %}"
+     data-retry-text="{% trans 'Retry' %}">
+    <div class="bs-sefaria-content">
+        <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {% trans 'Loading keyword suggestions...' %}
+    </div>
+</div>

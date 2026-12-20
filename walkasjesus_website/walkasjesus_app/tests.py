@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 from bible_lib import BibleBooks as BibleLibBibleBooks
+from bs4 import BeautifulSoup
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import get_user_model
@@ -15,11 +16,13 @@ from django.core.cache import cache
 from django.core import mail
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.template.loader import get_template, render_to_string
 from django.urls import reverse
 from django.utils import translation
+from django.utils.safestring import mark_safe
 
 from walkasjesus_app.admin import MediaResourceAdmin
 from walkasjesus_app.management.commands.import_media_lessons import Command as ImportLessonMediaCommand
@@ -34,6 +37,8 @@ from walkasjesus_app.models.bibles import (
 from walkasjesus_app.models.sword_commentary import SwordCommentaryEntry, SwordCommentarySource
 from walkasjesus_app.models.bible_usage import BibleTranslationUsageDaily, PageVisitDaily
 from walkasjesus_app.models.law_of_messiah_media import MediaResource
+from walkasjesus_app.models.commandment_media import Song
+from walkasjesus_app.models.commandment import media_badge_tooltip
 from walkasjesus_app.models.media_review import MediaReviewRequest
 from walkasjesus_app.lib.bible_api_rate_limit import BibleApiRateLimitExceeded, consume_bible_api_quota
 from walkasjesus_app.lib.ncv_links import _ncv_occurrences, ncv_strong_url
@@ -61,6 +66,11 @@ from walkasjesus_app.views.detail_view import (
     _collect_shared_media_by_type,
     _filter_grouped_media_by_audience,
     _lesson_allowed_target_audiences,
+)
+from walkasjesus_app.views.law_of_messiah_view import (
+    LawOfMessiahDetailView,
+    _collect_law_media_by_type,
+    _find_primary_drawing,
 )
 from walkasjesus_app.views.user_preferences import (
     ScripturaCommentaryProxyView,
@@ -223,6 +233,60 @@ class UniqueModelConstraintsTestCase(TestCase):
         bible_ref.end_chapter = chapter
         bible_ref.end_verse = verse
         return bible_ref
+
+
+class MediaBadgeTranslationTestCase(SimpleTestCase):
+    def test_badge_uses_translated_singular_and_plural_labels(self):
+        with translation.override('nl'):
+            self.assertEqual(media_badge_tooltip('movie', 1), '1 bron gevonden: Film')
+            self.assertEqual(media_badge_tooltip('movie', 2), '2 bronnen gevonden: Films')
+        with translation.override('en'):
+            self.assertEqual(media_badge_tooltip('movie', 2), '2 Movies resources found')
+
+
+class StudyPanelCatalogTranslationTestCase(SimpleTestCase):
+    def test_study_ui_uses_catalog_for_an_additional_language(self):
+        def translated(context, message):
+            if context == 'Bible study' and message == 'Search results':
+                return 'FUTURE_RESULTS'
+            return message
+
+        with translation.override('fr'), patch('django.template.base.pgettext_lazy', side_effect=translated):
+            rendered = render_to_string('bible_study/_study_panels_script.html')
+        self.assertIn("'FUTURE_RESULTS'", rendered)
+
+    def test_alignment_hints_use_the_ui_catalog(self):
+        def translated(context, message):
+            if context == 'Bible study' and message == 'Inferred link (sources agree)':
+                return 'FUTURE_ALIGNMENT'
+            return message
+
+        with translation.override('fr'), patch('django.template.base.pgettext_lazy', side_effect=translated):
+            rendered = render_to_string('bible_study/_bible_study_script.html')
+        self.assertIn("'FUTURE_ALIGNMENT'", rendered)
+
+    def test_shared_messages_are_translated_and_javascript_escaped(self):
+        with translation.override('nl'):
+            rendered = render_to_string('bible_study/_ui_messages.html')
+        self.assertIn("loading_commentary: 'Commentaar laden...'", rendered)
+        self.assertIn("loading_commentator: '{name} laden...'", rendered)
+
+        def translated(context, message):
+            if context == 'Study interface' and message == 'Loading {name}...':
+                return mark_safe("Future's {name}\nloading")
+            return message
+
+        with translation.override('fr'), patch('django.template.base.pgettext_lazy', side_effect=translated):
+            rendered = render_to_string('bible_study/_ui_messages.html')
+        self.assertIn(r"loading_commentator: 'Future\u0027s {name}\u000Aloading'", rendered)
+
+    def test_keyword_error_messages_are_localized(self):
+        with translation.override('nl'):
+            rendered = render_to_string('bible_study/_detail_keywords.html')
+        keywords = BeautifulSoup(rendered, 'html.parser').select_one('.detail-study-keywords')
+        self.assertEqual(keywords['data-loading-text'], 'Kernwoorden laden...')
+        self.assertEqual(keywords['data-error-text'], 'Kernwoorden konden niet worden voorbereid. Probeer het opnieuw.')
+        self.assertEqual(keywords['data-retry-text'], 'Opnieuw proberen')
 
 
 class KidsModeMediaFilterTestCase(SimpleTestCase):
@@ -2271,6 +2335,14 @@ class DynamicUiRegressionTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="law-filter-apply-btn"')
 
+    def test_law_filter_button_uses_the_active_locale(self):
+        for language, label in (('en', 'Apply filter'), ('nl', 'Filter toepassen')):
+            with self.subTest(language=language), translation.override(language):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                response = self.client.get(reverse('commandments:law_of_messiah_listing'))
+                button = BeautifulSoup(response.content, 'html.parser').select_one('#law-filter-apply-btn')
+                self.assertEqual(button.get_text(strip=True), label)
+
     def test_law_of_messiah_listing_defers_filter_auto_apply_binding_until_dom_ready(self):
         response = self.client.get(reverse('commandments:law_of_messiah_listing'))
 
@@ -2672,6 +2744,141 @@ class SharedMediaDeduplicationTestCase(TestCase):
                 title=podcast.title,
             ).exists()
         )
+
+
+class LawMediaPublicationTestCase(TestCase):
+    def test_only_public_media_from_each_source_is_collected(self):
+        law = LawOfMessiah.objects.create(id='LPUBLIC', title='Law')
+        step = Commandment.objects.create(id=1191, title='Step', title_negative='Step')
+        lesson = Lesson.objects.create(id=1191, title='Lesson', commandment=step)
+        law.related_steps.add(step)
+
+        for owner in ({'law_of_messiah': law}, {'commandment': step}, {'lesson': lesson}):
+            for is_public in (False, True):
+                LawOfMessiahDrawing.objects.create(
+                    **owner,
+                    media_type='song',
+                    title=f'{"Public" if is_public else "Private"} {next(iter(owner))}',
+                    url=f'https://example.org/{next(iter(owner))}/{is_public}',
+                    is_public=is_public,
+                )
+        for is_public in (False, True):
+            Song.objects.create(
+                commandment=step,
+                title=f'{"Public" if is_public else "Private"} legacy',
+                url=f'https://example.org/legacy/{is_public}',
+                is_public=is_public,
+            )
+
+        songs = _collect_law_media_by_type(law)['song']
+        self.assertEqual(len(songs), 4)
+        self.assertTrue(all(item['is_public'] for item in songs))
+        self.assertTrue(all(item['title'].startswith('Public') for item in songs))
+
+    @patch('walkasjesus_app.views.law_of_messiah_view.media_file_exists', return_value=True)
+    def test_private_law_drawing_cannot_be_primary(self, _media_file_exists):
+        law = LawOfMessiah.objects.create(id='LPRIVATE', title='Law')
+        LawOfMessiahDrawing.objects.create(
+            law_of_messiah=law,
+            media_type='drawing',
+            img_url='https://example.org/private.png',
+            is_public=False,
+        )
+        self.assertIsNone(_find_primary_drawing(law))
+
+    def test_legacy_media_publication_change_invalidates_cached_pages(self):
+        step = Commandment.objects.create(id=1192, title='Step', title_negative='Step')
+        song = Song.objects.create(commandment=step, title='Song', is_public=True)
+        before = get_media_cache_version()
+        song.is_public = False
+        song.save()
+        self.assertGreater(get_media_cache_version(), before)
+
+    def test_private_duplicate_does_not_hide_public_media(self):
+        law = LawOfMessiah.objects.create(id='LDUP', title='Law')
+        step = Commandment.objects.create(id=1193, title='Step', title_negative='Step')
+        law.related_steps.add(step)
+        common = {'media_type': 'song', 'title': 'Song', 'url': 'https://example.org/song'}
+        LawOfMessiahDrawing.objects.create(law_of_messiah=law, is_public=False, **common)
+        LawOfMessiahDrawing.objects.create(commandment=step, is_public=True, **common)
+        self.assertEqual(len(_collect_law_media_by_type(law)['song']), 1)
+
+    def test_related_steps_do_not_add_queries_per_step(self):
+        one = LawOfMessiah.objects.create(id='LONE', title='Law')
+        many = LawOfMessiah.objects.create(id='LMANY', title='Law')
+        steps = [
+            Commandment.objects.create(id=1200 + index, title='Step', title_negative='Step')
+            for index in range(3)
+        ]
+        one.related_steps.add(steps[0])
+        many.related_steps.add(*steps)
+        request = RequestFactory().get('/')
+        request.session = {}
+        bible = SimpleNamespace(id='test', copyright='')
+
+        def query_count(law_id):
+            with patch('walkasjesus_app.views.law_of_messiah_view.UserPreferences', return_value=SimpleNamespace(bible=bible)):
+                with patch('walkasjesus_app.views.law_of_messiah_view.render'):
+                    with CaptureQueriesContext(connection) as captured:
+                        LawOfMessiahDetailView().get(request, law_id)
+            return len(captured)
+
+        self.assertEqual(query_count(one.id), query_count(many.id))
+
+
+class PairedMediaPresentationTestCase(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.step = Commandment.objects.create(id=1210, title='Step', title_negative='Step')
+        self.law = LawOfMessiah.objects.create(id='LGALLERY', title='Law')
+        self.law.related_steps.add(self.step)
+        for index in range(4):
+            LawOfMessiahDrawing.objects.create(
+                commandment=self.step,
+                media_type='picture',
+                title=f'Picture {index}',
+                description=f'Description {index}',
+                author='Photographer',
+                img_url=f'/static/images/picture-{index}.png',
+                language='any',
+                is_public=True,
+            )
+        LawOfMessiahDrawing.objects.create(
+            commandment=self.step,
+            media_type='movie',
+            title='Synthetic video',
+            url='https://www.youtube.com/embed/abcdefghijk',
+            language='any',
+            is_public=True,
+        )
+
+    @patch('requests.sessions.Session.request', side_effect=AssertionError('Unexpected external request'))
+    def test_both_details_show_all_pictures_and_defer_video(self, _request):
+        for name, pk in (
+            ('commandments:detail', self.step.id),
+            ('commandments:law_of_messiah_detail', self.law.id),
+        ):
+            with self.subTest(page=name):
+                response = self.client.get(reverse(name, args=[pk]))
+                self.assertEqual(response.status_code, 200)
+                soup = BeautifulSoup(response.content, 'html.parser')
+                gallery = soup.select_one('#detail-picture-carousel')
+                self.assertEqual(len(gallery.select('.carousel-item')), 4)
+                self.assertEqual(len(gallery.select('.carousel-indicators li')), 4)
+                self.assertEqual(gallery.select_one('.carousel-control-next .sr-only').get_text(), 'Next')
+                self.assertIn('Description 3', gallery.get_text())
+                videos = soup.select('iframe')
+                self.assertTrue(videos)
+                self.assertTrue(all(video.get('loading') == 'lazy' for video in videos))
+
+    def test_single_picture_has_no_unusable_controls(self):
+        html = render_to_string(
+            'commandments/_picture_gallery.html',
+            {'pictures': [{'img_url': '/picture.png', 'title': 'Picture'}]},
+        )
+        gallery = BeautifulSoup(html, 'html.parser')
+        self.assertEqual(len(gallery.select('.carousel-item')), 1)
+        self.assertFalse(gallery.select('.carousel-control-next, .carousel-control-prev'))
 
 
 class KidsOnlyMediaServerRenderingTestCase(TestCase):

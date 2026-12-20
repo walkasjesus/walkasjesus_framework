@@ -19,10 +19,12 @@ description: Add user-facing strings or Bible, commentary, media or other third-
    where applicable. Check rendered pages and localized URLs, not just PO files.
 3. Inspect translation scripts and their dependencies before use. The current
    `update_translation_files.sh` is NL-specific and references an absent
-   `prune_law_commentary_po_entries` command; do not assume it succeeds.
-   `auto_translate` sends text to an external service, overwrites fuzzy entries
-   and removes their fuzzy flag: use only with permission, inspect the diff and
-   restore review status for translations that have not been reviewed.
+   `prune_law_commentary_po_entries` command; it fails before changing catalogs
+   if that safety command is unavailable.
+   `auto_translate` sends text to an external service: use only with permission
+   and inspect the diff. It leaves existing fuzzy entries unchanged; newly
+   machine-translated entries are not marked fuzzy and can be compiled immediately.
+   Incomplete plural entries require manual translation before running the tool.
    Report missing translations, review or tooling instead of claiming success.
 4. For a new language, follow the translations submodule README and verify
    configuration, catalogs, model-backed text, Bible availability, routing,

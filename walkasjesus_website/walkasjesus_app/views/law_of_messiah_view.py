@@ -28,6 +28,21 @@ from walkasjesus_app.views.detail_view import (
 
 VERSE_CACHE_TIMEOUT = int(getattr(settings, 'BIBLE_API_CACHE_TIMEOUT_SECONDS', 60 * 60 * 24 * 30 * 6))
 
+STEP_MEDIA_RELATIONS = {
+    LawOfMessiahDrawing.MEDIA_TYPE_SONG: 'song_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_SUPERBOOK: 'superbook_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW: 'henkieshow_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_MOVIE: 'movie_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE: 'shortmovie_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_WAJVIDEO: 'wajvideo_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_DRAWING: 'drawing_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_TESTIMONY: 'testimony_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_BLOG: 'blog_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_PICTURE: 'picture_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_SERMON: 'sermon_set',
+    LawOfMessiahDrawing.MEDIA_TYPE_BOOK: 'book_set',
+}
+
 
 def _normalize_image_url(url):
     if not url:
@@ -62,7 +77,7 @@ def _find_primary_drawing(law):
             return step_drawing
 
     for drawing in law.media.all():
-        if drawing.media_type == LawOfMessiahDrawing.MEDIA_TYPE_DRAWING and drawing.img_url and media_file_exists(drawing.img_url):
+        if drawing.is_public and drawing.media_type == LawOfMessiahDrawing.MEDIA_TYPE_DRAWING and drawing.img_url and media_file_exists(drawing.img_url):
             return drawing
     return None
 
@@ -136,6 +151,8 @@ def _collect_law_media_by_type(law):
         return bool(title or description or url or img_url)
 
     def add_item(media_type, title, description, img_url, url, author, target_audience, language, is_public):
+        if not is_public:
+            return
         normalized_media_type = str(media_type or '').strip().lower() or LawOfMessiahDrawing.MEDIA_TYPE_DRAWING
         if normalized_media_type not in grouped:
             return
@@ -177,22 +194,8 @@ def _collect_law_media_by_type(law):
         )
 
     # Always include media from related steps so BA20-like mappings show shared resources.
-    step_media_map = {
-        LawOfMessiahDrawing.MEDIA_TYPE_SONG: 'song_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_SUPERBOOK: 'superbook_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW: 'henkieshow_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_MOVIE: 'movie_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE: 'shortmovie_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_WAJVIDEO: 'wajvideo_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_DRAWING: 'drawing_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_TESTIMONY: 'testimony_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_BLOG: 'blog_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_PICTURE: 'picture_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_SERMON: 'sermon_set',
-        LawOfMessiahDrawing.MEDIA_TYPE_BOOK: 'book_set',
-    }
     for step in law.related_steps.all():
-        for media_type, relation in step_media_map.items():
+        for media_type, relation in STEP_MEDIA_RELATIONS.items():
             for media in getattr(step, relation).all():
                 add_item(
                     media_type=media_type,
@@ -783,7 +786,12 @@ class LawOfMessiahDetailView(View):
         if cached_copyright:
             selected_bible.copyright = cached_copyright
         law = get_object_or_404(
-            LawOfMessiah.objects.prefetch_related('bible_reference_rows', 'media', 'related_steps__drawing_set'),
+            LawOfMessiah.objects.prefetch_related(
+                'bible_reference_rows',
+                'media',
+                'related_steps__shared_media_resources',
+                *(f'related_steps__{relation}' for relation in STEP_MEDIA_RELATIONS.values()),
+            ),
             pk=law_id,
         )
         if not cached_copyright:

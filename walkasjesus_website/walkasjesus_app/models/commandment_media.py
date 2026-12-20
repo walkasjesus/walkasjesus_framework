@@ -3,6 +3,7 @@ from django.conf.global_settings import LANGUAGES
 from django.db import models
 from url_or_relative_url_field.fields import URLOrRelativeURLField
 
+from walkasjesus_app.lib.media_cache_version import bump_media_cache_version
 from walkasjesus_app.media_image_utils import resolved_media_url, thumbnail_url_or_placeholder
 from walkasjesus_app.models import Commandment, gettext_lazy
 
@@ -63,7 +64,15 @@ class Media(models.Model):
         # Convert YouTube URL to embedded format if it's a YouTube video
         if self.url:
             self.url = self.convert_youtube_url(self.url)
-        super().save(*args, **kwargs)
+        result = super().save(*args, **kwargs)
+        bump_media_cache_version()
+        return result
+
+    def delete(self, *args, **kwargs):
+        result = super().delete(*args, **kwargs)
+        bump_media_cache_version()
+        return result
+
     def __str__(self):
         return f'Media: {self.title} {self.author} {self.target_audience} {self.language} {self.img_url} {self.url}'
 

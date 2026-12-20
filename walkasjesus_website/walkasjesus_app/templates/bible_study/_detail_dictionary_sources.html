@@ -8,11 +8,7 @@
             <div class="our-services-text waj-study-panels law-filter-card detail-dictionary-sources" data-detail-jewish-context-url="{{ jewish_context_url }}" data-dictionary-search-url="{% url 'commandments:bible_study_search' %}">
                 <h4>{% trans "Strong's Dictionary" %}</h4>
                 <p class="small text-muted">{% trans "Explore original words using keywords from the title and primary Bible passage. Bible verses are only searched when you continue to Bible Study." %}</p>
-                <div class="detail-study-keywords bs-sefaria-section mb-3" aria-live="polite" aria-busy="true">
-                    <div class="bs-sefaria-content">
-                        <i class="fa fa-spinner fa-spin" aria-hidden="true"></i> {% trans 'Loading keyword suggestions...' %}
-                    </div>
-                </div>
+                {% include "bible_study/_detail_keywords.html" %}
                 <div class="bs-word-search-panel bs-search-method-panel mb-3" data-search-kind="lexicon">
                     <label for="detail-dictionary-search-input" class="form-label">{% trans "Search words in Strong's Dictionary" %}</label>
                     {% include "bible_study/_search_translation_note.html" %}

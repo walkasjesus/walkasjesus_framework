@@ -2066,10 +2066,10 @@
       }
       var hint = '{% trans "Show the original word and its Strong&#39;s details" as bsi18n_aligned_hint %}{{ bsi18n_aligned_hint|escapejs }}';
       if (token.inferred) {
-        var isDutch = String($('.bible-study-shell').data('commentary-language') || '').slice(0, 2) === 'nl';
-        hint += isDutch
-          ? ' · Afgeleide koppeling (' + (token.confidence === 'high' ? 'overeenstemming tussen bronnen' : 'één bron') + '): '
-          : ' · Inferred link (' + (token.confidence === 'high' ? 'sources agree' : 'one source') + '): ';
+        var linkHint = token.confidence === 'high'
+          ? '{% translate "Inferred link (sources agree)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}'
+          : '{% translate "Inferred link (one source)" context "Bible study" as bs_ui_text %}{{ bs_ui_text|escapejs }}';
+        hint += ' · ' + linkHint + ': ';
         hint += (token.sources || []).join(' / ');
       }
       parts.push('<span class="bs-aligned-word' + (token.inferred ? ' bs-aligned-word-inferred' : '') + '" data-verse="' + escapeHtml(String(verseNumber)) +

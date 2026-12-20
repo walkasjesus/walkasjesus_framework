@@ -8,8 +8,12 @@ Google translation endpoint. Catalogs live primarily in the separate
 
 - Keep PO translation mechanics here; keep language configuration, catalog
   discovery and Django orchestration in the website.
-- Automated translations require review. Preserve placeholders, markup, plural
-  forms, reviewed entries and flags; test failure and partial-translation paths.
+- Inspect automated translations for quality. Preserve placeholders, markup,
+  plural forms, reviewed entries and flags; test failure and partial-translation paths.
+- Existing fuzzy entries are left untouched. Newly machine-translated entries
+  are not marked fuzzy and can be compiled immediately; failures abort the catalog update.
+- Translate incomplete plural entries manually before running the tool; it
+  stops rather than guessing language-specific plural forms.
 - External translation sends text to a third party. Check permission and data
   rights first; inspect resulting catalog changes and report incomplete work.
 - Tests are in `translate_tool/tests/` inside the Python package. The website

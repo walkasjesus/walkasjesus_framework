@@ -15,49 +15,7 @@
   }
 
   function sharedHebrewStemLabelHtml(value) {
-    var descriptions = {
-      qal: [
-        'Basisstam, meestal actief. Beschrijft de handeling of toestand zonder extra causatieve of wederkerende betekenis. Voorbeeld (schematisch): hij bewaart.',
-        'Basic stem, usually active. Describes an action or state without added causative or reflexive meaning. Schematic example: he guards.'
-      ],
-      niphal: [
-        'Vaak passief of wederkerend ten opzichte van Qal; kan ook een eigen betekenis hebben. Voorbeeld (schematisch): hij wordt bewaakt.',
-        'Often passive or reflexive relative to Qal; it can also have a distinct meaning. Schematic example: he is guarded.'
-      ],
-      piel: [
-        'Actieve stam, vaak factitief of intensief, maar niet automatisch sterker dan Qal. Betekenis verschilt per werkwoord. Voorbeeld (schematisch): hij maakt schoon.',
-        'Active stem, often factitive or intensive, but not automatically stronger than Qal. Meaning varies by verb. Schematic example: he cleans.'
-      ],
-      pual: [
-        'Doorgaans de passieve tegenhanger van Piel: het onderwerp ondergaat de handeling. Voorbeeld (schematisch): het wordt schoongemaakt.',
-        'Usually the passive counterpart of Piel: the subject undergoes the action. Schematic example: it is cleaned.'
-      ],
-      hiphil: [
-        'Vaak veroorzakend: iemand een handeling laten doen of in een toestand brengen. Sommige werkwoorden hebben een eigen betekenis. Voorbeeld (schematisch): hij laat iemand lopen.',
-        'Often causative: causing someone to act or enter a state. Some verbs have a distinct meaning. Schematic example: he makes someone walk.'
-      ],
-      hophal: [
-        'Doorgaans de passieve tegenhanger van Hiphil. Voorbeeld (schematisch): hij wordt in slaap gebracht.',
-        'Usually the passive counterpart of Hiphil. Schematic example: he is put to sleep.'
-      ],
-      hithpael: [
-        'Vaak wederkerend, wederzijds of herhaald. De betekenis hangt af van werkwoord en context. Voorbeeld (schematisch): hij wast zich.',
-        'Often reflexive, reciprocal or iterative. Meaning depends on the verb and context. Schematic example: he washes himself.'
-      ],
-      polel: [
-        'Verwante actieve stam, onder meer bij werkwoorden met een zwakke middelste stamletter. Voorbeeld bij H7725: terugbrengen.',
-        'Related active stem, including verbs with a weak middle root letter. Example for H7725: bring back.'
-      ],
-      pulal: [
-        'Verwante passieve stam, onder meer bij werkwoorden met een zwakke middelste stamletter; niet hetzelfde als Pual. Voorbeeld bij H7725: teruggebracht worden.',
-        'Related passive stem, including verbs with a weak middle root letter; distinct from Pual. Example for H7725: be brought back.'
-      ],
-      polal: [
-        'Passieve stam verwant aan Polel. De precieze betekenis verschilt per werkwoord. Voorbeeld (schematisch): teruggebracht worden.',
-        'Passive stem related to Polel. Exact meaning varies by verb. Schematic example: be brought back.'
-      ]
-    };
-    var language = String(document.documentElement.lang || 'en').slice(0, 2);
+    var descriptions = window.WAJHebrewStemDescriptions || {};
     var escape = function(text) {
       return String(text).replace(/[&<>"']/g, function(character) {
         return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[character];
@@ -70,7 +28,7 @@
       if (!description) {
         return escape(part);
       }
-      var explanation = part + ': ' + description[language === 'nl' ? 0 : 1];
+      var explanation = part + ': ' + description;
       return '<span class="jc-tooltip-host jc-tooltip-immediate hebrew-stem-help" tabindex="0" data-jc-tooltip="' +
         escape(explanation) + '" aria-label="' + escape(explanation) + '">' + escape(part) + '</span>';
     }).join('');
@@ -1053,135 +1011,7 @@ $(document).ready(function(){
   }
 
   function uiMessage(key, variables) {
-    var lang = getCommentaryLanguage() === 'nl' ? 'nl' : 'en';
-    var messages = {
-      loading_commentary: {
-        en: 'Loading commentary...',
-        nl: 'Commentaar laden...'
-      },
-      no_commentary_scriptura_chapter: {
-        en: 'No commentary found for this chapter.',
-        nl: 'Geen commentaar gevonden voor dit hoofdstuk.'
-      },
-      no_exact_scriptura_verse: {
-        en: 'No exact commentary was found for verse {verse}. Choose an available entry from this chapter.',
-        nl: 'Geen exacte toelichting gevonden voor vers {verse}. Kies een beschikbare toelichting uit dit hoofdstuk.'
-      },
-      other_commentary: {
-        en: 'Other Commentary',
-        nl: 'Overige Commentaar'
-      },
-      original_text: {
-        en: 'Original text',
-        nl: 'Originele tekst'
-      },
-      study_deeper_in_bible_study_page: {
-        en: 'Study deeper in our Bible Study page',
-        nl: 'Bestudeer dit dieper op onze Bijbelstudie-pagina'
-      },
-      select_available_commentary: {
-        en: 'Select an available commentary:',
-        nl: 'Kies een beschikbare toelichting:'
-      },
-      could_not_load_scriptura: {
-        en: 'Could not load commentary from the configured source.',
-        nl: 'Kon commentaar van de geconfigureerde bron niet laden.'
-      },
-      scriptura_login_required: {
-        en: 'Login required to view this commentator.',
-        nl: 'Log in om deze commentator te bekijken.'
-      },
-      select_commentator: {
-        en: 'Select a commentator:',
-        nl: 'Kies een commentator:'
-      },
-      loading_author: {
-        en: 'Loading author information...',
-        nl: 'Auteursinformatie laden...'
-      },
-      author_unavailable: {
-        en: 'Author information is not available from Sefaria.',
-        nl: 'Auteursinformatie is niet beschikbaar bij Sefaria.'
-      },
-      author_load_error: {
-        en: 'Could not load author information from Sefaria.',
-        nl: 'Auteursinformatie van Sefaria kon niet worden geladen.'
-      },
-      no_scriptura_commentators_enabled: {
-        en: 'No Scriptura commentators are currently enabled.',
-        nl: 'Er zijn momenteel geen Scriptura-commentatoren ingeschakeld.'
-      },
-      could_not_reach_sefaria: {
-        en: 'Could not reach Sefaria API. Please check your connection.',
-        nl: 'Kan Sefaria API niet bereiken. Controleer je verbinding.'
-      },
-      no_jewish_commentary_for_reference: {
-        en: 'No Jewish commentary found for this reference on Sefaria.',
-        nl: 'Geen Joodse toelichting gevonden voor deze verwijzing op Sefaria.'
-      },
-      jewish_commentary_by_sefaria: {
-        en: 'Jewish commentary provided by',
-        nl: 'Joodse toelichting aangeboden door'
-      },
-      loading_commentator: {
-        en: 'Loading {name}...',
-        nl: '{name} laden...'
-      },
-      machine_translated_from_en: {
-        en: 'Machine translated from English.',
-        nl: 'Automatisch vertaald vanuit het Engels.'
-      },
-      show_original_text: {
-        en: 'Show original text',
-        nl: 'Toon originele tekst'
-      },
-      show_translated_text: {
-        en: 'Show translation',
-        nl: 'Toon vertaling'
-      },
-      view_on_sefaria: {
-        en: 'View on Sefaria',
-        nl: 'Bekijk op Sefaria'
-      },
-      no_english_text_available: {
-        en: 'No English text available for {name} on this passage.',
-        nl: 'Geen Engelse tekst beschikbaar voor {name} bij deze passage.'
-      },
-      complex_structure_on_sefaria: {
-        en: '{name} has a complex structure on Sefaria.',
-        nl: '{name} heeft een complexe structuur op Sefaria.'
-      },
-      could_not_load_commentary_text: {
-        en: 'Could not load commentary text for {name}.',
-        nl: 'Kon commentaartekst voor {name} niet laden.'
-      },
-      could_not_load_verse_text: {
-        en: 'Could not load verse text.',
-        nl: 'Kon bijbeltekst niet laden.'
-      },
-      original_text_tooltip: {
-        en: 'Show the original Hebrew or Greek text with an interactive Strong\'s lexicon.',
-        nl: 'Toon de originele Hebreeuwse of Griekse tekst met een interactief Strong\'s lexicon.'
-      },
-      other_commentary_tooltip: {
-        en: 'Open commentary from Lightfoot, King, or other available commentators.',
-        nl: 'Open commentaar van Statenvertaling kanttekeningen, King of andere beschikbare commentatoren.'
-      },
-      jewish_commentary_tooltip: {
-        en: 'Open Jewish commentary from Sefaria for this Old Testament passage.',
-        nl: 'Open Joods commentaar van Sefaria voor deze Oudtestamentische passage.'
-      },
-      bible_study_link_tooltip: {
-        en: 'Explore this passage in the interactive Bible Study page.',
-        nl: 'Verken deze passage op de interactieve Bijbelstudie-pagina.'
-      },
-      study_this_passage_on_bible_study_page: {
-        en: 'Study this passage on the Bible Study page',
-        nl: 'Bestudeer deze passage op de Bijbelstudie-pagina'
-      }
-    };
-
-    var template = (messages[key] && messages[key][lang]) || (messages[key] && messages[key].en) || key;
+    var template = (window.WAJStudyMessages && window.WAJStudyMessages[key]) || key;
     if (!variables) {
       return template;
     }
@@ -2604,12 +2434,11 @@ $(document).ready(function(){
       }] : []};
       var controller = window.WAJBibleStudyPanels.create($root, detailStudyPanelOptions($root, state));
       var $keywords = $root.find('.detail-study-keywords');
-      var isDutch = getCommentaryLanguage().slice(0, 2) === 'nl';
 
       function loadSuggestions() {
         $keywords.attr('aria-busy', 'true').children('.bs-sefaria-content').empty()
           .append($('<i class="fa fa-spinner fa-spin mr-1" aria-hidden="true"></i>'))
-          .append(document.createTextNode(isDutch ? 'Kernwoorden laden...' : 'Loading keyword suggestions...'));
+          .append(document.createTextNode($keywords.attr('data-loading-text')));
         var url = String($root.attr('data-detail-jewish-context-url'));
         if (!detailKeywordRequests[url]) {
           detailKeywordRequests[url] = $.ajax({url: url, dataType: 'json', timeout: 15000});
@@ -2621,11 +2450,9 @@ $(document).ready(function(){
           console.error('Failed to load detail keyword suggestions:', status, xhr.status);
           $keywords.removeAttr('aria-busy').children('.bs-sefaria-content').empty()
             .append($('<p class="text-danger" role="alert"></p>').text(
-              (xhr.responseJSON && xhr.responseJSON.error) || (isDutch
-                ? 'Kernwoorden konden niet worden voorbereid. Probeer het opnieuw.'
-                : 'Could not prepare keyword suggestions. Please try again.')))
+              (xhr.responseJSON && xhr.responseJSON.error) || $keywords.attr('data-error-text')))
             .append($('<button type="button" class="btn btn-sm commentary-action-btn detail-jewish-context-retry"></button>')
-              .text(isDutch ? 'Opnieuw proberen' : 'Retry'));
+              .text($keywords.attr('data-retry-text')));
         });
       }
 

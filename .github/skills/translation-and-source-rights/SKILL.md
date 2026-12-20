@@ -1,0 +1,43 @@
+---
+name: translation-and-source-rights
+description: Add user-facing strings or Bible, commentary, media or other third-party data; validate translations, provenance, licenses and required visible attribution.
+---
+
+# Translation and source rights workflow
+
+## User-facing text
+
+1. Write source strings in English and use Django's translation mechanisms in
+   Python, templates, JavaScript and URL names as appropriate. Do not construct
+   sentences from translated fragments; preserve placeholders, plural forms,
+   markup and accessible labels. Check `LANGUAGES`, locale paths and
+   `walkasjesus_app/translation.py` for database-backed fields.
+2. Update the translation catalogs in the separate `walkasjesus_website/translations`
+   submodule and any other applicable locale catalogs for every enabled
+   non-English language. Preserve existing reviewed translations and flags.
+   Translate new strings, validate placeholders/plurals and compile catalogs
+   where applicable. Check rendered pages and localized URLs, not just PO files.
+3. Inspect translation scripts and their dependencies before use. The current
+   `update_translation_files.sh` is NL-specific and references an absent
+   `prune_law_commentary_po_entries` command; do not assume it succeeds.
+   `auto_translate` sends text to an external service, overwrites fuzzy entries
+   and removes their fuzzy flag: use only with permission, inspect the diff and
+   restore review status for translations that have not been reviewed.
+   Report missing translations, review or tooling instead of claiming success.
+4. For a new language, follow the translations submodule README and verify
+   configuration, catalogs, model-backed text, Bible availability, routing,
+   fallback and language selection without assuming a fixed set of languages.
+
+## Third-party content
+
+1. Identify the exact source, edition, version and license or permission for
+   each dataset, translation, commentary, image, font or media item. Check
+   rights for the intended display, storage, cache, modification, translation
+   and redistribution; a public URL is not permission.
+2. Preserve provenance, license text, notices, links and change records as
+   required. Put user-visible attribution where the actual terms require it,
+   including shared panels and both detail pages where relevant. Check upstream
+   documentation and any separate rights in derived datasets.
+3. Add appropriate tests for attribution and access restrictions. If terms
+   are missing or unclear, ask before incorporating the material; do not invent
+   a license or silently omit a notice.

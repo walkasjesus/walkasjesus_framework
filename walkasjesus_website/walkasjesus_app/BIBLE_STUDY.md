@@ -36,6 +36,8 @@ In combined mode, a dismissible word-study invitation appears between the text
 and verse actions. Its checkbox switches to verse-by-verse mode. The close button
 dismisses it until reload; the separate hide action remembers the choice in the
 browser's local storage.
+Dictionary search can compare two selected words side by side; selecting a third
+replaces the oldest selection. Turning comparison off keeps the most recent word.
 On Law of Messiah details, the study-tools invitation likewise offers temporary
 or browser-persistent dismissal; the shared study-tools setting remains available
 in the site navigation.
@@ -664,24 +666,23 @@ language checkboxes are directly in the third box: Hebrew (initially checked) an
 Greek. Check either or both; searching with neither selected shows an explicit
 validation message. There is no dropdown or extra dictionary description below Search.
 Word study is shown only by the third box's dictionary search.
-**Also search Strong in Bible** is checked by default, preserving automatic
-occurrence fetching. Unchecking it uses the existing local dictionary endpoint
+**Also search Strong in Bible** is unchecked by default. Enabling it fetches
+occurrences automatically. Otherwise the existing local dictionary endpoint is used
 without `study_scope=all`: dictionary matches are paged locally, and selected
 lemma details use only local Strong's data. Selection changes in this mode do
 not fetch Bible verses. **Search selected words in Bible** explicitly fetches
-occurrences of all selected codes in the first selected translation, without
-changing the checkbox preference. Clicking it scrolls to the loading panel and then
-the verse results (or an error), below the dictionary details, with room for the
-fixed navigation bar. The loading message distinguishes local dictionary searches
-from Bible occurrence searches. Existing dictionary details are kept when this
-button fetches verses, preventing detail-loading layout shifts from moving the
-verse results out of view. The button is disabled when nothing is selected.
+occurrences of selected codes in the first selected translation, without
+changing the checkbox preference. Clicking it scrolls to the results area. The
+loading message distinguishes local dictionary searches from Bible occurrence
+searches. The button is disabled when nothing is selected.
 Only this explicit button activates result scrolling and late-detail scroll
 correction. Selecting or deselecting word buttons resets that behavior and restores
 keyboard focus without scrolling. Applying occurrence options searches the same
 selected codes without activating result scrolling. Scope filters apply to verses,
 not to the validity of selected dictionary entries: selections with no occurrences
 in the chosen scope produce an empty result rather than a selection error.
+In comparison mode, each selected word has its own occurrence results and pagination
+below its details; on narrow screens the two columns stack.
 Dictionary result summaries show the query followed by each selected Strong's code
 and its dictionary lemma. The pagination line shows the reference range without
 repeating those codes. Multiple selections keep each code paired with its own lemma.

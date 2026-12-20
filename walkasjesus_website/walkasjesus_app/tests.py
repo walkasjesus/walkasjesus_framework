@@ -3017,6 +3017,12 @@ class BibleTranslationsForLanguageViewTestCase(SimpleTestCase):
 
 
 class BibleStudySharedPanelsTestCase(SimpleTestCase):
+    def test_dictionary_comparison_controls_are_translated(self):
+        with translation.override('nl'):
+            script = render_to_string('bible_study/_bible_study_script.html')
+        self.assertIn('Vergelijk twee woorden', script)
+        self.assertIn('Een derde woord vervangt de oudste selectie.', script)
+
     def test_ncv_link_is_rendered_before_blb_when_available(self):
         script = render_to_string('bible_study/_study_panels_script.html')
         self.assertIn('item.ncv_url', script)
@@ -3148,6 +3154,16 @@ class BibleStudySharedPanelsTestCase(SimpleTestCase):
 
 class BibleStudyLanguageCoverageTestCase(SimpleTestCase):
     databases = {'default'}
+
+    @patch('walkasjesus_app.context_processors.available_sword_commentators_json', return_value='[]')
+    @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')
+    def test_dictionary_bible_search_is_initially_off(self, registry, _commentators):
+        registry.return_value.all_in_supported_languages.return_value = []
+        registry.return_value.get.return_value = None
+        with translation.override('nl'):
+            response = self.client.get(reverse('commandments:bible_study'), HTTP_ACCEPT_LANGUAGE='nl', follow=True)
+        self.assertContains(response, 'id="bs-dictionary-search-bible">')
+        self.assertContains(response, 'Strong ook in de Bijbel zoeken staat standaard uit.')
 
     @patch('walkasjesus_app.context_processors.available_sword_commentators_json', return_value='[]')
     @patch('walkasjesus_app.views.bible_study_view.BibleTranslation')

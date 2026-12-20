@@ -3224,6 +3224,12 @@ class BibleTranslationsForLanguageViewTestCase(SimpleTestCase):
 
 
 class BibleStudySharedPanelsTestCase(SimpleTestCase):
+    def test_occurrence_batch_messages_are_translated(self):
+        with translation.override('nl'):
+            script = render_to_string('bible_study/_bible_study_script.html')
+        self.assertIn('Overige verzen laden', script)
+        self.assertIn('Sommige verzen konden niet worden geladen.', script)
+
     def test_dictionary_comparison_controls_are_translated(self):
         with translation.override('nl'):
             script = render_to_string('bible_study/_bible_study_script.html')

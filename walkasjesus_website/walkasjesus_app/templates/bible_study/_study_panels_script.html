@@ -80,9 +80,10 @@
       var version = ++searchScrollVersion;
       var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       function scroll() {
-        if (version !== searchScrollVersion || !target.isConnected || !target.getBoundingClientRect().height) { return; }
+        var element = typeof target === 'function' ? target() : target;
+        if (version !== searchScrollVersion || !element || !element.isConnected || !element.getBoundingClientRect().height) { return; }
         var nav = document.getElementById('ftco-navbar');
-        var top = target.getBoundingClientRect().top + window.pageYOffset;
+        var top = element.getBoundingClientRect().top + window.pageYOffset;
         var navOffset = 0;
         if (nav) {
           var rect = nav.getBoundingClientRect();
@@ -94,6 +95,12 @@
       window.requestAnimationFrame(scroll);
       // The theme changes the menu's height and position while scrolling.
       window.setTimeout(scroll, reducedMotion ? 50 : 700);
+    },
+    cancelSearchResultScroll: function(target) {
+      if (target === searchScrollTarget) {
+        searchScrollTarget = null;
+        ++searchScrollVersion;
+      }
     },
     numberingNoteHtml: function() {
       var note = '{% trans "Text in this translation’s own numbering. Its correspondence to the selected Hebrew verse is uncertain; comparison and word links are unavailable." as bs_fallback_note %}{{ bs_fallback_note|escapejs }}';

@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf.global_settings import LANGUAGES
 from django.db import models
 from url_or_relative_url_field.fields import URLOrRelativeURLField
@@ -104,6 +106,8 @@ class LawOfMessiahMedia(models.Model):
 
 class LawOfMessiahDrawing(LawOfMessiahMedia):
     """Drawing media for Law of Messiah items."""
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
 
     def save(self, *args, **kwargs):
         if self.url:

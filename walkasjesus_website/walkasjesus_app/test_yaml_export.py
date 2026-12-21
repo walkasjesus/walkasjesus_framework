@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import UUID
 
 import yaml
 from django.conf import settings
@@ -45,6 +46,7 @@ class YamlExportTests(SimpleTestCase):
             author='Author', title='Titel', description=description,
             target_audience='any', language='nl', media_type='movie', is_public=False,
             img_url='', url='https://example.com/video',
+            public_id=UUID('12345678-1234-5678-9234-567812345678'),
         )]
         with TemporaryDirectory() as directory:
             source = Path(directory) / 'media.csv'

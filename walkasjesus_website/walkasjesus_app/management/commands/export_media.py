@@ -24,7 +24,8 @@ class Command(BaseCommand):
                    'media_type',
                    'media_public',
                    'media_img_url',
-                   'media_url'
+                   'media_url',
+                   'media_id'
                    ]
 
         self.data_frame = DataFrame(columns=columns)
@@ -64,7 +65,7 @@ class Command(BaseCommand):
                 str(media.url or '').strip(),
             )
             if row_key in seen:
-                continue
+                raise CommandError('Duplicate media records have different IDs; resolve them before exporting.')
             seen.add(row_key)
 
             export_rows.append((row_key, {
@@ -80,6 +81,7 @@ class Command(BaseCommand):
                 'media_public': 'yes' if media.is_public else 'no',
                 'media_img_url': media.img_url,
                 'media_url': media.url,
+                'media_id': str(media.public_id),
             }))
 
         export_rows.sort(key=lambda item: self._sort_key(item[0], existing_order))
@@ -97,9 +99,10 @@ class Command(BaseCommand):
             self.write_field('media_public', row['media_public'])
             self.write_field('media_img_url', row['media_img_url'])
             self.write_field('media_url', row['media_url'])
+            self.write_field('media_id', row['media_id'])
             self.start_new_row()
 
-        export_keys = [row_key for row_key, _ in export_rows]
+        export_keys = [(*row_key, row['media_id']) for row_key, row in export_rows]
         if self._is_append_only(existing_keys, export_keys):
             self._append_new_rows(destination_csv, export_rows[len(existing_keys):])
         else:
@@ -168,7 +171,7 @@ class Command(BaseCommand):
             with open(destination_csv, 'r', encoding='utf-8', newline='') as handle:
                 reader = csv.DictReader(handle, delimiter=';')
                 for row in reader:
-                    keys.append(self._row_key_from_dict(row))
+                    keys.append((*self._row_key_from_dict(row), str(row.get('media_id', '') or '').strip()))
         except FileNotFoundError:
             return []
         except Exception:
@@ -199,6 +202,7 @@ class Command(BaseCommand):
             'media_public',
             'media_img_url',
             'media_url',
+            'media_id',
         ]
 
         with open(destination_csv, 'a', encoding='utf-8', newline='') as handle:

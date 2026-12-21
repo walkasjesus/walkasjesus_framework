@@ -1,7 +1,9 @@
 import os
+import uuid
 from pathlib import Path
 
-from django.core.management import BaseCommand
+from django.core.management import BaseCommand, CommandError
+from django.db import transaction
 import pandas
 import yaml
 
@@ -13,6 +15,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('source', type=str, help='The file name and path to read the data from.')
 
+    @transaction.atomic
     def handle(self, *args, **options):
         file_path = options.get('source') or os.path.join(BASE_DIR, 'data', 'media', 'media.csv')
         df = pandas.read_csv(file_path, delimiter=';', na_filter=False)
@@ -102,28 +105,38 @@ class Command(BaseCommand):
             'is_public': str(row.get('media_public', '')).strip().lower() == 'yes',
         }
 
-        queryset = LawOfMessiahDrawing.objects.filter(**lookup).order_by('id')
-        existing = list(queryset[:2])
-        if len(existing) > 1:
-            queryset.exclude(id=existing[0].id).delete()
+        identity = str(row.get('media_id', '') or '').strip()
+        try:
+            public_id = uuid.UUID(identity) if identity else None
+        except ValueError as exc:
+            raise CommandError(f'Invalid media_id: {identity}') from exc
 
-        if existing:
-            media = existing[0]
+        matches = list(LawOfMessiahDrawing.objects.filter(**lookup).order_by('id')[:2])
+        if len(matches) > 1:
+            raise CommandError('Duplicate media records have different IDs; resolve them before importing.')
+        by_id = LawOfMessiahDrawing.objects.filter(public_id=public_id).first() if public_id else None
+        if matches and public_id and matches[0].public_id != public_id:
+            raise CommandError(f'Media ID conflict: {public_id}; resolve the source before importing.')
+        if by_id and matches and by_id.pk != matches[0].pk:
+            raise CommandError(f'Media ID conflict: {public_id}; resolve the source before importing.')
+
+        media = by_id or (matches[0] if matches else None)
+        if media:
             updated = False
-            for field, value in defaults.items():
+            fields = {**lookup, **defaults} if by_id else defaults
+            for field, value in fields.items():
                 if getattr(media, field) != value:
                     setattr(media, field, value)
                     updated = True
             if updated:
-                media.save(update_fields=list(defaults.keys()))
+                media.save(update_fields=list(fields))
             return False
 
-        LawOfMessiahDrawing.objects.create(**lookup, **defaults)
+        LawOfMessiahDrawing.objects.create(**lookup, **defaults, **({'public_id': public_id} if public_id else {}))
         return True
 
     def _dedupe_shared_media(self):
         seen = {}
-        to_delete_ids = []
         for media in LawOfMessiahDrawing.objects.order_by('id'):
             key = (
                 media.law_of_messiah_id,
@@ -140,12 +153,8 @@ class Command(BaseCommand):
                 bool(media.is_public),
             )
             if key in seen:
-                to_delete_ids.append(media.id)
+                raise CommandError('Duplicate media records have different IDs; resolve them before importing.')
             else:
                 seen[key] = media.id
 
-        if not to_delete_ids:
-            return 0
-
-        deleted_count, _ = LawOfMessiahDrawing.objects.filter(id__in=to_delete_ids).delete()
-        return deleted_count
+        return 0

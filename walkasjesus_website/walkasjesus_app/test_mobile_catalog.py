@@ -1,7 +1,9 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from uuid import uuid4
 
+from django.core.management import CommandError, call_command
 from django.test import RequestFactory, TestCase, override_settings
 from PIL import Image
 
@@ -52,11 +54,41 @@ class MobileCatalogTests(TestCase):
         self.assertEqual(first['references'][0]['passages']['asv'], '1:1 asv text')
         self.assertEqual(first['references'][0]['source']['book'], 'Matthew')
         self.assertEqual([item['title'] for item in first['media']], ['Public'])
+        self.assertEqual(first['media'][0]['id'], str(LawOfMessiahDrawing.objects.get(title='Public').public_id))
         self.assertIn('/step/1/', first['urls']['en'])
         self.assertEqual(catalog['revision'], self.client.get('/api/mobile/v1/catalog/').json()['revision'])
         self.step.title = 'Changed example'
         self.step.save(update_fields=['title'])
         self.assertNotEqual(catalog['revision'], self.client.get('/api/mobile/v1/catalog/').json()['revision'])
+
+    def test_media_identity_survives_csv_roundtrip_and_rejects_rebinding(self):
+        item = LawOfMessiahDrawing.objects.get(title='Public')
+        identity = item.public_id
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            call_command('export_media', str(path))
+            self.assertIn(str(item.public_id), path.read_text(encoding='utf-8'))
+            call_command('import_media', str(path))
+            item.refresh_from_db()
+            self.assertIn(str(item.public_id), path.read_text(encoding='utf-8'))
+            path.write_text(path.read_text(encoding='utf-8').replace(str(item.public_id), str(uuid4())), encoding='utf-8')
+            with self.assertRaises(CommandError):
+                call_command('import_media', str(path))
+            item.refresh_from_db()
+            self.assertEqual(item.public_id, identity)
+
+    def test_import_restores_identity_and_updates_changed_metadata(self):
+        item = LawOfMessiahDrawing.objects.get(title='Public')
+        identity = item.public_id
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            call_command('export_media', str(path))
+            item.delete()
+            call_command('import_media', str(path))
+            self.assertEqual(LawOfMessiahDrawing.objects.get(title='Public').public_id, identity)
+            path.write_text(path.read_text(encoding='utf-8').replace(';Public;', ';Renamed;'), encoding='utf-8')
+            call_command('import_media', str(path))
+            self.assertEqual(LawOfMessiahDrawing.objects.get(title='Renamed').public_id, identity)
 
     def test_missing_step_never_publishes_partial_catalog(self):
         Commandment.objects.filter(pk=77).delete()

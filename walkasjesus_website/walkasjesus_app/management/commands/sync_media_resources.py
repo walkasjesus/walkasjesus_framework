@@ -1,4 +1,5 @@
-from django.core.management import BaseCommand
+from django.core.management import BaseCommand, CommandError
+from django.db import transaction
 
 from walkasjesus_app.models import (
     Blog,
@@ -27,6 +28,7 @@ from walkasjesus_app.models import (
 class Command(BaseCommand):
     help = 'Sync legacy commandment/lesson media into shared Media Resources and deduplicate shared rows.'
 
+    @transaction.atomic
     def handle(self, *args, **options):
         created = 0
         created += self._sync_commandment_media(Song, LawOfMessiahDrawing.MEDIA_TYPE_SONG)
@@ -98,7 +100,6 @@ class Command(BaseCommand):
 
     def _dedupe_shared_media(self):
         seen = {}
-        to_delete_ids = []
         for media in LawOfMessiahDrawing.objects.order_by('id'):
             key = (
                 media.law_of_messiah_id,
@@ -115,12 +116,8 @@ class Command(BaseCommand):
                 bool(media.is_public),
             )
             if key in seen:
-                to_delete_ids.append(media.id)
+                raise CommandError('Duplicate media records have different IDs; resolve them before syncing.')
             else:
                 seen[key] = media.id
 
-        if not to_delete_ids:
-            return 0
-
-        deleted_count, _ = LawOfMessiahDrawing.objects.filter(id__in=to_delete_ids).delete()
-        return deleted_count
+        return 0

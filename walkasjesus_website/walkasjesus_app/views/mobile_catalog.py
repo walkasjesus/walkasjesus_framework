@@ -163,6 +163,7 @@ def mobile_catalog(request):
                 url = _media_url(item.url, base_url)
                 if url:
                     media.append({
+                        'id': str(item.public_id),
                         'title': (item.title or '').strip() or urlsplit(url).netloc,
                         'type': media_type,
                         'language': (item.language or 'any').strip().lower() or 'any',

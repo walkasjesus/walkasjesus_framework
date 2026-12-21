@@ -17,7 +17,7 @@
                     {% trans 'Extra questions' %}:
                     <ul>
                     {% for question in extra_questions %}
-                        <li>{{ question.text }}</li>
+                        <li>{{ question.localized_text }}</li>
                     {% endfor %}
                     </ul>
                 {% endif %}

@@ -2511,6 +2511,33 @@ class MediaResourceAdminValidationTestCase(TestCase):
         self.assertTrue(is_valid, form.errors)
         self.assertEqual(form.cleaned_data['url'], 'https://www.youtube.com/embed/Ilbh6Dv_8Yw')
 
+    @patch('walkasjesus_app.lib.youtube_embed_validation.requests.get', side_effect=AssertionError('Unexpected network request'))
+    def test_shorts_admin_validates_locally_and_keeps_saved_youtube_embed_editable(self, _request):
+        form_class = self._resource_form()
+        for url in (
+            'https://www.instagram.com/reel/C12Ab_cdEfg/',
+            'https://www.tiktok.com/@example/video/6718335390845095173',
+            'https://vm.tiktok.com/ZMexample/',
+            'https://www.facebook.com/reel/1234567890/',
+            'https://www.facebook.com/share/r/abc123/',
+        ):
+            data = self._resource_form_data(url)
+            data['media_type'] = 'shorts'
+            form = form_class(data=data)
+            self.assertTrue(form.is_valid(), form.errors)
+        data = self._resource_form_data('https://www.youtube.com/shorts/11kJeSU_jJg')
+        data['media_type'] = 'shorts'
+        form = form_class(data=data)
+        self.assertTrue(form.is_valid(), form.errors)
+        resource = form.save()
+        data['url'] = resource.url
+        form = form_class(data=data, instance=resource)
+        self.assertTrue(form.is_valid(), form.errors)
+        data['url'] = 'https://www.youtube.com/watch?v=11kJeSU_jJg'
+        self.assertFalse(form_class(data=data, instance=resource).is_valid())
+        data['url'] = 'https://youtube.com:0/shorts/11kJeSU_jJg'
+        self.assertFalse(form_class(data=data).is_valid())
+
     def test_media_resource_admin_form_auto_populates_1_to_1_counterparts(self):
         step = Commandment.objects.create(id=101, title='Test Step 101')
         law = LawOfMessiah.objects.create(id='L101', title='Test Law 101')
@@ -2745,6 +2772,16 @@ class SharedMediaDeduplicationTestCase(TestCase):
             ).exists()
         )
 
+    def test_shorts_from_lesson_import_are_saved_as_shared_media(self):
+        short = SimpleNamespace(
+            type='shorts', title='Lesson short', description='', target_audience='any',
+            language='en', img_url='', url='https://example.org/short', author='', is_public=True,
+        )
+        ImportLessonMediaCommand()._add_media(self.lesson.id, short)
+        self.assertTrue(LawOfMessiahDrawing.objects.filter(
+            lesson=self.lesson, media_type='shorts', title='Lesson short',
+        ).exists())
+
 
 class LawMediaPublicationTestCase(TestCase):
     def test_only_public_media_from_each_source_is_collected(self):
@@ -2879,6 +2916,44 @@ class PairedMediaPresentationTestCase(TestCase):
         gallery = BeautifulSoup(html, 'html.parser')
         self.assertEqual(len(gallery.select('.carousel-item')), 1)
         self.assertFalse(gallery.select('.carousel-control-next, .carousel-control-prev'))
+
+    @patch('requests.sessions.Session.request', side_effect=AssertionError('Unexpected external request'))
+    def test_shorts_on_step_law_and_lesson_respect_publication_and_audience(self, _request):
+        lesson = Lesson.objects.create(id=1210, title='Lesson', commandment=self.step)
+        for title, audience, public, url in (
+            ('Visible short', 'any', True, 'https://www.youtube.com/shorts/abcdefghijk'),
+            ('Ordinary link', 'any', True, 'https://example.org/short'),
+            ('Private short', 'any', False, 'https://example.org/private'),
+            ('Kids short', 'kids', True, 'https://example.org/kids'),
+            ('Unsafe short', 'any', True, 'javascript://youtube.com/shorts/abcdefghijk'),
+        ):
+            LawOfMessiahDrawing.objects.create(
+                commandment=self.step, media_type='shorts', title=title, url=url,
+                target_audience=audience, language='en', is_public=public,
+            )
+        for name, pk in (
+            ('commandments:detail', self.step.pk),
+            ('commandments:law_of_messiah_detail', self.law.pk),
+            ('commandments:lessondetail', lesson.pk),
+        ):
+            with self.subTest(page=name):
+                response = self.client.get(reverse(name, args=[pk]))
+                self.assertEqual(response.status_code, 200)
+                soup = BeautifulSoup(response.content, 'html.parser')
+                strip = soup.select_one('#shorts .shorts-strip')
+                self.assertIsNotNone(strip)
+                self.assertIn('Visible short', strip.get_text())
+                self.assertIn('Ordinary link', strip.get_text())
+                self.assertNotContains(response, 'Private short')
+                if name != 'commandments:lessondetail':
+                    self.assertNotContains(response, 'Kids short')
+                iframe = strip.select_one('iframe')
+                self.assertEqual(iframe['loading'], 'lazy')
+                self.assertIn('youtube.com/embed/abcdefghijk', iframe['src'])
+                self.assertEqual(strip.select_one('a')['href'], 'https://example.org/short')
+                self.assertNotContains(response, 'javascript://youtube.com')
+        self.assertIn('shorts', [badge['media_type'] for badge in self.step.media_type_badges()])
+        self.assertIn('shorts', [badge['media_type'] for badge in self.law.media_type_badges()])
 
 
 class KidsOnlyMediaServerRenderingTestCase(TestCase):

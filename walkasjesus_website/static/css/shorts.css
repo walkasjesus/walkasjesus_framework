@@ -1,0 +1,24 @@
+.shorts-strip {
+    display: flex;
+    gap: 1rem;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: .5rem 0 1rem;
+}
+
+.shorts-strip:focus-visible {
+    outline: 2px solid #806525;
+    outline-offset: 3px;
+}
+
+.shorts-card {
+    flex: 0 0 min(75vw, 220px);
+    min-width: 0;
+}
+
+.shorts-card iframe {
+    width: 100%;
+    aspect-ratio: 9 / 16;
+    border: 0;
+    border-radius: 8px;
+}

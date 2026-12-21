@@ -17,10 +17,12 @@ from walkasjesus_app.models.commandment_question import Question
 from walkasjesus_app.models.lesson_question import LessonQuestion
 from walkasjesus_app.models.lesson_media import *
 from walkasjesus_app.lib.youtube_embed_validation import ensure_youtube_is_embeddable, normalize_youtube_embed_url
+from walkasjesus_app.lib.shorts_urls import SHORTS_URL_ERROR, is_short_video_url
 from walkasjesus_app.views.admin.admin_bible_view import AdminBibleView
 from walkasjesus_app.views.admin.admin_bible_usage_view import AdminBibleUsageView
 from walkasjesus_app.views.admin.admin_page_usage_view import AdminPageUsageView
 from walkasjesus_app.views.admin.media_review_views import MediaCoverageReportView, MediaReviewDashboardView, MediaReviewReportView, user_can_review_media_resources
+from walkasjesus_app.views.admin.question_review_views import QuestionReviewDashboardView
 from walkasjesus_website.settings import BASE_DIR
 from walkasjesus_app import admin_bible_numbering
 
@@ -818,6 +820,11 @@ class MediaResourceAdminForm(forms.ModelForm):
 
     def clean_url(self):
         url = str(self.cleaned_data.get('url') or '').strip()
+        if self.data.get('media_type') == 'shorts':
+            unchanged = self.instance.pk and self.instance.media_type == 'shorts' and url == (self.instance.url or '').strip()
+            if not is_short_video_url(url, allow_youtube_embed=bool(unchanged)):
+                raise forms.ValidationError(SHORTS_URL_ERROR)
+            return normalize_youtube_embed_url(url)
         if not url:
             return ''
 
@@ -859,6 +866,7 @@ class MediaResourceAdmin(admin.ModelAdmin):
         custom_urls = [
             path('related-targets/', self.admin_site.admin_view(self.related_targets_view), name=view_name),
             path('review-dashboard/', MediaReviewDashboardView.as_view(), name='media_review_dashboard'),
+            path('question-review-dashboard/', self.admin_site.admin_view(QuestionReviewDashboardView.as_view()), name='question_review_dashboard'),
             path('review-report/', MediaReviewReportView.as_view(), name='media_review_report'),
         ]
         return custom_urls + urls

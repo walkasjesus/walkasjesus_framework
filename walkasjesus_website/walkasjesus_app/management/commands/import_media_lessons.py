@@ -58,10 +58,10 @@ class Command(BaseCommand):
             model_reference = LessonTestimony(lesson_id=lesson_id)
         elif media_type == 'picture':
             model_reference = LessonPicture(lesson_id=lesson_id)
-        elif media_type == LawOfMessiahDrawing.MEDIA_TYPE_PODCAST:
+        elif media_type in (LawOfMessiahDrawing.MEDIA_TYPE_PODCAST, LawOfMessiahDrawing.MEDIA_TYPE_SHORTS):
             model_reference = LawOfMessiahDrawing(
                 lesson_id=lesson_id,
-                media_type=LawOfMessiahDrawing.MEDIA_TYPE_PODCAST,
+                media_type=media_type,
             )
         else:
             logging.getLogger().warning(f'Type {media_type} not yet implemented in import command')

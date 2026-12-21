@@ -1,15 +1,102 @@
 from pathlib import Path
+import json
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.management import CommandError, call_command
+from django.contrib.auth import get_user_model
 from django.test import RequestFactory, TestCase, override_settings
+from django.urls import reverse
 from PIL import Image
 
 from walkasjesus_app.models import Commandment, LawOfMessiahDrawing, PrimaryBibleReference, Question
+from walkasjesus_app.models.media_review import MediaReviewRequest, MobileMediaRemovalRequest, MobileMediaSubmission
 from walkasjesus_app.views.mobile_catalog import mobile_catalog
 from walkasjesus_app.views.mobile_bible import passage_texts
+
+
+@override_settings(MOBILE_REVIEW_SERVICE_KEY='test-service-key', DEBUG=False)
+class MobileMediaReviewTests(TestCase):
+    def setUp(self):
+        Commandment.objects.create(pk=1, title='Example')
+        self.path = f'/api/mobile/v1/media-review/{uuid4()}/'
+        self.payload = {'step_id': 1, 'title': 'Example', 'url': 'https://example.org/song',
+                        'media_type': 'song', 'language': 'en'}
+        self.auth = {'HTTP_AUTHORIZATION': 'Bearer test-service-key'}
+
+    def post(self, payload, **headers):
+        return self.client.post(self.path, data=json.dumps(payload), content_type='application/json', secure=True, **headers)
+
+    def test_authentication_and_validation_fail_closed(self):
+        self.assertEqual(self.post(self.payload).status_code, 401)
+        self.assertEqual(self.post({**self.payload, 'group': 'private'}, **self.auth).status_code, 400)
+        for field, value in (('step_id', 78), ('url', 'https://user:pass@example.org/'),
+                             ('media_type', 'drawing'), ('language', 'unknown')):
+            with self.subTest(field=field):
+                self.assertEqual(self.post({**self.payload, field: value}, **self.auth).status_code, 400)
+        self.assertFalse(MobileMediaSubmission.objects.exists())
+        with override_settings(MOBILE_REVIEW_SERVICE_KEY=''):
+            self.assertEqual(self.post(self.payload, **self.auth).status_code, 503)
+
+    def test_idempotent_private_submission_and_review_status(self):
+        self.assertEqual(self.post(self.payload, **self.auth).json()['status'], 'pending')
+        self.assertEqual(self.post(self.payload, **self.auth).json()['status'], 'pending')
+        self.assertEqual(self.post({**self.payload, 'title': 'Changed'}, **self.auth).status_code, 409)
+        self.assertEqual(MobileMediaSubmission.objects.count(), 1)
+        review = MediaReviewRequest.objects.get()
+        self.assertFalse(review.resource.is_public)
+        review.status = 'rejected'
+        review.rejection_reason = 'too_many_resources'
+        review.review_notes = 'Internal reviewer note'
+        review.save(update_fields=['status', 'rejection_reason', 'review_notes'])
+        response = self.client.get(self.path, secure=True, **self.auth)
+        self.assertEqual(response.json(), {'status': 'rejected', 'rejection_reason': 'too_many_resources',
+                                           'removal_requested': False, 'is_public': False})
+        self.assertEqual(response['Cache-Control'], 'private, no-store')
+
+    def test_shorts_can_be_submitted_for_review(self):
+        response = self.post({**self.payload, 'media_type': 'shorts',
+                              'url': 'https://www.youtube.com/shorts/11kJeSU_jJg'}, **self.auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(MediaReviewRequest.objects.get().resource.media_type, 'shorts')
+        self.assertFalse(MediaReviewRequest.objects.get().resource.is_public)
+
+    def test_shorts_review_rejects_non_shorts_links(self):
+        response = self.post({**self.payload, 'media_type': 'shorts',
+                              'url': 'https://www.youtube.com/watch?v=11kJeSU_jJg'}, **self.auth)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(MobileMediaSubmission.objects.exists())
+
+    def test_removal_requires_review_and_is_idempotent_until_handled(self):
+        self.post(self.payload, **self.auth)
+        removal_path = self.path + 'removal/'
+        self.assertEqual(self.client.post(removal_path, secure=True).status_code, 401)
+        self.assertEqual(self.client.post(removal_path, secure=True, **self.auth).status_code, 409)
+        reviewer = get_user_model().objects.create_superuser(username='reviewer', password='test-password')
+        review = MediaReviewRequest.objects.get()
+        review.approve(reviewer)
+        response = self.client.post(removal_path, secure=True, **self.auth)
+        self.assertTrue(response.json()['removal_requested'])
+        self.assertTrue(self.client.post(removal_path, secure=True, **self.auth).json()['removal_requested'])
+        self.assertEqual(MobileMediaRemovalRequest.objects.count(), 1)
+        review.resource.refresh_from_db()
+        self.assertTrue(review.resource.is_public)
+        self.client.force_login(reviewer)
+        dashboard = reverse('admin:media_review_dashboard')
+        self.assertContains(self.client.get(dashboard, secure=True), 'Example')
+        removal = MobileMediaRemovalRequest.objects.get()
+        self.client.post(dashboard, {'action': 'resolve_removal', 'removal_id': removal.pk}, secure=True)
+        removal.refresh_from_db()
+        self.assertIsNotNone(removal.resolved_at)
+        self.assertEqual(removal.resolved_by, reviewer)
+        self.assertFalse(self.client.get(self.path, secure=True, **self.auth).json()['removal_requested'])
+        self.assertTrue(self.client.post(removal_path, secure=True, **self.auth).json()['removal_requested'])
+        self.assertEqual(MobileMediaRemovalRequest.objects.count(), 2)
+        review.resource.is_public = False
+        review.resource.save(update_fields=['is_public'])
+        self.assertFalse(self.client.get(self.path, secure=True, **self.auth).json()['is_public'])
+        self.assertEqual(self.client.post(removal_path, secure=True, **self.auth).status_code, 409)
 
 
 class MobileCatalogTests(TestCase):
@@ -60,6 +147,21 @@ class MobileCatalogTests(TestCase):
         self.step.title = 'Changed example'
         self.step.save(update_fields=['title'])
         self.assertNotEqual(catalog['revision'], self.client.get('/api/mobile/v1/catalog/').json()['revision'])
+
+    def test_reviewed_question_translations_are_exported(self):
+        Question.objects.create(commandment=self.step, text='Reviewed question?',
+                                reviewed_translations={'en': 'Reviewed question?', 'nl': 'Beoordeelde vraag?'})
+        questions = self.client.get('/api/mobile/v1/catalog/').json()['steps'][0]['questions']
+        self.assertIn({'en': {'text': 'Reviewed question?', 'fallback': False},
+                       'nl': {'text': 'Beoordeelde vraag?', 'fallback': False}}, questions)
+
+    def test_public_shorts_are_available_in_the_mobile_catalog(self):
+        short = LawOfMessiahDrawing.objects.create(
+            commandment=self.step, title='Short', url='https://example.org/short',
+            media_type='shorts', language='en', target_audience='any', is_public=True,
+        )
+        media = self.client.get('/api/mobile/v1/catalog/').json()['steps'][0]['media']
+        self.assertTrue(any(item['type'] == 'shorts' and item['id'] == str(short.public_id) for item in media))
 
     def test_media_identity_survives_csv_roundtrip_and_rejects_rebinding(self):
         item = LawOfMessiahDrawing.objects.get(title='Public')

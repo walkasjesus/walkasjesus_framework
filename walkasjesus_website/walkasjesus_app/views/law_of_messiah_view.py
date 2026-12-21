@@ -109,6 +109,7 @@ def _law_media_type_order():
         LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW,
         LawOfMessiahDrawing.MEDIA_TYPE_MOVIE,
         LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE,
+        LawOfMessiahDrawing.MEDIA_TYPE_SHORTS,
         LawOfMessiahDrawing.MEDIA_TYPE_WAJVIDEO,
         LawOfMessiahDrawing.MEDIA_TYPE_TESTIMONY,
         LawOfMessiahDrawing.MEDIA_TYPE_BLOG,

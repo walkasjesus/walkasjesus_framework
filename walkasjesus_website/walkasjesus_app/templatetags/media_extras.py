@@ -13,6 +13,15 @@ def is_youtube_url_filter(url):
     return _is_youtube_url(url)
 
 
+@register.filter(name="is_http_url")
+def is_http_url(url):
+    try:
+        parsed = urlparse(str(url or '').strip())
+        return parsed.scheme in ('http', 'https') and bool(parsed.hostname)
+    except ValueError:
+        return False
+
+
 def _normalize_language_code(language_code):
     if not language_code:
         return "en"

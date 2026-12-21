@@ -19,6 +19,7 @@ class LawOfMessiahMedia(models.Model):
     MEDIA_TYPE_HENKIESHOW = 'henkieshow'
     MEDIA_TYPE_MOVIE = 'movie'
     MEDIA_TYPE_SHORTMOVIE = 'shortmovie'
+    MEDIA_TYPE_SHORTS = 'shorts'
     MEDIA_TYPE_WAJVIDEO = 'wajvideo'
     MEDIA_TYPE_SERMON = 'sermon'
     MEDIA_TYPE_PODCAST = 'podcast'
@@ -33,6 +34,7 @@ class LawOfMessiahMedia(models.Model):
         (MEDIA_TYPE_HENKIESHOW, 'Henkieshow'),
         (MEDIA_TYPE_MOVIE, 'Movie'),
         (MEDIA_TYPE_SHORTMOVIE, 'ShortMovie'),
+        (MEDIA_TYPE_SHORTS, 'Shorts'),
         (MEDIA_TYPE_WAJVIDEO, 'WaJVideo'),
         (MEDIA_TYPE_SERMON, 'Sermon'),
         (MEDIA_TYPE_PODCAST, 'Podcast'),

@@ -1,0 +1,26 @@
+{% load i18n static media_extras %}
+{% if shorts %}
+<div id="shorts" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
+    <div class="our-services-wrapper mb-60">
+        <div class="services-inner">
+            <div class="our-services-img"><img src="{% static 'images/s_shorts.png' %}" width="65" alt=""></div>
+            <div class="our-services-text">
+                <h4>{% trans 'Shorts' %}</h4>
+                <div class="shorts-strip" tabindex="0" role="region" aria-label="{% trans 'Shorts' %}">
+                    {% for item in shorts %}
+                    <article class="shorts-card" targetaudience="{{ item.target_audience }}">
+                        <h5>{% if item.author %}{{ item.author }}{% if item.title %} - {% endif %}{% endif %}{% if item.url|is_http_url and not item.url|is_youtube_url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title|default:item.url }}</a>{% else %}{{ item.title }}{% endif %}</h5>
+                        {% if item.description %}<p>{{ item.description }}</p>{% endif %}
+                        {% if item.url|is_http_url and item.url|is_youtube_url %}
+                        <iframe loading="lazy" src="{{ item.url|youtube_captions_url }}" title="{{ item.title|default:'Shorts' }}"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}

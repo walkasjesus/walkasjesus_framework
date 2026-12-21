@@ -7,11 +7,14 @@ from django.db.models import Count, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils import timezone
+from django.utils.translation import gettext as _
 from django.views import View
 
 from walkasjesus_app.lib.youtube_embed_validation import ensure_youtube_is_embeddable, normalize_youtube_embed_url
+from walkasjesus_app.lib.shorts_urls import SHORTS_URL_ERROR, is_short_video_url
 from walkasjesus_app.models import Commandment, LawOfMessiah, MediaResource
-from walkasjesus_app.models.media_review import MediaReviewRequest
+from walkasjesus_app.models.media_review import MediaReviewRequest, MobileMediaRemovalRequest
 from walkasjesus_app.models.law_of_messiah_media import LawOfMessiahDrawing
 
 # Media types every step should have at least one of; shown first in the coverage report.
@@ -55,6 +58,9 @@ class MediaReviewDashboardView(View):
         return render(request, 'admin/media_review_dashboard.html', {
             'pending_requests': pending_requests,
             'reviewed_requests': reviewed_requests,
+            'removal_requests': MobileMediaRemovalRequest.objects.filter(resolved_at__isnull=True).select_related(
+                'submission__review__resource',
+            ).order_by('requested_at', 'id'),
             'resources': resources,
             'counts': counts,
             'media_type_choices': LawOfMessiahDrawing.MEDIA_TYPE_CHOICES,
@@ -72,6 +78,18 @@ class MediaReviewDashboardView(View):
 
         request_id = request.POST.get('request_id')
         action = request.POST.get('action', '')
+        if action == 'resolve_removal':
+            removal = MobileMediaRemovalRequest.objects.filter(
+                pk=request.POST.get('removal_id'), resolved_at__isnull=True,
+            ).first()
+            if removal:
+                removal.resolved_at = timezone.now()
+                removal.resolved_by = request.user
+                removal.save(update_fields=['resolved_at', 'resolved_by'])
+                messages.success(request, _('Removal request marked as handled.'))
+            else:
+                messages.error(request, _('Removal request not found.'))
+            return redirect('admin:media_review_dashboard')
         review_notes = (request.POST.get('review_notes') or '').strip()
         rejection_reason = (request.POST.get('rejection_reason') or '').strip()
 
@@ -81,13 +99,19 @@ class MediaReviewDashboardView(View):
             return redirect('admin:media_review_dashboard')
 
         resource = review_request.resource
+        original_url, original_type = resource.url, resource.media_type
         for field_name in ['title', 'description', 'author', 'media_type', 'target_audience', 'language', 'img_url', 'url']:
             value = request.POST.get(field_name, '')
             if value != '' or field_name in request.POST:
                 setattr(resource, field_name, value)
 
         try:
-            if resource.url:
+            if resource.media_type == 'shorts':
+                unchanged = original_type == 'shorts' and resource.url == original_url
+                if not is_short_video_url(resource.url, allow_youtube_embed=unchanged):
+                    raise ValidationError(SHORTS_URL_ERROR)
+                resource.url = normalize_youtube_embed_url(resource.url)
+            elif resource.url:
                 ensure_youtube_is_embeddable(resource.url)
                 resource.url = normalize_youtube_embed_url(resource.url)
             resource.save()

@@ -27,10 +27,11 @@
 {% block extra_page_styles %}
 <link href="{% static 'css/public-components.css' %}?v=detail-study-controls-4" rel="stylesheet">
 <link href="{% static 'css/step-detail.css' %}?v=8" rel="stylesheet">
+<link href="{% static 'css/shorts.css' %}" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
-{% cache cache_timeout law_of_messiah_detail_v21 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
+{% cache cache_timeout law_of_messiah_detail_v23 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version law.id %}
 <nav class="floating-menu step-section-menu" aria-label="{% trans 'On this page' %}">
     <a href="#step-view-settings" class="step-menu-toggle" aria-expanded="false" aria-controls="step-section-links" aria-label="{% trans 'On this page' %}">
         <i class="fa fa-bars" aria-hidden="true"></i><span class="step-menu-label">{% trans 'On this page' %}</span>
@@ -99,6 +100,9 @@
                 <i><img title="{% trans 'Jump to:' %} {% trans 'Short Movies' %}" src="{% static 'images/shortmovie.png' %}" width="40px" alt=""></i>
             </a>
         </li>
+        {% endif %}
+        {% if law_media_by_type.shorts %}
+        <li><a href="#shorts" class="ripple"><i><img title="{% trans 'Jump to:' %} {% trans 'Shorts' %}" src="{% static 'images/s_shorts.png' %}" width="40" alt=""></i></a></li>
         {% endif %}
         {% if law_media_by_type.wajvideo %}
         <li>
@@ -595,6 +599,7 @@
             </div>
             {% endif %}
 
+            {% include 'commandments/_shorts.html' with shorts=law_media_by_type.shorts %}
             {% if law_media_by_type.shortmovie %}
             <div id="short_movies" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">

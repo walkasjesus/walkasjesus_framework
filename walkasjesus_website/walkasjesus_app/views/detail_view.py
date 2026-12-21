@@ -204,6 +204,7 @@ def _is_displayable_media(item, media_type):
         LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW,
         LawOfMessiahDrawing.MEDIA_TYPE_MOVIE,
         LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE,
+        LawOfMessiahDrawing.MEDIA_TYPE_SHORTS,
         LawOfMessiahDrawing.MEDIA_TYPE_WAJVIDEO,
         LawOfMessiahDrawing.MEDIA_TYPE_TESTIMONY,
         LawOfMessiahDrawing.MEDIA_TYPE_SERMON,
@@ -285,6 +286,7 @@ def _apply_shared_media_to_commandment_display(commandment, grouped):
     commandment.henkieshows = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW, [])
     commandment.movies = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_MOVIE, [])
     commandment.short_movies = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE, [])
+    commandment.shorts = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SHORTS, [])
     commandment.waj_video = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_WAJVIDEO, [])
     commandment.sermons = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SERMON, [])
     commandment.podcasts = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_PODCAST, [])
@@ -301,6 +303,7 @@ def _apply_shared_media_to_lesson_display(lesson, grouped):
     lesson.superbooks = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SUPERBOOK, [])
     lesson.henkieshows = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_HENKIESHOW, [])
     lesson.short_movies = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SHORTMOVIE, [])
+    lesson.shorts = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_SHORTS, [])
     lesson.pictures = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_PICTURE, [])
     lesson.testimonies = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_TESTIMONY, [])
     lesson.podcasts = grouped.get(LawOfMessiahDrawing.MEDIA_TYPE_PODCAST, [])

@@ -337,7 +337,7 @@ class LawOfMessiah(models.Model):
         Pass the request's allowed target audiences/languages so counts match what the
         detail page actually shows (e.g. fewer items when only English media is allowed).
         """
-        from walkasjesus_app.models.commandment import matching_media_badge_resources, media_badge_tooltip
+        from walkasjesus_app.models.commandment import MEDIA_BADGE_TYPES, matching_media_badge_resources, media_badge_tooltip
 
         counts = {}
         seen = set()
@@ -362,7 +362,7 @@ class LawOfMessiah(models.Model):
 
         return [
             {'media_type': media_type, 'count': counts[media_type], 'tooltip': media_badge_tooltip(media_type, counts[media_type])}
-            for media_type in ['movie', 'shortmovie', 'wajvideo', 'sermon', 'podcast', 'testimony', 'blog', 'book'] if media_type in counts
+            for media_type in MEDIA_BADGE_TYPES if media_type in counts
         ]
 
 

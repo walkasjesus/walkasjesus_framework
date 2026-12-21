@@ -140,7 +140,13 @@ def mobile_catalog(request):
             for reference in getattr(step, relation).all()
         ]
         questions = [
-            {language: _translated(text, language) for language in languages}
+            {
+                language: (
+                    {'text': question.current_reviewed_translations[language], 'fallback': False}
+                    if question.current_reviewed_translations.get(language) else _translated(text, language)
+                )
+                for language in languages
+            }
             for question in step.question_set.all()
             if (text := _raw_model_text(question, 'text')).strip()
         ]

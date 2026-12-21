@@ -1,4 +1,6 @@
 import os
+
+MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')
 """
 Django settings for walkasjesus_website project.
 These settings are fixed settings that are not server dependent.

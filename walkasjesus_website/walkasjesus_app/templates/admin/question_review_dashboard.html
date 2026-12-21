@@ -1,0 +1,34 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block content %}
+<h1>{% translate "Review question proposals" %}</h1>
+<p>{% translate "The submitter's name is private. Approved questions are published without it. Provide a reviewed version in every enabled language." %}</p>
+{% for submission in pending %}
+<section>
+  <h2>{% translate "Step" %} {{ submission.commandment_id }}</h2>
+  <p>{% translate "Submitted by" %}: {{ submission.payload.submitter_name }}</p>
+  <p>{% translate "Original question" %} ({{ submission.payload.language }}): {{ submission.payload.text }}</p>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="submission_id" value="{{ submission.pk }}">
+    {% for code, label in languages %}
+    <p><label>{{ label }} <input name="translation_{{ code }}" maxlength="256"></label></p>
+    {% endfor %}
+    <p><label>{% translate "Rejection reason" %} <input name="reason" maxlength="256"></label></p>
+    <button name="action" value="approve">{% translate "Approve" %}</button>
+    <button name="action" value="reject">{% translate "Reject" %}</button>
+  </form>
+</section>
+{% empty %}
+<p>{% translate "No questions are awaiting review." %}</p>
+{% endfor %}
+<h2>{% translate "Recent reviews" %}</h2>
+<ul>{% for submission in reviewed %}
+  <li>{% translate "Step" %} {{ submission.commandment_id }} —
+    {% if submission.status == 'approved' %}{% translate "Approved" %}{% else %}{% translate "Rejected" %}{% endif %}
+    — {{ submission.reviewed_at }}</li>
+{% empty %}
+  <li>{% translate "No reviews yet." %}</li>
+{% endfor %}</ul>
+{% endblock %}

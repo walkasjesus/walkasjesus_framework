@@ -25,8 +25,11 @@
 }
 </script>
 {% endblock %}
+{% block extra_page_styles %}
+<link href="{% static 'css/shorts.css' %}" rel="stylesheet">
+{% endblock %}
 {% block content %}
-{% cache cache_timeout lessons_detail_v3 cache_on_bible cache_on_kids_mode cache_on_media_version lesson.id %}
+{% cache cache_timeout lessons_detail_v5 cache_on_bible cache_on_kids_mode cache_on_media_version lesson.id %}
 <nav class="floating-menu">
     <ul class="main-menu">
         {% if lesson.direct_bible_references %}
@@ -84,6 +87,9 @@
                 <i><img title="{% trans 'Jump to:' %} {% trans 'Short Movies' %}" src="{% static 'images/shortmovie.png' %}" width="40px" alt=""></i>
             </a>
         </li>
+        {% endif %}
+        {% if lesson.shorts %}
+        <li><a href="#shorts" class="ripple"><i><img title="{% trans 'Jump to:' %} {% trans 'Shorts' %}" src="{% static 'images/s_shorts.png' %}" width="40" alt=""></i></a></li>
         {% endif %}
         {% if lesson.songs %}
         <li>
@@ -220,7 +226,7 @@
             {% endif %}
 
             {% endcache %}
-            {% cache cache_timeout lessons_detail_media cache_on_multi_language cache_on_kids_mode cache_on_media_version lesson.id %}
+            {% cache cache_timeout lessons_detail_media_v3 cache_on_multi_language cache_on_kids_mode cache_on_media_version lesson.id %}
 
             {% if lesson.superbooks %}
             <div id="superbook" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
@@ -268,6 +274,7 @@
                 </div>
             </div>
             {% endif %}
+            {% include 'commandments/_shorts.html' with shorts=lesson.shorts %}
             {% if lesson.short_movies %}
             <div id="short_movies" class="col-xl-12 col-lg-12 col-md-12 col-sm-12">
                 <div class="our-services-wrapper mb-60">

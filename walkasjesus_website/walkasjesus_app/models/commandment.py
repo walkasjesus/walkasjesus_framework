@@ -6,12 +6,13 @@ from walkasjesus_app.media_image_utils import media_file_exists
 from walkasjesus_app.models.commandment_categories import CommandmentCategories
 
 # Media types shown as card icons, in display order.
-MEDIA_BADGE_TYPES = ['movie', 'shortmovie', 'wajvideo', 'sermon', 'podcast', 'testimony', 'blog', 'book']
+MEDIA_BADGE_TYPES = ['movie', 'shortmovie', 'shorts', 'wajvideo', 'sermon', 'podcast', 'testimony', 'blog', 'book']
 
 # Singular/plural display labels for each media badge type.
 MEDIA_BADGE_LABELS = {
     'movie': (pgettext_lazy('media type', 'Movie'), pgettext_lazy('media type', 'Movies')),
     'shortmovie': (pgettext_lazy('media type', 'Short Movie'), pgettext_lazy('media type', 'Short Movies')),
+    'shorts': (pgettext_lazy('media type', 'Short'), pgettext_lazy('media type', 'Shorts')),
     'wajvideo': (pgettext_lazy('media type', 'WaJVideo'), pgettext_lazy('media type', 'WaJVideos')),
     'sermon': (pgettext_lazy('media type', 'Sermon'), pgettext_lazy('media type', 'Sermons')),
     'podcast': (pgettext_lazy('media type', 'Podcast'), pgettext_lazy('media type', 'Podcasts')),
@@ -35,7 +36,7 @@ def is_displayable_media_resource(resource):
     """Mirrors detail_view._is_displayable_media so badge counts match what the detail page shows."""
     if resource.title or resource.description:
         return True
-    if resource.media_type in {'song', 'superbook', 'henkieshow', 'movie', 'shortmovie', 'wajvideo', 'testimony', 'sermon'}:
+    if resource.media_type in {'song', 'superbook', 'henkieshow', 'movie', 'shortmovie', 'shorts', 'wajvideo', 'testimony', 'sermon'}:
         return bool(resource.url)
     if resource.media_type in {'drawing', 'picture'}:
         return bool(resource.img_url)

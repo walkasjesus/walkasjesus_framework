@@ -3,6 +3,7 @@
 
 {% block content %}
 <h1>Media review dashboard</h1>
+<p><a href="{% url 'admin:question_review_dashboard' %}">{% translate "Review question proposals" %}</a></p>
 <p>Review new media submissions before they become public, and see how many private resources are still waiting.</p>
 <p><strong>How to test the flow:</strong> log in as a reviewer, open the Media Resources admin, create or edit a resource with <code>is_public</code> unchecked, and then return here to approve or reject it. The review report is available at <code>/admin_portal/commandments_app/mediaresource/review-report/</code>.</p>
 
@@ -17,6 +18,24 @@
     <strong>Total resources:</strong> {{ counts.total_resources }}
   </div>
 </div>
+
+<h2>{% translate "Mobile media removal requests" %}</h2>
+<p>{% translate "Review each request and change the resource's publication status separately if appropriate." %}</p>
+<table>
+  <tr><th>{% translate "Resource" %}</th><th>{% translate "Requested" %}</th><th>{% translate "Action" %}</th></tr>
+  {% for removal in removal_requests %}
+  <tr>
+    <td><a href="{% url 'admin:commandments_app_mediaresource_change' removal.submission.review.resource.pk %}">{{ removal.submission.review.resource.title }}</a></td>
+    <td>{{ removal.requested_at }}</td>
+    <td><form method="post">{% csrf_token %}
+      <input type="hidden" name="removal_id" value="{{ removal.pk }}">
+      <button type="submit" name="action" value="resolve_removal">{% translate "Mark as handled" %}</button>
+    </form></td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="3">{% translate "No open removal requests." %}</td></tr>
+  {% endfor %}
+</table>
 
 <h2>Pending review</h2>
 <table>

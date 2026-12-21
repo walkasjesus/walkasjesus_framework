@@ -73,3 +73,22 @@ class MediaReviewRequest(models.Model):
         self.resource.is_public = False
         self.resource.save(update_fields=['is_public'])
         self.add_history(f'Rejected by {reviewer.username}: {reason}')
+
+
+class MobileMediaSubmission(models.Model):
+    submission_id = models.UUIDField(unique=True, editable=False)
+    review = models.OneToOneField(MediaReviewRequest, on_delete=models.CASCADE, related_name='mobile_submission')
+    payload = models.JSONField()
+
+
+class MobileMediaRemovalRequest(models.Model):
+    submission = models.ForeignKey(MobileMediaSubmission, on_delete=models.CASCADE, related_name='removal_requests')
+    requested_at = models.DateTimeField(default=timezone.now)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(get_user_model(), on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('submission',), condition=models.Q(resolved_at__isnull=True),
+                                    name='unique_pending_mobile_media_removal'),
+        ]

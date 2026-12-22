@@ -20,6 +20,7 @@ MEDIA_TYPES = ('song', 'movie', 'shortmovie', 'shorts', 'wajvideo', 'sermon', 'p
 class SubmissionForm(forms.Form):
     step_id = forms.IntegerField(min_value=1, max_value=77)
     title = forms.CharField(max_length=128, strip=True)
+    author = forms.CharField(max_length=64, strip=True, required=False)
     url = forms.URLField(max_length=300)
     media_type = forms.ChoiceField(choices=[(value, value) for value in MEDIA_TYPES])
     language = forms.CharField(max_length=8)
@@ -75,10 +76,11 @@ def mobile_media_review(request, submission_id):
         data = json.loads(request.body)
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({'detail': 'Invalid JSON.'}, status=400)
-    if not isinstance(data, dict) or set(data) != {'step_id', 'title', 'url', 'media_type', 'language'}:
+    required = {'step_id', 'title', 'url', 'media_type', 'language'}
+    if not isinstance(data, dict) or not required <= set(data) or set(data) - required - {'author'}:
         return JsonResponse({'detail': 'Invalid submission fields.'}, status=400)
     if type(data['step_id']) is not int or any(
-        not isinstance(data[name], str) for name in ('title', 'url', 'media_type', 'language')
+        not isinstance(data[name], str) for name in data if name != 'step_id'
     ):
         return JsonResponse({'detail': 'Invalid submission types.'}, status=400)
     if existing and data == existing.payload:
@@ -87,6 +89,8 @@ def mobile_media_review(request, submission_id):
     if not form.is_valid():
         return JsonResponse({'detail': 'Invalid submission.'}, status=400)
     payload = form.cleaned_data
+    if not payload['author']:
+        payload.pop('author')
     if existing:
         return result(existing) if existing.payload == payload else JsonResponse({'detail': 'Submission conflict.'}, status=409)
     step = Commandment.objects.filter(pk=payload['step_id']).first()
@@ -96,7 +100,7 @@ def mobile_media_review(request, submission_id):
         with transaction.atomic():
             resource = MediaResource.objects.create(
                 commandment=step, title=payload['title'], url=payload['url'], media_type=payload['media_type'],
-                language=payload['language'], is_public=False,
+                language=payload['language'], author=payload.get('author', ''), is_public=False,
             )
             review = MediaReviewRequest.objects.create(resource=resource)
             submission = MobileMediaSubmission.objects.create(submission_id=submission_id, review=review, payload=payload)

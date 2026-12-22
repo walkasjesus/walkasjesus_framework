@@ -5,6 +5,11 @@ from walkasjesus_app.models.commandment import Commandment
 from walkasjesus_app.models.commandment_question import Question
 
 
+class MobileQuestionSubmitterState(models.Model):
+    submission_id = models.UUIDField(primary_key=True, editable=False)
+    erased_at = models.DateTimeField(null=True, editable=False)
+
+
 class MobileQuestionSubmission(models.Model):
     submission_id = models.UUIDField(unique=True, editable=False)
     commandment = models.ForeignKey(Commandment, on_delete=models.PROTECT)

@@ -9,8 +9,6 @@
                 <div class="shorts-strip" tabindex="0" role="region" aria-label="{% trans 'Shorts' %}">
                     {% for item in shorts %}
                     <article class="shorts-card" targetaudience="{{ item.target_audience }}">
-                        <h5>{% if item.author %}{{ item.author }}{% if item.title %} - {% endif %}{% endif %}{% if item.url|is_http_url and not item.url|is_youtube_url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.title|default:item.url }}</a>{% else %}{{ item.title }}{% endif %}</h5>
-                        {% if item.description %}<p>{{ item.description }}</p>{% endif %}
                         {% if item.url|is_http_url and item.url|is_youtube_url %}
                         <iframe loading="lazy" src="{{ item.url|youtube_captions_url }}" title="{{ item.title|default:'Shorts' }}"
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"

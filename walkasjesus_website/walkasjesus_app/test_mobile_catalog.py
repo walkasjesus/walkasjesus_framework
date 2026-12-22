@@ -62,6 +62,23 @@ class MobileMediaReviewTests(TestCase):
         self.assertEqual(MediaReviewRequest.objects.get().resource.media_type, 'shorts')
         self.assertFalse(MediaReviewRequest.objects.get().resource.is_public)
 
+    def test_optional_source_author_is_preserved_and_retries_remain_idempotent(self):
+        payload = {**self.payload, 'author': 'Fictional creator'}
+        self.assertEqual(self.post(payload, **self.auth).status_code, 200)
+        self.assertEqual(self.post(payload, **self.auth).status_code, 200)
+        submission = MobileMediaSubmission.objects.get()
+        self.assertEqual(submission.review.resource.author, 'Fictional creator')
+        self.assertEqual(submission.payload, payload)
+        self.assertFalse(submission.review.resource.is_public)
+        self.assertEqual(self.post({**payload, 'author': 'Other creator'}, **self.auth).status_code, 409)
+
+    def test_source_author_validation_and_legacy_empty_author_retries(self):
+        for author in (None, 42, 'a' * 65):
+            self.assertEqual(self.post({**self.payload, 'author': author}, **self.auth).status_code, 400)
+        self.assertEqual(self.post(self.payload, **self.auth).status_code, 200)
+        self.assertEqual(self.post({**self.payload, 'author': ''}, **self.auth).status_code, 200)
+        self.assertEqual(MobileMediaSubmission.objects.count(), 1)
+
     def test_shorts_review_rejects_non_shorts_links(self):
         response = self.post({**self.payload, 'media_type': 'shorts',
                               'url': 'https://www.youtube.com/watch?v=11kJeSU_jJg'}, **self.auth)

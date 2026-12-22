@@ -35,6 +35,35 @@ class QuestionReviewTests(TestCase):
         self.assertFalse(Question.objects.exists())
         self.assertEqual(self.client.get(self.url, secure=True, **self.auth)['Cache-Control'], 'private, no-store')
 
+    def test_submitter_erasure_is_authenticated_idempotent_and_does_not_change_published_questions(self):
+        self.submit(self.payload, **self.auth)
+        submission = MobileQuestionSubmission.objects.get()
+        question = Question.objects.create(commandment=self.step, text='Reviewed question?')
+        submission.question = question
+        submission.status = 'approved'
+        submission.save(update_fields=['question', 'status'])
+        path = self.url + 'erase-submitter/'
+        self.assertEqual(self.client.post(path, '{}', content_type='application/json', secure=True).status_code, 401)
+        self.assertEqual(self.client.post(path, '{}', content_type='application/json', **self.auth).status_code, 403)
+        for _ in range(2):
+            response = self.client.post(path, '{}', content_type='application/json', secure=True, **self.auth)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {'submitter_erased': True})
+            self.assertEqual(response['Cache-Control'], 'private, no-store')
+        submission.refresh_from_db()
+        self.assertEqual(submission.payload, {**self.payload, 'submitter_name': ''})
+        self.assertEqual((submission.status, submission.question_id), ('approved', question.pk))
+        self.assertEqual(self.submit(self.payload, **self.auth).status_code, 410)
+        self.assertTrue(Question.objects.filter(pk=question.pk).exists())
+
+    def test_erasure_arriving_before_submission_prevents_later_name_reintroduction(self):
+        response = self.client.post(
+            self.url + 'erase-submitter/', '{}', content_type='application/json', secure=True, **self.auth,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.submit(self.payload, **self.auth).status_code, 410)
+        self.assertFalse(MobileQuestionSubmission.objects.exists())
+
     def test_review_requires_permission_and_all_translations_and_never_publishes_name(self):
         self.submit(self.payload, **self.auth)
         dashboard = reverse('admin:question_review_dashboard')

@@ -1,6 +1,5 @@
 import os
 
-MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')
 """
 Django settings for walkasjesus_website project.
 These settings are fixed settings that are not server dependent.
@@ -364,3 +363,5 @@ DISABLE_CACHE_FOR_DEBUG = False
 BIBLE_ABBREVIATION_OVERRIDES = {
     '87f620660790371b-01': 'HSV',  # Herziene Statenvertaling (HSVU -> HSV)
 }
+
+MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')

@@ -23,7 +23,7 @@ from django.views.generic import TemplateView
 from walkasjesus_app.sitemaps import CommandmentSitemap, LessonSitemap, StaticViewSitemap
 from walkasjesus_app.views.mobile_catalog import mobile_catalog, mobile_drawing
 from walkasjesus_app.views.mobile_media_review import mobile_media_removal, mobile_media_review
-from walkasjesus_app.views.mobile_question_review import mobile_question_review
+from walkasjesus_app.views.mobile_question_review import mobile_question_review, mobile_question_submitter_erasure
 
 sitemaps = {
     'static': StaticViewSitemap,
@@ -37,6 +37,7 @@ urlpatterns = [
     path('api/mobile/v1/media-review/<uuid:submission_id>/', mobile_media_review, name='mobile-media-review'),
     path('api/mobile/v1/media-review/<uuid:submission_id>/removal/', mobile_media_removal, name='mobile-media-removal'),
     path('api/mobile/v1/question-review/<uuid:submission_id>/', mobile_question_review, name='mobile-question-review'),
+    path('api/mobile/v1/question-review/<uuid:submission_id>/erase-submitter/', mobile_question_submitter_erasure, name='mobile-question-submitter-erasure'),
     path('', include('walkasjesus_app.urls', namespace='commandments')),
     path('account/', include('account_app.urls', namespace='account')),
     path('rosetta/', include('rosetta.urls')),

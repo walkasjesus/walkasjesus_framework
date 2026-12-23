@@ -631,6 +631,51 @@ class MediaReviewWorkflowTestCase(TestCase):
         self.assertEqual(resource.media_type, 'shortmovie')
         self.assertTrue(resource.is_public)
 
+    def test_step_reassignment_and_private_submitter_feedback(self):
+        first = Commandment.objects.create(pk=1, title='First step')
+        second = Commandment.objects.create(pk=2, title='Second step')
+        resource = MediaResource.objects.create(commandment=first, title='Example', media_type='song', is_public=False)
+        review = MediaReviewRequest.objects.create(resource=resource, applicant=self.applicant)
+        self.client.force_login(self.reviewer)
+        dashboard = reverse('admin:media_review_dashboard')
+        response = self.client.get(dashboard)
+        self.assertContains(response, f'value="{first.pk}" selected')
+        response = self.client.post(dashboard, {'request_id': review.pk, 'action': 'approve',
+            'commandment': str(second.pk), 'applicant_feedback': 'Moved to a better fitting step.'})
+        self.assertEqual(response.status_code, 302)
+        resource.refresh_from_db()
+        review.refresh_from_db()
+        self.assertEqual(resource.commandment_id, second.pk)
+        self.assertTrue(resource.is_public)
+        self.assertEqual(review.applicant_feedback, 'Moved to a better fitting step.')
+
+    def test_invalid_step_does_not_change_or_approve_resource(self):
+        first = Commandment.objects.create(pk=1, title='First step')
+        resource = MediaResource.objects.create(commandment=first, title='Example', media_type='song', is_public=False)
+        review = MediaReviewRequest.objects.create(resource=resource, applicant=self.applicant)
+        self.client.force_login(self.reviewer)
+        self.client.post(reverse('admin:media_review_dashboard'), {
+            'request_id': review.pk, 'action': 'approve', 'commandment': '999999',
+        })
+        resource.refresh_from_db()
+        review.refresh_from_db()
+        self.assertEqual(resource.commandment_id, first.pk)
+        self.assertFalse(resource.is_public)
+        self.assertEqual(review.status, MediaReviewRequest.STATUS_PENDING)
+
+    def test_rejection_saves_submitter_feedback_separately_from_internal_notes(self):
+        resource = MediaResource.objects.create(title='Example', media_type='song', is_public=False)
+        review = MediaReviewRequest.objects.create(resource=resource, applicant=self.applicant)
+        self.client.force_login(self.reviewer)
+        self.client.post(reverse('admin:media_review_dashboard'), {
+            'request_id': review.pk, 'action': 'reject', 'rejection_reason': 'too_many_resources',
+            'review_notes': 'Internal note', 'applicant_feedback': 'Please choose another resource.',
+        })
+        review.refresh_from_db()
+        self.assertEqual(review.status, MediaReviewRequest.STATUS_REJECTED)
+        self.assertEqual(review.review_notes, 'Internal note')
+        self.assertEqual(review.applicant_feedback, 'Please choose another resource.')
+
 
 class EnglishWordAlignmentTestCase(TestCase):
     def _word_index_for(self, tokens, english_word):

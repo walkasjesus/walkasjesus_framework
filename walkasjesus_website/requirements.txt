@@ -14,6 +14,7 @@ django-reversion>=6.1.0
 whitenoise>=6.12.0
 django-ckeditor-5>=0.2.20
 django-redis>=5.4.0
+cryptography>=46.0.5
 
 # Tools
 -e ../import_tool

@@ -3,6 +3,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -63,6 +64,7 @@ class MediaReviewDashboardView(View):
             ).order_by('requested_at', 'id'),
             'resources': resources,
             'counts': counts,
+            'steps': Commandment.objects.order_by('id'),
             'media_type_choices': LawOfMessiahDrawing.MEDIA_TYPE_CHOICES,
             'target_audience_choices': [('any', 'any'), ('adults', 'adults'), ('kids', 'kids')],
             'language_choices': [
@@ -71,6 +73,7 @@ class MediaReviewDashboardView(View):
             ] + list(settings.LANGUAGES),
         })
 
+    @transaction.atomic
     def post(self, request):
         if not user_can_review_media_resources(request.user):
             messages.error(request, 'You do not have permission to review media resources.')
@@ -91,14 +94,29 @@ class MediaReviewDashboardView(View):
                 messages.error(request, _('Removal request not found.'))
             return redirect('admin:media_review_dashboard')
         review_notes = (request.POST.get('review_notes') or '').strip()
+        applicant_feedback = (request.POST.get('applicant_feedback') or '').strip()
         rejection_reason = (request.POST.get('rejection_reason') or '').strip()
 
-        review_request = MediaReviewRequest.objects.filter(pk=request_id).select_related('resource', 'applicant').first()
+        review_request = MediaReviewRequest.objects.select_for_update().filter(pk=request_id).first()
         if not review_request:
             messages.error(request, 'The review request was not found.')
             return redirect('admin:media_review_dashboard')
 
         resource = review_request.resource
+        step_id = request.POST.get('commandment')
+        if step_id is not None:
+            step = Commandment.objects.filter(pk=step_id).first() if step_id.isdigit() else None
+            if not step:
+                messages.error(request, _('Please select a valid step.'))
+                return redirect('admin:media_review_dashboard')
+            resource.commandment = step
+        if len(applicant_feedback) > 1000:
+            messages.error(request, _('Feedback must not exceed 1000 characters.'))
+            return redirect('admin:media_review_dashboard')
+        reasons = {value for value, _ in MediaReviewRequest.REJECTION_REASON_CHOICES}
+        if action not in ('approve', 'reject') or (action == 'reject' and rejection_reason not in reasons):
+            messages.error(request, _('Please choose a valid review action and rejection reason.'))
+            return redirect('admin:media_review_dashboard')
         original_url, original_type = resource.url, resource.media_type
         for field_name in ['title', 'description', 'author', 'media_type', 'target_audience', 'language', 'img_url', 'url']:
             value = request.POST.get(field_name, '')
@@ -120,13 +138,14 @@ class MediaReviewDashboardView(View):
             return redirect('admin:media_review_dashboard')
 
         if action == 'approve':
+            review_request.applicant_feedback = applicant_feedback
+            review_request.save(update_fields=['applicant_feedback'])
             review_request.approve(request.user, review_notes)
             self._send_mail(review_request.applicant, 'approved', review_request)
             messages.success(request, 'The media resource was approved and made public.')
         elif action == 'reject':
-            if not rejection_reason:
-                messages.error(request, 'Please choose a rejection reason.')
-                return redirect('admin:media_review_dashboard')
+            review_request.applicant_feedback = applicant_feedback
+            review_request.save(update_fields=['applicant_feedback'])
             review_request.reject(request.user, rejection_reason, review_notes)
             self._send_mail(review_request.applicant, 'rejected', review_request)
             messages.success(request, 'The media resource was rejected and returned to the requester.')

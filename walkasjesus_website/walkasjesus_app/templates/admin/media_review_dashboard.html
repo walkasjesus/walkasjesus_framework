@@ -1,6 +1,20 @@
 {% extends "admin/base_site.html" %}
 {% load i18n %}
 
+{% block extrahead %}
+{{ block.super }}
+<style>
+@media (max-width: 700px) {
+  .media-review-pending, .media-review-pending tbody, .media-review-pending tr,
+  .media-review-pending td { display: block; width: 100%; box-sizing: border-box; }
+  .media-review-pending tr:first-child { display: none; }
+  .media-review-pending tr { border-bottom: 1px solid var(--hairline-color); }
+  .media-review-pending input, .media-review-pending textarea,
+  .media-review-pending select { max-width: 100%; box-sizing: border-box; }
+}
+</style>
+{% endblock %}
+
 {% block content %}
 <h1>Media review dashboard</h1>
 <p><a href="{% url 'admin:question_review_dashboard' %}">{% translate "Review question proposals" %}</a></p>
@@ -38,7 +52,7 @@
 </table>
 
 <h2>Pending review</h2>
-<table>
+<table class="media-review-pending">
   <tr><th>ID</th><th>Resource</th><th>Applicant</th><th>Requested</th><th>Status</th><th>Action</th></tr>
   {% for review in pending_requests %}
   <tr>
@@ -52,6 +66,13 @@
         {% csrf_token %}
         <input type="hidden" name="request_id" value="{{ review.pk }}">
         <div style="display:grid; gap:0.5rem;">
+          {% if review.resource.commandment_id %}
+          <label><strong>{% translate "Step" %}</strong><br><select name="commandment" style="width:100%;" required>
+            {% for step in steps %}
+            <option value="{{ step.pk }}" {% if review.resource.commandment_id == step.pk %}selected{% endif %}>{{ step.pk }} - {{ step.title }}</option>
+            {% endfor %}
+          </select></label>
+          {% endif %}
           <label><strong>Title</strong><br><input type="text" name="title" value="{{ review.resource.title|default:'' }}" style="width:100%;"></label>
           <label><strong>Description</strong><br><textarea name="description" rows="3" style="width:100%;">{{ review.resource.description|default:'' }}</textarea></label>
           <label><strong>Author</strong><br><input type="text" name="author" value="{{ review.resource.author|default:'' }}" style="width:100%;"></label>
@@ -73,6 +94,7 @@
           <label><strong>Image URL</strong><br><input type="text" name="img_url" value="{{ review.resource.img_url|default:'' }}" style="width:100%;"></label>
           <label><strong>URL</strong><br><input type="text" name="url" value="{{ review.resource.url|default:'' }}" style="width:100%;"></label>
           <label><strong>Review notes</strong><br><textarea name="review_notes" rows="2" style="width:100%;" placeholder="Optional review notes"></textarea></label>
+          <label><strong>{% translate "Feedback for the submitter and group leaders" %}</strong><br><textarea name="applicant_feedback" rows="2" maxlength="1000" style="width:100%;"></textarea></label>
           <label><strong>Rejection reason</strong><br><select name="rejection_reason" style="width:100%;">
             <option value="">Choose rejection reason</option>
             {% for value, label in review.REJECTION_REASON_CHOICES %}

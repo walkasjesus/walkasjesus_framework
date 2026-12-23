@@ -29,6 +29,7 @@ class MediaReviewRequest(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewed_by = models.ForeignKey(get_user_model(), on_delete=models.SET_NULL, null=True, blank=True, related_name='media_reviews_done')
     review_notes = models.TextField(blank=True, default='')
+    applicant_feedback = models.TextField(blank=True, default='', max_length=1000)
     rejection_reason = models.CharField(max_length=64, choices=REJECTION_REASON_CHOICES, blank=True, default='')
     history = models.TextField(blank=True, default='')
 

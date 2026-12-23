@@ -1,0 +1,55 @@
+{% load i18n static %}
+<div data-music-section data-storage-error="{% trans 'Your music preference or Spotify permission could not be saved on this device.' %}">
+    <div class="music-heading">
+        <h4 id="music-heading">{% trans 'Songs' %}</h4>
+        {% if music.has_both %}
+        <div class="music-tabs" role="tablist" aria-label="{% trans 'Music service' %}">
+            <button type="button" class="btn btn-sm commentary-action-btn active" id="music-youtube" role="tab" aria-selected="true" aria-controls="music-players" data-music-provider="youtube">YouTube</button>
+            <button type="button" class="btn btn-sm commentary-action-btn" id="music-spotify" role="tab" aria-selected="false" tabindex="-1" aria-controls="music-players" data-music-provider="spotify">Spotify</button>
+        </div>
+        {% endif %}
+    </div>
+    {% if music.playlist_url %}
+    <a class="music-playlist" href="{{ music.playlist_url }}" target="_blank" rel="noopener noreferrer">
+        <img src="{% static 'images/spotify-logo-black.png' %}" width="80" alt="Spotify">
+        {% trans 'Listen to all songs in the Spotify playlist' %}
+    </a>
+    {% endif %}
+    {% if music.sync_error %}<p role="alert">{% trans 'Spotify links could not be updated. Available music links are still shown.' %}</p>{% endif %}
+    <p data-music-storage-error role="alert" hidden></p>
+    <div class="music-consent" data-music-consent hidden>
+        <p>{% trans 'Loading Spotify connects this device to Spotify and may share your IP address and use Spotify cookies. No website account or group information is sent. Your permission and preferred service are remembered on this device.' %}</p>
+        <button type="button" class="btn btn-sm commentary-action-btn" data-music-allow>{% trans 'Allow Spotify on this device' %}</button>
+    </div>
+    <div id="music-players" data-music-players{% if music.has_both %} role="tabpanel" aria-labelledby="music-youtube"{% endif %}>
+    {% for card in music.items %}
+    <div class="music-card" targetaudience="{{ card.item.target_audience }}" data-music-card>
+        <h5>{{ card.item.author }}{% if card.item.title %} - {{ card.item.title }}{% endif %}</h5>
+        {% if card.item.description %}<p>{{ card.item.description }}</p>{% endif %}
+        <div data-music-player></div>
+        {% if card.youtube %}
+        <template data-music-youtube>
+            <div class="video-iframe">
+                <iframe loading="lazy" src="{{ card.youtube }}" title="{% trans 'YouTube video player' %}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+            </div>
+        </template>
+        {% endif %}
+        {% if card.spotify %}
+        <template data-music-spotify>
+            <iframe class="music-spotify-player" loading="lazy" src="{{ card.spotify_embed }}" title="{% trans 'Spotify audio player' %}" allow="encrypted-media; fullscreen; picture-in-picture" referrerpolicy="no-referrer" allowfullscreen></iframe>
+        </template>
+        {% endif %}
+        {% if not card.youtube and not card.spotify %}
+            {% if card.url %}<a href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{% trans 'Open song' %}</a>{% endif %}
+        {% endif %}
+        <noscript>
+            {% if card.youtube %}
+            <div class="video-iframe"><iframe loading="lazy" src="{{ card.youtube }}" title="{% trans 'YouTube video player' %}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+            {% endif %}
+            {% if card.url %}<a href="{{ card.url }}" target="_blank" rel="noopener noreferrer">{% trans 'Open song' %}</a>{% endif %}
+        </noscript>
+    </div>
+    {% endfor %}
+    </div>
+    <button type="button" class="music-revoke" data-music-revoke hidden>{% trans 'Withdraw Spotify permission on this device' %}</button>
+</div>

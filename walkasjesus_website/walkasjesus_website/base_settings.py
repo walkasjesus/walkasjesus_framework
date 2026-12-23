@@ -1,5 +1,10 @@
 import os
 
+SPOTIFY_CLIENT_ID = os.environ.get('SPOTIFY_CLIENT_ID', '')
+SPOTIFY_TOKEN_KEY = os.environ.get('SPOTIFY_TOKEN_KEY', '')
+SPOTIFY_REDIRECT_URI = os.environ.get('SPOTIFY_REDIRECT_URI', 'http://127.0.0.1:8000/admin_portal/spotify/callback/')
+SPOTIFY_MARKET = os.environ.get('SPOTIFY_MARKET', '')
+
 """
 Django settings for walkasjesus_website project.
 These settings are fixed settings that are not server dependent.
@@ -363,5 +368,3 @@ DISABLE_CACHE_FOR_DEBUG = False
 BIBLE_ABBREVIATION_OVERRIDES = {
     '87f620660790371b-01': 'HSV',  # Herziene Statenvertaling (HSVU -> HSV)
 }
-
-MOBILE_REVIEW_SERVICE_KEY = os.environ.get('MOBILE_REVIEW_SERVICE_KEY', '')

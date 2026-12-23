@@ -1,0 +1,21 @@
+.music-card { margin-bottom: 1.5rem; min-width: 0; }
+.music-heading { align-items: flex-start; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; }
+.music-heading h4 { flex-shrink: 0; }
+.music-tabs { display: flex; flex-shrink: 0; gap: .35rem; }
+.detail-study-page .music-tabs .commentary-action-btn { padding-left: .55rem; padding-right: .55rem; }
+.music-revoke:focus-visible { outline: 2px solid var(--study-accent); outline-offset: 3px; }
+.music-card .video-iframe iframe { border: 0; height: 100%; left: 0; position: absolute; top: 0; width: 100%; }
+.music-spotify-player { border: 0; border-radius: 12px; display: block; height: 352px; width: 100%; }
+.music-spotify-link, .music-playlist { align-items: center; display: inline-flex; flex-wrap: wrap; gap: .75rem; margin: .75rem 0; }
+.music-spotify-link img, .music-playlist img { flex: 0 0 80px; height: auto; width: 80px; }
+.music-consent { background: var(--study-soft); border: 1px solid var(--study-line); border-radius: .5rem; margin: 1rem 0; padding: 1rem; }
+.detail-study-page .music-consent .commentary-action-btn { background: var(--study-heading) !important; border-color: var(--study-heading) !important; color: var(--study-button) !important; }
+.detail-study-page .music-consent .commentary-action-btn:not(:disabled):hover { background: var(--study-text) !important; color: var(--study-surface) !important; }
+.music-revoke { background: none; border: 0; color: var(--study-muted); cursor: pointer; min-height: 44px; padding: .5rem 0; text-align: left; text-decoration: underline; }
+[data-music-section] [hidden] { display: none !important; }
+@media (max-width: 575px) {
+    #songs .services-inner { margin-left: 0; padding: 8px; }
+    #songs .our-services-img { margin-left: 0; }
+    #songs .our-services-text { margin-top: 1rem; padding: 0; }
+    #songs { padding-left: 4px; padding-right: 4px; }
+}

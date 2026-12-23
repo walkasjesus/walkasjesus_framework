@@ -24,6 +24,8 @@ from walkasjesus_app.sitemaps import CommandmentSitemap, LessonSitemap, StaticVi
 from walkasjesus_app.views.mobile_catalog import mobile_catalog, mobile_drawing
 from walkasjesus_app.views.mobile_media_review import mobile_media_removal, mobile_media_review
 from walkasjesus_app.views.mobile_question_review import mobile_question_review, mobile_question_submitter_erasure
+from walkasjesus_app.lib.spotify import authorization_view, spotify_callback, spotify_connect
+from walkasjesus_app.views.song_services import public_step_songs
 
 sitemaps = {
     'static': StaticViewSitemap,
@@ -32,6 +34,7 @@ sitemaps = {
 }
 
 urlpatterns = [
+    path('api/mobile/v1/steps/<int:step_id>/songs/', public_step_songs, name='public-step-songs'),
     path('api/mobile/v1/catalog/', mobile_catalog, name='mobile-catalog'),
     path('api/mobile/v1/drawings/<int:drawing_id>/', mobile_drawing, name='mobile-drawing'),
     path('api/mobile/v1/media-review/<uuid:submission_id>/', mobile_media_review, name='mobile-media-review'),
@@ -42,6 +45,8 @@ urlpatterns = [
     path('account/', include('account_app.urls', namespace='account')),
     path('rosetta/', include('rosetta.urls')),
     path('ckeditor5/', include('django_ckeditor_5.urls')),
+    path('admin_portal/spotify/connect/', admin.site.admin_view(authorization_view(spotify_connect)), name='spotify-connect'),
+    path('admin_portal/spotify/callback/', admin.site.admin_view(authorization_view(spotify_callback)), name='spotify-callback'),
     path('admin_portal/', admin.site.urls),
     path('i18n/', include('django.conf.urls.i18n')),
     path('sitemap.xml', sitemap, {'sitemaps': sitemaps}, name='django.contrib.sitemaps.views.sitemap'),

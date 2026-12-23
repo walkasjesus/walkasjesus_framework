@@ -103,6 +103,57 @@ and virtual environments are not source-of-truth data.
   registers model-backed fields; catalogs and localized URL aliases are also
   involved. Design for future languages rather than assuming these two.
 
+## Central Spotify song services
+
+The website owns Spotify authorization, encrypted tokens, conservative matching
+and public step playlists. The mobile backend stores only app-account music
+preferences and proxies prepared public website results. Do not create a second
+Spotify account integration in the app backend.
+
+- Website service: `walkasjesus_app/lib/spotify.py` and `lib/song_services.py`;
+  storage: `models/spotify.py`, migration `0048_spotify_music`.
+- Public read-only data: `/api/mobile/v1/steps/<step_id>/songs/`. No application
+  credentials or private group data are accepted or returned; no Spotify API
+  requests happen on page reads. The mobile `api/v1/steps/<step_id>/songs/`
+  proxy is also public; account music preferences remain authenticated.
+- Run `venv/bin/python manage.py sync_spotify [--step 1]` from the website
+  directory only. This command makes external Spotify searches and playlist
+  writes. Its full run matches public website songs, including Law-specific
+  resources, and creates step playlists; it never includes private submissions.
+- Match exact normalized titles and artist names, retaining version qualifiers.
+  When several tracks match, select the first playable result in Spotify order;
+  this does not guarantee the same recording as YouTube. The internal source key
+  includes the matching-policy version so old decisions are not reused after a
+  policy change.
+- Put `SPOTIFY_CLIENT_ID`, a persistent Fernet `SPOTIFY_TOKEN_KEY`,
+  `SPOTIFY_MARKET` and `SPOTIFY_REDIRECT_URI` in private website settings.
+  The local callback is `http://127.0.0.1:8000/admin_portal/spotify/callback/`;
+  register it exactly in Spotify and allow the loopback host locally.
+  Sign into that same website host as a superuser and visit
+  `/admin_portal/spotify/connect/` to authorize the central account.
+  A Spotify Client Secret is not the token-encryption key.
+  For Personal API access, the developer-app owner must have Spotify Premium;
+  adding a Premium user to a free owner's allowlist does not satisfy this.
+- Steps and Law of Messiah share `templates/shared/_song_previews.html`,
+  `static/js/song-services.js` and `static/css/song-services.css`.
+  One shared YouTube/Spotify switch sits beside the songs heading.
+  Device preference and first-use permission live in browser local storage;
+  withdrawing permission removes Spotify players. Lessons are deliberately
+  unchanged. Only the selected provider is mounted and initially hidden
+  players are loaded near the viewport. Storage failures remain visible.
+- Mobile guests can read the same public playlist links and choose a provider.
+  Their preference and separate, revocable Spotify permission are device-local.
+  Historical songs without an artist may use a prepared public alternative only
+  for a unique exact URL/title match; a known artist must still match exactly.
+  Historical group snapshots, discussions and progress are not rewritten.
+- The unmodified official Spotify full logo comes from
+  [Spotify brand assets](https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip)
+  under [Spotify's design guidelines](https://developer.spotify.com/documentation/design),
+  not the repository's software license. Preserve its visible attribution.
+
+Live authorization, endpoint eligibility and real playlist writes must be
+checked with the intended administrator account before enabling a schedule.
+
 ## Historical context
 
 Repository snapshots from 2022 through 2025 already separated `bible_lib`,

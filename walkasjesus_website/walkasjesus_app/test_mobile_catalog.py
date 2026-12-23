@@ -52,8 +52,18 @@ class MobileMediaReviewTests(TestCase):
         review.save(update_fields=['status', 'rejection_reason', 'review_notes'])
         response = self.client.get(self.path, secure=True, **self.auth)
         self.assertEqual(response.json(), {'status': 'rejected', 'rejection_reason': 'too_many_resources',
-                                           'removal_requested': False, 'is_public': False})
+                                           'removal_requested': False, 'is_public': False,
+                                           'applicant_feedback': '', 'published_step_id': None})
         self.assertEqual(response['Cache-Control'], 'private, no-store')
+        review.status = 'approved'
+        review.applicant_feedback = 'Moved to a more suitable step.'
+        review.resource.commandment = Commandment.objects.create(pk=2, title='Another step')
+        review.resource.save(update_fields=['commandment'])
+        review.save(update_fields=['status', 'applicant_feedback'])
+        response = self.client.get(self.path, secure=True, **self.auth)
+        self.assertEqual(response.json()['applicant_feedback'], 'Moved to a more suitable step.')
+        self.assertEqual(response.json()['published_step_id'], 2)
+        self.assertNotIn('Internal reviewer note', response.content.decode())
 
     def test_shorts_can_be_submitted_for_review(self):
         response = self.post({**self.payload, 'media_type': 'shorts',
@@ -171,6 +181,18 @@ class MobileCatalogTests(TestCase):
         questions = self.client.get('/api/mobile/v1/catalog/').json()['steps'][0]['questions']
         self.assertIn({'en': {'text': 'Reviewed question?', 'fallback': False},
                        'nl': {'text': 'Beoordeelde vraag?', 'fallback': False}}, questions)
+
+    def test_public_media_author_is_exported_without_changing_identity(self):
+        item = LawOfMessiahDrawing.objects.get(title='Public')
+        before = self.client.get('/api/mobile/v1/catalog/').json()
+        item.author = 'Example artist'
+        item.save(update_fields=['author'])
+        after = self.client.get('/api/mobile/v1/catalog/').json()
+        medium = after['steps'][0]['media'][0]
+        self.assertEqual(medium['author'], 'Example artist')
+        self.assertEqual(medium['id'], str(item.public_id))
+        self.assertNotEqual(before['revision'], after['revision'])
+        self.assertEqual(len(after['steps'][0]['media']), 1)
 
     def test_public_shorts_are_available_in_the_mobile_catalog(self):
         short = LawOfMessiahDrawing.objects.create(

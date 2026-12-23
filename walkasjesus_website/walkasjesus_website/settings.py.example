@@ -17,6 +17,12 @@ import sentry_sdk
 from sentry_sdk.integrations.django import DjangoIntegration
 from .base_settings import *
 
+# Central Spotify account, shared by website and mobile song previews.
+# SPOTIFY_CLIENT_ID = 'your-registered-client-id'
+# SPOTIFY_TOKEN_KEY = 'your-separate-persistent-Fernet-key'
+# SPOTIFY_REDIRECT_URI = 'http://127.0.0.1:8000/admin_portal/spotify/callback/'
+# SPOTIFY_MARKET = 'NL'
+
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

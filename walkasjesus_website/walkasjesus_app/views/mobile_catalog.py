@@ -171,6 +171,7 @@ def mobile_catalog(request):
                     media.append({
                         'id': str(item.public_id),
                         'title': (item.title or '').strip() or urlsplit(url).netloc,
+                        'author': (item.author or '').strip(),
                         'type': media_type,
                         'language': (item.language or 'any').strip().lower() or 'any',
                         'url': url,

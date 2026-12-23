@@ -51,6 +51,8 @@ def result(submission):
         'status': review.status, 'rejection_reason': review.rejection_reason,
         'removal_requested': submission.removal_requests.filter(resolved_at__isnull=True).exists(),
         'is_public': review.resource.is_public,
+        'applicant_feedback': review.applicant_feedback,
+        'published_step_id': review.resource.commandment_id if review.status == review.STATUS_APPROVED else None,
     })
     response['Cache-Control'] = 'private, no-store'
     return response

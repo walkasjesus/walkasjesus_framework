@@ -7,5 +7,5 @@ register = template.Library()
 
 
 @register.simple_tag
-def music_section(items, step=None):
-    return song_section(items, step)
+def music_section(items, step=None, media_type='song'):
+    return song_section(items, step, media_type)

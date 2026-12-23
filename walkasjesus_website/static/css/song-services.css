@@ -14,8 +14,8 @@
 .music-revoke { background: none; border: 0; color: var(--study-muted); cursor: pointer; min-height: 44px; padding: .5rem 0; text-align: left; text-decoration: underline; }
 [data-music-section] [hidden] { display: none !important; }
 @media (max-width: 575px) {
-    #songs .services-inner { margin-left: 0; padding: 8px; }
-    #songs .our-services-img { margin-left: 0; }
-    #songs .our-services-text { margin-top: 1rem; padding: 0; }
-    #songs { padding-left: 4px; padding-right: 4px; }
+    :is(#songs, #podcasts) .services-inner { margin-left: 0; padding: 8px; }
+    :is(#songs, #podcasts) .our-services-img { margin-left: 0; }
+    :is(#songs, #podcasts) .our-services-text { margin-top: 1rem; padding: 0; }
+    :is(#songs, #podcasts) { padding-left: 4px; padding-right: 4px; }
 }

@@ -36,7 +36,8 @@
 
 {% block content %}
 {% music_section commandment.songs commandment as music %}
-{% cache cache_timeout commandments_detail_v23 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id music.version %}
+{% music_section commandment.podcasts commandment 'podcast' as podcast_music %}
+{% cache cache_timeout commandments_detail_v24 cache_on_language request.LANGUAGE_CODE cache_on_bible cache_on_kids_mode cache_on_media_version commandment.id music.version podcast_music.version %}
 <nav class="floating-menu step-section-menu" aria-label="{% trans 'On this page' %}">
     <a href="#step-view-settings" class="step-menu-toggle" aria-expanded="false" aria-controls="step-section-links" aria-label="{% trans 'On this page' %}">
         <i class="fa fa-bars" aria-hidden="true"></i><span class="step-menu-label">{% trans 'On this page' %}</span>
@@ -422,7 +423,7 @@
                 </div>
             </div>
             {% endcache %}
-            {% cache cache_timeout commandments_detail_media_v8 cache_on_multi_language request.LANGUAGE_CODE cache_on_kids_mode cache_on_bible cache_on_media_version commandment.id music.version %}
+            {% cache cache_timeout commandments_detail_media_v9 cache_on_multi_language request.LANGUAGE_CODE cache_on_kids_mode cache_on_bible cache_on_media_version commandment.id music.version podcast_music.version %}
             {% if commandment.quote %}
             <div class="container">
                 <div class="row justify-content-center">
@@ -633,20 +634,7 @@
                         <img src="{% static 'images/podcast.png' %}" width="65px" alt="">
                         </div>
                         <div class="our-services-text">
-                            <h4>{% trans 'Podcasts' %}</h4>
-                            {% for podcast in commandment.podcasts %}
-                            <h5>
-                                {% if podcast.url|is_youtube_url %}{{ podcast.author }}{% if podcast.title %} - {{ podcast.title }}{% endif %}
-                                {% elif podcast.url %}<a href="{{ podcast.url }}" target="_blank" rel="noopener">{{ podcast.author }}{% if podcast.title %} - {{ podcast.title }}{% endif %}</a>
-                                {% else %}{{ podcast.author }}{% if podcast.title %} - {{ podcast.title }}{% endif %}{% endif %}
-                            </h5>
-                            {% if podcast.description %}<p>{{ podcast.description }}</p>{% endif %}
-                            {% if podcast.url|is_youtube_url %}
-                            <div class="video-iframe">
-                                <iframe loading="lazy" src="{{ podcast.url|youtube_captions_url }}" frameborder="0" title="YouTube podcast player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style="position:absolute;top:0;left:0;width:97%;height:97%;"></iframe>
-                            </div>
-                            {% endif %}
-                            {% endfor %}
+                            {% include "shared/_song_previews.html" with music=podcast_music %}
                         </div>
                     </div>
                 </div>

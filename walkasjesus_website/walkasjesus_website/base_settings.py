@@ -4,6 +4,10 @@ SPOTIFY_CLIENT_ID = os.environ.get('SPOTIFY_CLIENT_ID', '')
 SPOTIFY_TOKEN_KEY = os.environ.get('SPOTIFY_TOKEN_KEY', '')
 SPOTIFY_REDIRECT_URI = os.environ.get('SPOTIFY_REDIRECT_URI', 'http://127.0.0.1:8000/admin_portal/spotify/callback/')
 SPOTIFY_MARKET = os.environ.get('SPOTIFY_MARKET', '')
+SPOTIFY_PROFILES = {
+    'en': {'name': 'Walk as Jesus', 'languages': ('en',)},
+    'nl': {'name': 'Wandel als Jezus', 'languages': ('nl', 'en')},
+}
 
 """
 Django settings for walkasjesus_website project.

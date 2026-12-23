@@ -103,7 +103,7 @@ and virtual environments are not source-of-truth data.
   registers model-backed fields; catalogs and localized URL aliases are also
   involved. Design for future languages rather than assuming these two.
 
-## Central Spotify song services
+## Central Spotify song and podcast services
 
 The website owns Spotify authorization, encrypted tokens, conservative matching
 and public step playlists. The mobile backend stores only app-account music
@@ -111,32 +111,79 @@ preferences and proxies prepared public website results. Do not create a second
 Spotify account integration in the app backend.
 
 - Website service: `walkasjesus_app/lib/spotify.py` and `lib/song_services.py`;
-  storage: `models/spotify.py`, migration `0048_spotify_music`.
-- Public read-only data: `/api/mobile/v1/steps/<step_id>/songs/`. No application
+  storage: `models/spotify.py`, migrations `0048_spotify_music` and
+  `0049_spotify_language_profiles`.
+- Public read-only data: `/api/mobile/v1/steps/<step_id>/songs/?language=en`. No application
   credentials or private group data are accepted or returned; no Spotify API
   requests happen on page reads. The mobile `api/v1/steps/<step_id>/songs/`
   proxy is also public; account music preferences remain authenticated.
-- Run `venv/bin/python manage.py sync_spotify [--step 1]` from the website
+- Run `venv/bin/python manage.py sync_spotify [--step 1] [--language en]` from the website
   directory only. This command makes external Spotify searches and playlist
-  writes. Its full run matches public website songs, including Law-specific
+  writes. Its full run matches public website songs and podcasts, including Law-specific
   resources, and creates step playlists; it never includes private submissions.
-- Match exact normalized titles and artist names, retaining version qualifiers.
-  When several tracks match, select the first playable result in Spotify order;
-  this does not guarantee the same recording as YouTube. The internal source key
+- Match exact normalized titles and every named source artist; comma, semicolon,
+  ampersand and `and` can separate artists. Additional Spotify artist credits are
+  allowed; an exact full artist name still supports bands containing separators.
+  Prefer the first playable exact-title result in Spotify order. For an
+  unqualified source title only, allow a trailing `- Live`, `(Live)` or `[Live]`
+  as a fallback after a complete search result with no playable exact match.
+  Do not remove remix, acoustic, venue or other version qualifiers. This does
+  not guarantee the same recording as YouTube. The internal source key
   includes the matching-policy version so old decisions are not reused after a
-  policy change.
+  policy change. Profile language, Spotify app ID and market also isolate
+  matches across the two developer apps.
+- Podcasts use episode searches and verify the full title and podcast/show or
+  publisher credit. An exact appended podcast credit and episode number are
+  also accepted; arbitrary title prefixes are not. Song and podcast match keys
+  are isolated even when their source URL, title and author are identical.
+  The existing match table keeps its legacy `track_id` field for both kinds.
+  Playlists use typed track/episode URIs.
+- `SPOTIFY_PROFILES` configures the brand, client ID, exact media-language
+  selection and optional account market/redirect URI per interface language.
+  Defaults: `en` selects only `en`; `nl` selects `nl` plus `en`.
+  Unknown/neutral language labels are excluded unless explicitly configured.
+  Market controls Spotify availability, not playlist language.
+  Connections, refresh tokens, leases, quota state and playlist markers are
+  isolated by profile. A quota failure in one profile does not block the other.
+  Omitting `--language` syncs all profiles and reports failures collectively.
+- Migration `0049` retains original mixed playlists under reserved `legacy`
+  rows, never exposed as EN/NL playlists or touched at Spotify. It retains
+  original tokens, but requires fresh authorization to bind their developer
+  app ID. New playlists are unique per step/language and exactly mirror their
+  current selection: stale and manual entries are removed, including when
+  the last selected resource disappears. This is an approved change from the
+  previous append-only policy, applying only to the new managed playlists.
+  The migration is forward-only because merging multiple variants back into
+  one step row would lose data.
+- The existing public `/songs/` response retains its song fields and adds a
+  `podcasts` array with episode URLs. The mobile proxy validates each array
+  against its own Spotify resource kind and accepts older responses without
+  the optional podcast array. It requires the returned `language` to match
+  the requested variant; old servers without this marker fail explicitly,
+  rather than silently exposing a mixed playlist. Both kinds stay outside
+  the app offline cache, including language-query URLs.
 - Put `SPOTIFY_CLIENT_ID`, a persistent Fernet `SPOTIFY_TOKEN_KEY`,
   `SPOTIFY_MARKET` and `SPOTIFY_REDIRECT_URI` in private website settings.
   The local callback is `http://127.0.0.1:8000/admin_portal/spotify/callback/`;
   register it exactly in Spotify and allow the loopback host locally.
   Sign into that same website host as a superuser and visit
-  `/admin_portal/spotify/connect/` to authorize the central account.
+  `/admin_portal/spotify/connect/?language=en` and `?language=nl` to authorize
+  each developer app. The OAuth session binds state to language, app ID and
+  redirect URI; changing settings during authorization is rejected.
+  Reauthorization cannot change the owner of existing managed playlists.
+  An explicitly approved account replacement can archive that profile's
+  connection and playlist rows together under an unused, unconfigured legacy
+  label (for example `legacy-nl-1`), transactionally and with no active sync.
+  Preserve every other field and profile; do not delete remote playlists or
+  reuse their IDs for the new owner. Reauthorize the original profile and
+  synchronize only that language to create its replacement playlists.
   A Spotify Client Secret is not the token-encryption key.
   For Personal API access, the developer-app owner must have Spotify Premium;
   adding a Premium user to a free owner's allowlist does not satisfy this.
 - Steps and Law of Messiah share `templates/shared/_song_previews.html`,
   `static/js/song-services.js` and `static/css/song-services.css`.
-  One shared YouTube/Spotify switch sits beside the songs heading.
+  Each songs/podcasts heading has a YouTube/Spotify switch with unique control
+  IDs; both switches use the same preference and Spotify permission.
   Device preference and first-use permission live in browser local storage;
   withdrawing permission removes Spotify players. Lessons are deliberately
   unchanged. Only the selected provider is mounted and initially hidden
@@ -146,6 +193,15 @@ Spotify account integration in the app backend.
   Historical songs without an artist may use a prepared public alternative only
   for a unique exact URL/title match; a known artist must still match exactly.
   Historical group snapshots, discussions and progress are not rewritten.
+- Playlist names and descriptions use Django translations for their profile
+  language, including the existing catalog-backed step titles. Canonical
+  English titles remain the source for revision keys; Spotify language markers
+  are never translated. Sync updates existing playlist metadata without
+  changing its identity.
+- App terms version `2026-12-23-draft-9` describes songs, podcast matching,
+  shared device/account choices and automatic language-specific playlist
+  management. Earlier accepted texts are preserved;
+  existing accounts must explicitly accept the new version.
 - The unmodified official Spotify full logo comes from
   [Spotify brand assets](https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip)
   under [Spotify's design guidelines](https://developer.spotify.com/documentation/design),

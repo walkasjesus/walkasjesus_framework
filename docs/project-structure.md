@@ -198,7 +198,7 @@ Spotify account integration in the app backend.
   English titles remain the source for revision keys; Spotify language markers
   are never translated. Sync updates existing playlist metadata without
   changing its identity.
-- App terms version `2026-12-23-draft-9` describes songs, podcast matching,
+- App terms version `2026-12-23-draft-10` describes songs, podcast matching,
   shared device/account choices and automatic language-specific playlist
   management. Earlier accepted texts are preserved;
   existing accounts must explicitly accept the new version.

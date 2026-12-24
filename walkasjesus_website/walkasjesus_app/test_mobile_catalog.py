@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 import json
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
-from walkasjesus_app.models import Commandment, LawOfMessiahDrawing, PrimaryBibleReference, Question
+from walkasjesus_app.models import Commandment, LawOfMessiahDrawing, PrimaryBibleReference, Question, Song
 from walkasjesus_app.models.media_review import MediaReviewRequest, MobileMediaRemovalRequest, MobileMediaSubmission
 from walkasjesus_app.views.mobile_catalog import mobile_catalog
 from walkasjesus_app.views.mobile_bible import passage_texts
@@ -27,6 +28,111 @@ class MobileMediaReviewTests(TestCase):
 
     def post(self, payload, **headers):
         return self.client.post(self.path, data=json.dumps(payload), content_type='application/json', secure=True, **headers)
+
+    def test_media_export_import_preserves_unapproved_submissions_and_published_ids(self):
+        self.post(self.payload, **self.auth)
+        first = MobileMediaSubmission.objects.get()
+        first.review.status = MediaReviewRequest.STATUS_REJECTED
+        first.review.save(update_fields=['status'])
+        self.path = f'/api/mobile/v1/media-review/{uuid4()}/'
+        self.post(self.payload, **self.auth)
+        second = MobileMediaSubmission.objects.exclude(pk=first.pk).get()
+        published = LawOfMessiahDrawing.objects.create(
+            commandment_id=1, title='Published', url='https://example.org/published',
+            media_type='song', language='en', is_public=True,
+        )
+        review = MediaReviewRequest.objects.create(resource_id=published.pk, status=MediaReviewRequest.STATUS_APPROVED)
+        MobileMediaSubmission.objects.create(submission_id=uuid4(), review=review, payload={})
+        private = LawOfMessiahDrawing.objects.create(
+            commandment_id=1, title='Private curated', url='https://example.org/private',
+            media_type='song', language='en', is_public=False,
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            output = path.with_suffix('.yaml')
+            call_command('export_media', str(path), yaml_destination=output)
+            with path.open(encoding='utf-8', newline='') as handle:
+                exported = list(csv.DictReader(handle, delimiter=';'))
+            ids = {row['media_id'] for row in exported}
+            self.assertEqual(ids, {str(published.public_id), str(private.public_id)})
+            self.assertNotIn(str(first.review.resource.public_id), output.read_text(encoding='utf-8'))
+            call_command('import_media', str(path))
+            self.assertEqual(MobileMediaSubmission.objects.count(), 3)
+            self.assertEqual(MediaReviewRequest.objects.count(), 3)
+            self.assertTrue(LawOfMessiahDrawing.objects.filter(pk=second.review.resource_id).exists())
+            path.write_text(
+                path.read_text(encoding='utf-8').replace(str(published.public_id), str(first.review.resource.public_id)),
+                encoding='utf-8',
+            )
+            with self.assertRaisesRegex(CommandError, 'unapproved app submission'):
+                call_command('import_media', str(path))
+            published.refresh_from_db()
+            self.assertIn(str(published.public_id), ids)
+
+    def test_sync_ignores_unapproved_submissions_without_merging_them(self):
+        self.post(self.payload, **self.auth)
+        self.path = f'/api/mobile/v1/media-review/{uuid4()}/'
+        self.post(self.payload, **self.auth)
+        Song.objects.create(commandment_id=1, title=self.payload['title'], url=self.payload['url'],
+                            language='en', is_public=False)
+        call_command('sync_media_resources')
+        self.assertEqual(MobileMediaSubmission.objects.count(), 2)
+        self.assertEqual(LawOfMessiahDrawing.objects.filter(title=self.payload['title']).count(), 3)
+        call_command('sync_media_resources')
+        self.assertEqual(LawOfMessiahDrawing.objects.filter(title=self.payload['title']).count(), 3)
+
+    def test_export_still_rejects_duplicate_curated_media_without_writing(self):
+        for description in ('First\r\nsecond', 'First\nsecond'):
+            LawOfMessiahDrawing.objects.create(commandment_id=1, title='Duplicate',
+                                               url='https://example.org/duplicate', media_type='song',
+                                               description=description)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            path.write_text('existing data', encoding='utf-8')
+            with self.assertRaisesRegex(CommandError, 'Duplicate media records.*Duplicate'):
+                call_command('export_media', str(path))
+            self.assertEqual(path.read_text(encoding='utf-8'), 'existing data')
+
+    def test_media_export_preserves_order_for_multiline_descriptions(self):
+        for title, description in (('Z', 'First\r\nsecond'), ('A', 'Other')):
+            LawOfMessiahDrawing.objects.create(commandment_id=1, title=title, description=description,
+                                               url=f'https://example.org/{title}', media_type='song')
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            call_command('export_media', str(path))
+            with path.open(encoding='utf-8', newline='') as handle:
+                reader = csv.DictReader(handle, delimiter=';')
+                columns, rows = reader.fieldnames, list(reader)
+            with path.open('w', encoding='utf-8', newline='') as handle:
+                writer = csv.DictWriter(handle, fieldnames=columns, delimiter=';')
+                writer.writeheader()
+                writer.writerows(reversed(rows))
+            call_command('export_media', str(path))
+            with path.open(encoding='utf-8', newline='') as handle:
+                self.assertEqual([row['media_title'] for row in csv.DictReader(handle, delimiter=';')], ['Z', 'A'])
+            first = path.read_bytes()
+            call_command('export_media', str(path))
+            self.assertEqual(path.read_bytes(), first)
+
+    def test_roundtrip_preserves_equivalent_nulls_newlines_and_original_url(self):
+        media = LawOfMessiahDrawing.objects.create(
+            commandment_id=1, title='Existing', media_type='song',
+            url='https://www.youtube.com/watch?v=4Jn5Yz1m1sc',
+        )
+        original_url = 'https://www.youtube.com/watch?v=4Jn5Yz1m1sc'
+        LawOfMessiahDrawing.objects.filter(pk=media.pk).update(
+            url=original_url, img_url=None, description='First\r\nsecond',
+        )
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'media.csv'
+            call_command('export_media', str(path))
+            first = path.read_bytes()
+            call_command('import_media', str(path))
+            media.refresh_from_db()
+            self.assertEqual((media.url, media.img_url, media.description),
+                             (original_url, None, 'First\r\nsecond'))
+            call_command('export_media', str(path))
+            self.assertEqual(path.read_bytes(), first)
 
     def test_authentication_and_validation_fail_closed(self):
         self.assertEqual(self.post(self.payload).status_code, 401)
@@ -212,7 +318,8 @@ class MobileCatalogTests(TestCase):
             call_command('import_media', str(path))
             item.refresh_from_db()
             self.assertIn(str(item.public_id), path.read_text(encoding='utf-8'))
-            path.write_text(path.read_text(encoding='utf-8').replace(str(item.public_id), str(uuid4())), encoding='utf-8')
+            replacement = 'abcdefghij' if item.public_id != 'abcdefghij' else '0123456789'
+            path.write_text(path.read_text(encoding='utf-8').replace(item.public_id, replacement), encoding='utf-8')
             with self.assertRaises(CommandError):
                 call_command('import_media', str(path))
             item.refresh_from_db()

@@ -6,6 +6,7 @@ from django.core.management import BaseCommand, CommandError
 from pandas import DataFrame
 import yaml
 
+from walkasjesus_app.lib.exportable_media import exportable_media
 from walkasjesus_app.models import LawOfMessiah, LawOfMessiahDrawing, Lesson
 
 
@@ -41,34 +42,18 @@ class Command(BaseCommand):
         if destination_yaml and destination_yaml.resolve() == Path(destination_csv).resolve():
             raise CommandError('CSV and YAML destinations must differ.')
         step_to_law = self._step_to_law_mapping()
-        self.line_terminator = self._detect_lineterminator(destination_csv)
+        self.line_terminator = '\n'
         existing_order = self._existing_row_order(destination_csv)
         existing_keys = self._existing_row_keys(destination_csv)
 
-        seen = set()
+        seen = {}
         export_rows = []
-        rows = LawOfMessiahDrawing.objects.select_related('law_of_messiah', 'commandment', 'lesson').order_by('id')
+        rows = exportable_media(
+            LawOfMessiahDrawing.objects.select_related('law_of_messiah', 'commandment', 'lesson')
+        ).order_by('id')
         for media in rows:
             step_id, law_id, lesson_id = self._resolve_relation_ids(media, step_to_law)
-            row_key = (
-                str(step_id or '').strip(),
-                str(law_id or '').strip(),
-                str(lesson_id or '').strip(),
-                str(media.author or '').strip(),
-                str(media.title or '').strip(),
-                str(media.description or '').strip(),
-                str(media.target_audience or '').strip(),
-                str(media.language or '').strip(),
-                str(media.media_type or '').strip().lower(),
-                'yes' if media.is_public else 'no',
-                str(media.img_url or '').strip(),
-                str(media.url or '').strip(),
-            )
-            if row_key in seen:
-                raise CommandError('Duplicate media records have different IDs; resolve them before exporting.')
-            seen.add(row_key)
-
-            export_rows.append((row_key, {
+            row = {
                 'step': step_id,
                 'lawofmessiah': law_id,
                 'lesson': lesson_id,
@@ -82,7 +67,16 @@ class Command(BaseCommand):
                 'media_img_url': media.img_url,
                 'media_url': media.url,
                 'media_id': str(media.public_id),
-            }))
+            }
+            row_key = self._row_key_from_dict(row)
+            if row_key in seen:
+                previous = seen[row_key]
+                raise CommandError(
+                    f'Duplicate media records have different IDs: {previous.pk} ({previous.public_id}) and '
+                    f'{media.pk} ({media.public_id}), title {media.title!r}; resolve them before exporting.'
+                )
+            seen[row_key] = media
+            export_rows.append((row_key, row))
 
         export_rows.sort(key=lambda item: self._sort_key(item[0], existing_order))
 
@@ -103,7 +97,7 @@ class Command(BaseCommand):
             self.start_new_row()
 
         export_keys = [(*row_key, row['media_id']) for row_key, row in export_rows]
-        if self._is_append_only(existing_keys, export_keys):
+        if self._detect_lineterminator(destination_csv) == '\n' and self._is_append_only(existing_keys, export_keys):
             self._append_new_rows(destination_csv, export_rows[len(existing_keys):])
         else:
             self.data_frame.to_csv(
@@ -113,6 +107,7 @@ class Command(BaseCommand):
                 lineterminator=self.line_terminator,
             )
         print(f'Written export to {destination_csv}')
+        self.stdout.write('Non-public pending or rejected app submissions are excluded; their reviews remain in the database.')
         if destination_yaml:
             with open(destination_csv, encoding='utf-8', newline='') as handle:
                 records = list(csv.DictReader(handle, delimiter=';'))
@@ -220,19 +215,22 @@ class Command(BaseCommand):
         return text.replace('\r\n', '\n').replace('\r', '\n')
 
     def _row_key_from_dict(self, row):
+        def field(name):
+            return self._normalize_field((row or {}).get(name, '') or '').strip()
+
         return (
-            str((row or {}).get('step', '') or '').strip(),
-            str((row or {}).get('lawofmessiah', '') or '').strip(),
-            str((row or {}).get('lesson', '') or '').strip(),
-            str((row or {}).get('media_author', '') or '').strip(),
-            str((row or {}).get('media_title', '') or '').strip(),
-            str((row or {}).get('media_description_en', '') or '').strip(),
-            str((row or {}).get('media_target_audience', '') or '').strip(),
-            str((row or {}).get('media_lang', '') or '').strip(),
-            str((row or {}).get('media_type', '') or '').strip().lower(),
-            str((row or {}).get('media_public', '') or '').strip().lower(),
-            str((row or {}).get('media_img_url', '') or '').strip(),
-            str((row or {}).get('media_url', '') or '').strip(),
+            field('step'),
+            field('lawofmessiah'),
+            field('lesson'),
+            field('media_author'),
+            field('media_title'),
+            field('media_description_en'),
+            field('media_target_audience'),
+            field('media_lang'),
+            field('media_type').lower(),
+            field('media_public').lower(),
+            field('media_img_url'),
+            field('media_url'),
         )
 
     def _sort_key(self, row_key, existing_order):

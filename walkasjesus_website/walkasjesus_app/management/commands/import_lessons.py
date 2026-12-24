@@ -1,6 +1,6 @@
 import os
 
-from django.core.management import BaseCommand
+from django.core.management import BaseCommand, CommandError
 from django.db import IntegrityError
 from import_tool import LessonImporter
 
@@ -69,8 +69,7 @@ class Command(BaseCommand):
             for item in lesson.media:
                 self._add_media(model_lesson.id, item)
         except Exception as ex:
-            print(ex)
-            print(f'Failed to import {lesson.id}')
+            raise CommandError(f'Failed to import lesson {lesson.id}: {ex}') from ex
 
     def _save(self, model_object):
         try:
@@ -79,4 +78,4 @@ class Command(BaseCommand):
         except IntegrityError:
             print(f'Skipped {str(model_object)} as it already exists.')
         except Exception as ex:
-            print(f'Failed inserting {model_object} with error {ex}.')
+            raise CommandError(f'Failed inserting {model_object}: {ex}') from ex

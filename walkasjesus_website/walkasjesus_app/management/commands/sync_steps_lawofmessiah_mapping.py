@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import yaml
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from walkasjesus_app.models import LawOfMessiah, Commandment, LawOfMessiahDrawing
 
 
@@ -112,11 +112,9 @@ class Command(BaseCommand):
                 existing_primary = existing_media.order_by('pk').first()
                 duplicate_count = existing_media.count()
                 if duplicate_count > 1:
-                    existing_media.exclude(pk=existing_primary.pk).delete()
-                    self.stdout.write(
-                        self.style.WARNING(
-                            f"  ! Removed {duplicate_count - 1} duplicate media items for Step {step.id} and Law {law.id}"
-                        )
+                    raise CommandError(
+                        f'Duplicate media for Step {step.id} and Law {law.id}; '
+                        'resolve their IDs before synchronizing.'
                     )
 
                 if existing_primary:

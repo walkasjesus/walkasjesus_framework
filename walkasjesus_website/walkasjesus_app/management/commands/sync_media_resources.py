@@ -1,6 +1,7 @@
 from django.core.management import BaseCommand, CommandError
 from django.db import transaction
 
+from walkasjesus_app.lib.exportable_media import exportable_media
 from walkasjesus_app.models import (
     Blog,
     Book,
@@ -59,7 +60,7 @@ class Command(BaseCommand):
     def _sync_commandment_media(self, model_cls, media_type):
         created = 0
         for media in model_cls.objects.select_related('commandment').all():
-            _, is_new = LawOfMessiahDrawing.objects.get_or_create(
+            _, is_new = exportable_media(LawOfMessiahDrawing.objects.all()).get_or_create(
                 law_of_messiah=None,
                 commandment=media.commandment,
                 lesson=None,
@@ -80,7 +81,7 @@ class Command(BaseCommand):
     def _sync_lesson_media(self, model_cls, media_type):
         created = 0
         for media in model_cls.objects.select_related('lesson').all():
-            _, is_new = LawOfMessiahDrawing.objects.get_or_create(
+            _, is_new = exportable_media(LawOfMessiahDrawing.objects.all()).get_or_create(
                 law_of_messiah=None,
                 commandment=None,
                 lesson=media.lesson,
@@ -100,7 +101,7 @@ class Command(BaseCommand):
 
     def _dedupe_shared_media(self):
         seen = {}
-        for media in LawOfMessiahDrawing.objects.order_by('id'):
+        for media in exportable_media(LawOfMessiahDrawing.objects.all()).order_by('id'):
             key = (
                 media.law_of_messiah_id,
                 media.commandment_id,

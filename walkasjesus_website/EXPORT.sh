@@ -2,11 +2,13 @@
 #
 # Export current database content to local CSV and YAML files.
 # No remote actions are performed (no push, no PR, no remote rewrites).
+# Set NO_COLOR to disable terminal colors; log files remain uncolored.
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT_DIR"
+source "$ROOT_DIR/script_output.sh"
 
 TODAY="$(date +%Y%m%d)"
 START="$(date '+%Y-%m-%d %H:%M:%S')"
@@ -75,25 +77,25 @@ report_export_change() {
     fi
 }
 
-echo "INFO: ${START} - Preparing export branches" | tee -a "$LOG"
-ensure_branch_for_submodule "data/biblereferences" "biblereferences" | tee -a "$LOG"
-ensure_branch_for_submodule "data/media" "media" | tee -a "$LOG"
+echo "INFO: ${START} - Preparing export branches" | tee -a "$LOG" | colorize_status
+ensure_branch_for_submodule "data/biblereferences" "biblereferences" | tee -a "$LOG" | colorize_status
+ensure_branch_for_submodule "data/media" "media" | tee -a "$LOG" | colorize_status
 
-echo "INFO: ${START} - Start exporting Commandments" | tee -a "$LOG"
+echo "INFO: ${START} - Start exporting Commandments" | tee -a "$LOG" | colorize_status
 "$PYTHON_BIN" manage.py export_commandments data/biblereferences/commandments.csv | tee -a "$LOG"
 "$PYTHON_BIN" data/biblereferences/convert_commandments_to_yaml.py | tee -a "$LOG"
 END="$(date '+%Y-%m-%d %H:%M:%S')"
-echo "INFO: ${END} - Ended exporting Commandments" | tee -a "$LOG"
+echo "INFO: ${END} - Ended exporting Commandments" | tee -a "$LOG" | colorize_status
 
-echo "INFO: ${END} - Start exporting Media Resources" | tee -a "$LOG"
+echo "INFO: ${END} - Start exporting Media Resources" | tee -a "$LOG" | colorize_status
 "$PYTHON_BIN" manage.py export_media data/media/media.csv --yaml-destination data/media/media.yaml | tee -a "$LOG"
 END="$(date '+%Y-%m-%d %H:%M:%S')"
-echo "INFO: ${END} - Ended exporting Media Resources" | tee -a "$LOG"
+echo "INFO: ${END} - Ended exporting Media Resources" | tee -a "$LOG" | colorize_status
 
-echo "INFO: ${END} - Export result summary" | tee -a "$LOG"
+echo "INFO: ${END} - Export result summary" | tee -a "$LOG" | colorize_status
 for format in csv yaml; do
-    report_export_change "data/biblereferences" "commandments.$format" "biblereferences/commandments.$format" | tee -a "$LOG"
-    report_export_change "data/media" "media.$format" "media/media.$format" | tee -a "$LOG"
+    report_export_change "data/biblereferences" "commandments.$format" "biblereferences/commandments.$format" | tee -a "$LOG" | colorize_status
+    report_export_change "data/media" "media.$format" "media/media.$format" | tee -a "$LOG" | colorize_status
 done
 
-echo "INFO: Finished local export only. No push was performed." | tee -a "$LOG"
+echo "INFO: Finished local export only. No push was performed." | tee -a "$LOG" | colorize_status

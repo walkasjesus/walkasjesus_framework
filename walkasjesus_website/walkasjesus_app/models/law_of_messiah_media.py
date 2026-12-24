@@ -1,7 +1,7 @@
-import uuid
-
 from django.conf.global_settings import LANGUAGES
+from django.core.validators import RegexValidator
 from django.db import models
+from django.utils.crypto import get_random_string
 from url_or_relative_url_field.fields import URLOrRelativeURLField
 
 from django.utils.translation import gettext_lazy
@@ -106,10 +106,17 @@ class LawOfMessiahMedia(models.Model):
         return f'Media: {self.title} {self.author} {self.target_audience} {self.language} {self.img_url} {self.url}'
 
 
+def new_media_id():
+    return get_random_string(10, allowed_chars='abcdefghijklmnopqrstuvwxyz0123456789')
+
+
 class LawOfMessiahDrawing(LawOfMessiahMedia):
     """Drawing media for Law of Messiah items."""
 
-    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    public_id = models.CharField(
+        max_length=10, default=new_media_id, unique=True, editable=False,
+        validators=[RegexValidator(r'^[a-z0-9]{10}$')],
+    )
 
     def save(self, *args, **kwargs):
         if self.url:

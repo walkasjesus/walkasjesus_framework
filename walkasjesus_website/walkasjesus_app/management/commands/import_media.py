@@ -1,5 +1,5 @@
 import os
-import uuid
+import re
 from pathlib import Path
 
 from django.core.management import BaseCommand, CommandError
@@ -7,6 +7,7 @@ from django.db import transaction
 import pandas
 import yaml
 
+from walkasjesus_app.lib.exportable_media import exportable_media
 from walkasjesus_app.models import Commandment, LawOfMessiah, LawOfMessiahDrawing, Lesson
 from walkasjesus_website.settings import BASE_DIR
 
@@ -106,15 +107,16 @@ class Command(BaseCommand):
         }
 
         identity = str(row.get('media_id', '') or '').strip()
-        try:
-            public_id = uuid.UUID(identity) if identity else None
-        except ValueError as exc:
-            raise CommandError(f'Invalid media_id: {identity}') from exc
+        if identity and not re.fullmatch(r'[a-z0-9]{10}', identity):
+            raise CommandError(f'Invalid media_id: {identity}')
+        public_id = identity or None
 
-        matches = list(LawOfMessiahDrawing.objects.filter(**lookup).order_by('id')[:2])
+        matches = list(exportable_media(LawOfMessiahDrawing.objects.filter(**lookup)).order_by('id')[:2])
         if len(matches) > 1:
             raise CommandError('Duplicate media records have different IDs; resolve them before importing.')
-        by_id = LawOfMessiahDrawing.objects.filter(public_id=public_id).first() if public_id else None
+        by_id = exportable_media(LawOfMessiahDrawing.objects.filter(public_id=public_id)).first() if public_id else None
+        if public_id and by_id is None and LawOfMessiahDrawing.objects.filter(public_id=public_id).exists():
+            raise CommandError(f'Media ID belongs to an unapproved app submission: {public_id}.')
         if matches and public_id and matches[0].public_id != public_id:
             raise CommandError(f'Media ID conflict: {public_id}; resolve the source before importing.')
         if by_id and matches and by_id.pk != matches[0].pk:
@@ -122,14 +124,19 @@ class Command(BaseCommand):
 
         media = by_id or (matches[0] if matches else None)
         if media:
-            updated = False
+            updated = []
             fields = {**lookup, **defaults} if by_id else defaults
             for field, value in fields.items():
-                if getattr(media, field) != value:
+                existing = getattr(media, field)
+                if isinstance(existing, str) and isinstance(value, str):
+                    same = existing.replace('\r\n', '\n').replace('\r', '\n') == value.replace('\r\n', '\n').replace('\r', '\n')
+                else:
+                    same = existing == value or (existing is None and value == '')
+                if not same:
                     setattr(media, field, value)
-                    updated = True
+                    updated.append(field)
             if updated:
-                media.save(update_fields=list(fields))
+                media.save(update_fields=updated)
             return False
 
         LawOfMessiahDrawing.objects.create(**lookup, **defaults, **({'public_id': public_id} if public_id else {}))
@@ -137,7 +144,7 @@ class Command(BaseCommand):
 
     def _dedupe_shared_media(self):
         seen = {}
-        for media in LawOfMessiahDrawing.objects.order_by('id'):
+        for media in exportable_media(LawOfMessiahDrawing.objects.all()).order_by('id'):
             key = (
                 media.law_of_messiah_id,
                 media.commandment_id,

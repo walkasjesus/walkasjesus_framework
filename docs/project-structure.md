@@ -98,6 +98,23 @@ and virtual environments are not source-of-truth data.
 - Website persistence and operations: `walkasjesus_app/models/`, migrations,
   `management/commands/`, and `IMPORT.sh`/`EXPORT.sh`. Check round-trip
   behavior and source ownership when changing data formats.
+- Media CSV/YAML export excludes non-public mobile submissions whose review
+  is pending or rejected; their reviews and IDs remain in the website
+  database. Approved submissions and independently curated non-public media
+  remain eligible. The CSV/YAML files are not backups of review history.
+  Import and legacy-media synchronization likewise exclude those submissions
+  when matching records, and refuse to rebind an excluded submission's ID.
+  Duplicate eligible records with different IDs still require manual review.
+  Website migration `0050` replaces all previous media UUIDs with unique
+  10-character lowercase alphanumeric IDs. Run it on one authoritative
+  database only: independent migrations generate different IDs. Export the
+  reviewed IDs for other environments; existing mobile snapshots and
+  interactions need a separately planned migration or reset. The first
+  media export necessarily changes every ID; subsequent unchanged CSV/YAML
+  exports are stable and use LF line endings.
+  The mobile catalog is generated directly from the website database at
+  `/api/mobile/v1/catalog/`; `EXPORT.sh` does not update the app database.
+  Import a reviewed catalog separately as documented in the mobile project.
 - Locales: English is the source; currently English and Dutch are enabled in
   `walkasjesus_website/base_settings.py`. `walkasjesus_app/translation.py`
   registers model-backed fields; catalogs and localized URL aliases are also

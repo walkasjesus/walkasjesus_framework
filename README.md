@@ -103,6 +103,8 @@ Run `./EXPORT.sh` from `walkasjesus_website` to export the database to local
 respective data submodules. The YAML files are refreshed alongside the CSVs;
 database imports continue to use CSV until the YAML import is implemented.
 The export does not commit or push the files.
+The website's `EXPORT.sh` and `IMPORT.sh` color status messages only in an
+interactive terminal. Set `NO_COLOR=1` to disable colors; log files remain plain.
 
 The following scripts can be used:
 

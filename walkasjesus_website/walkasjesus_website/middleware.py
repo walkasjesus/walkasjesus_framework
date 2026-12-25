@@ -34,6 +34,9 @@ class GeoLocationRedirectMiddleware(MiddlewareMixin):
     """
     
     def process_request(self, request):
+        if request.path_info.startswith('/api/mobile/v1/'):
+            return None
+
         # Check if geo-redirect is enabled
         geo_redirect_enabled = os.getenv('GEO_REDIRECT_ENABLED', 'false').lower() == 'true'
         if not geo_redirect_enabled:

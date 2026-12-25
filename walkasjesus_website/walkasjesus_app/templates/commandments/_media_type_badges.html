@@ -6,7 +6,7 @@
     {% elif badge.media_type == 'shortmovie' %}
         <a class="jc-tooltip-host jc-tooltip-immediate media-badge-tooltip" data-jc-tooltip="{{ badge.tooltip }}" href="{{ detail_url }}#short_movies"><img class="lom-person-icon" src="{% static 'images/shortmovie.png' %}" alt="{% trans 'Short Movie' %}"></a>
     {% elif badge.media_type == 'shorts' %}
-        <a class="jc-tooltip-host jc-tooltip-immediate media-badge-tooltip" data-jc-tooltip="{{ badge.tooltip }}" href="{{ detail_url }}#shorts"><img class="lom-person-icon" src="{% static 'images/s_shorts.png' %}" alt="{% trans 'Shorts' %}"></a>
+        <a class="jc-tooltip-host jc-tooltip-immediate media-badge-tooltip" data-jc-tooltip="{{ badge.tooltip }}" href="{{ detail_url }}#shorts"><img class="lom-person-icon" src="{% static 'images/s_shorts.png' %}" alt="{% trans 'Shorts & Reels' %}"></a>
     {% elif badge.media_type == 'wajvideo' %}
         <a class="jc-tooltip-host jc-tooltip-immediate media-badge-tooltip" data-jc-tooltip="{{ badge.tooltip }}" href="{{ detail_url }}#waj_video"><img class="lom-person-icon" src="{% static 'images/wajvideo.png' %}" alt="{% trans 'WaJVideo' %}"></a>
     {% elif badge.media_type == 'sermon' %}

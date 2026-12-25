@@ -17,7 +17,7 @@ def is_short_video_url(value, *, allow_youtube_embed=False):
             kinds = 'shorts|embed' if allow_youtube_embed else 'shorts'
             return bool(re.fullmatch(rf'/(?:{kinds})/[A-Za-z0-9_-]{{11}}/?', path))
         if host in {'instagram.com', 'www.instagram.com', 'm.instagram.com'}:
-            return bool(re.fullmatch(r'/reel/[A-Za-z0-9_-]{1,32}/?', path))
+            return bool(re.fullmatch(r'/reels?/[A-Za-z0-9_-]{1,32}/?', path))
         if host in {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com'}:
             return bool(re.fullmatch(r'/@[A-Za-z0-9._]{1,24}/video/[0-9]{16,22}/?', path))
         if host in {'vm.tiktok.com', 'vt.tiktok.com'}:

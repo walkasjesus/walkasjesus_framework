@@ -12,7 +12,7 @@ MEDIA_BADGE_TYPES = ['movie', 'shortmovie', 'shorts', 'wajvideo', 'sermon', 'pod
 MEDIA_BADGE_LABELS = {
     'movie': (pgettext_lazy('media type', 'Movie'), pgettext_lazy('media type', 'Movies')),
     'shortmovie': (pgettext_lazy('media type', 'Short Movie'), pgettext_lazy('media type', 'Short Movies')),
-    'shorts': (pgettext_lazy('media type', 'Short'), pgettext_lazy('media type', 'Shorts')),
+    'shorts': (pgettext_lazy('media type', 'Short / Reel'), pgettext_lazy('media type', 'Shorts & Reels')),
     'wajvideo': (pgettext_lazy('media type', 'WaJVideo'), pgettext_lazy('media type', 'WaJVideos')),
     'sermon': (pgettext_lazy('media type', 'Sermon'), pgettext_lazy('media type', 'Sermons')),
     'podcast': (pgettext_lazy('media type', 'Podcast'), pgettext_lazy('media type', 'Podcasts')),

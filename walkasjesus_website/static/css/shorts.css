@@ -22,3 +22,23 @@
     border: 0;
     border-radius: 8px;
 }
+
+.shorts-link-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 220px;
+    padding: 1rem;
+    border: 1px solid #e0d5b8;
+    border-radius: 8px;
+    background: #fffdf7;
+    color: #493b20;
+    font-weight: 600;
+}
+
+.shorts-link-card:hover,
+.shorts-link-card:focus-visible {
+    border-color: #806525;
+    color: #806525;
+}

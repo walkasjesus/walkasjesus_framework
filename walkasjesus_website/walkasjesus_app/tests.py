@@ -2561,6 +2561,8 @@ class MediaResourceAdminValidationTestCase(TestCase):
         form_class = self._resource_form()
         for url in (
             'https://www.instagram.com/reel/C12Ab_cdEfg/',
+            'https://www.instagram.com/reels/DhQNtYFN9iV',
+            'https://www.tiktok.com/@praise.break163/video/7662173655295659277',
             'https://www.tiktok.com/@example/video/6718335390845095173',
             'https://vm.tiktok.com/ZMexample/',
             'https://www.facebook.com/reel/1234567890/',
@@ -2968,6 +2970,8 @@ class PairedMediaPresentationTestCase(TestCase):
         for title, audience, public, url in (
             ('Visible short', 'any', True, 'https://www.youtube.com/shorts/abcdefghijk'),
             ('Ordinary link', 'any', True, 'https://example.org/short'),
+            ('Instagram reel', 'any', True, 'https://www.instagram.com/reels/DhQNtYFN9iV'),
+            ('TikTok video', 'any', True, 'https://www.tiktok.com/@praise.break163/video/7662173655295659277'),
             ('Private short', 'any', False, 'https://example.org/private'),
             ('Kids short', 'kids', True, 'https://example.org/kids'),
             ('Unsafe short', 'any', True, 'javascript://youtube.com/shorts/abcdefghijk'),
@@ -2989,6 +2993,9 @@ class PairedMediaPresentationTestCase(TestCase):
                 self.assertIsNotNone(strip)
                 self.assertIn('Visible short', strip.get_text())
                 self.assertIn('Ordinary link', strip.get_text())
+                self.assertIn('Instagram reel', strip.get_text())
+                self.assertIn('TikTok video', strip.get_text())
+                self.assertEqual(len(strip.select('iframe')), 1)
                 self.assertNotContains(response, 'Private short')
                 if name != 'commandments:lessondetail':
                     self.assertNotContains(response, 'Kids short')

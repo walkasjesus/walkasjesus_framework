@@ -1,5 +1,6 @@
 .shorts-strip {
     display: flex;
+    flex-flow: row nowrap;
     gap: 1rem;
     max-width: 100%;
     overflow-x: auto;
@@ -12,7 +13,7 @@
 }
 
 .shorts-card {
-    flex: 0 0 min(75vw, 220px);
+    flex: 0 0 min(85vw, 328px);
     min-width: 0;
 }
 
@@ -42,14 +43,16 @@
     border-color: #806525;
     color: #806525;
 }
-.shorts-load-player {
-    display: block;
-    margin: 0.5rem 0;
+.shorts-external-player {
+    min-height: 583px;
 }
-
-.shorts-load-player + iframe,
-.shorts-link-card ~ iframe[src^="https://www.tiktok.com/player/"] {
-    width: 100%;
-    min-height: 355px;
-    border: 0;
+.shorts-external-player iframe {
+    display: block;
+    height: 583px;
+}
+.shorts-player-placeholder {
+    display: flex;
+    min-height: 220px;
+    align-items: center;
+    justify-content: center;
 }

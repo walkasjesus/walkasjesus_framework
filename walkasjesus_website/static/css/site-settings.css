@@ -641,3 +641,6 @@ html[data-site-title-font="opendyslexic"] body :is(h1, h2, h3, h4, h5, h6, .dail
         position: static;
     }
 }
+#CookielawBanner[hidden] {
+    display: none;
+}

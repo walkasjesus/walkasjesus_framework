@@ -1,15 +1,18 @@
 {% load i18n static %}
 <script src="{% static 'cookielaw/js/cookielaw.js' %}"></script>
-<div id="CookielawBanner">
+<div id="CookielawBanner" hidden>
 <div class="cookie-content">
     <div class="cookie-text">
         {% blocktrans %}
         The Walk as Jesus website will store "cookies" on your system to help improve your experience with the website. Many of these cookies relate to customizing your visit. For example, allowing you to set your language(s), Bible translation and target audience. For more information see our <a href="/privacy">Privacy Policy</a>.
         {% endblocktrans %}
     </div>
+    <p>{% trans 'Accepting allows optional cookies for Google Analytics statistics and automatic TikTok and Instagram players. These services receive your IP address and, for videos, the video identifier. No website account or group information is sent. You can change the video choice in Site Settings.' %}</p>
     <div class="cookie-buttons">
-         <a class="button" href="javascript:Cookielaw.createCookielawCookie();">{% trans "Ok, I agree" %}</a>
+         <button type="button" class="button" data-cookie-decision="allowed">{% trans "Ok, I agree" %}</button>
+         <button type="button" class="button" data-cookie-decision="denied">{% trans 'Only necessary cookies' %}</button>
     </div>
+    <p data-video-storage-error role="alert" hidden>{% trans 'Your video permission could not be saved.' %}</p>
     <div class="close-cookies"></div>
 </div>
 </div>

@@ -14,6 +14,7 @@ from walkasjesus_app.views.privacy_view import PrivacyView
 from walkasjesus_app.views.detail_view import DetailView, DetailLessonView, BibleVersesCommandmentView, BibleVersesLessonView
 from walkasjesus_app.views.detail_jewish_sources_view import DetailJewishSourcesView
 from walkasjesus_app.views.index_view import IndexView
+from walkasjesus_app.views.instagram_embed_view import InstagramEmbedView
 from walkasjesus_app.views.listing_view import ListingView
 from walkasjesus_app.views.listing_lesson_view import ListingLessonView
 from walkasjesus_app.views.law_of_messiah_view import (
@@ -42,6 +43,7 @@ from walkasjesus_app.views.bible_study_view import (
 app_name = 'commandments'
 
 urlpatterns = [
+    path('media/instagram/<str:shortcode>/', InstagramEmbedView.as_view(), name='instagram_embed'),
     path('', IndexView.as_view(), name='index'),
     path('language-switch/', UserPreferencesLanguageSwitchView.as_view(), name='language_switch'),
     path(_('bible/'), UserPreferencesBibleView.as_view(), name='bible'),

@@ -5,8 +5,16 @@ from django import template
 from django.utils.translation import get_language
 from walkasjesus_app.lib.youtube_embed_validation import is_youtube_url as _is_youtube_url
 from walkasjesus_app.lib.youtube_embed_validation import normalize_youtube_embed_url
+from walkasjesus_app.lib.instagram_embed import instagram_reel_url
 
 register = template.Library()
+register.filter('instagram_reel_url', instagram_reel_url)
+
+
+@register.filter
+def instagram_shortcode(value):
+    canonical = instagram_reel_url(value)
+    return urlparse(canonical).path.split('/')[2] if canonical else ''
 
 
 @register.filter

@@ -73,6 +73,18 @@
                     <p>{% blocktrans %}Within a step, you can find related resources to that step. Resources can be Sermons, Testimonies, Movies, Shortmovies, Songs, Blogs or Books. You can select multiple languages if you like to see resources for specific languages.{% endblocktrans %}</p>
                 </details>
             </section>
+            <section class="site-settings-card" aria-labelledby="site-video-heading">
+                <div class="site-settings-card-header">
+                    <span class="site-settings-card-icon fas fa-play-circle" aria-hidden="true"></span>
+                    <h2 class="site-settings-heading" id="site-video-heading">{% trans 'External video settings' %}</h2>
+                </div>
+                <label for="site-external-videos">
+                    <input type="checkbox" id="site-external-videos" data-video-toggle role="switch">
+                    {% trans 'Load TikTok and Instagram players automatically' %}
+                </label>
+                <p>{% trans 'These services receive your IP address and video identifier and may use cookies. Your choice is saved in this browser.' %}</p>
+                <p data-video-storage-error role="alert" hidden>{% trans 'Your video permission could not be saved.' %}</p>
+            </section>
             <section class="site-settings-card" aria-labelledby="site-kids-heading">
                 <div class="site-settings-card-header">
                     <span class="site-settings-card-icon fas fa-child" aria-hidden="true"></span>

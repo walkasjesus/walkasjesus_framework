@@ -15,15 +15,20 @@
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
                         {% elif item.url|is_http_url %}
+                        {% with player=item.url|tiktok_player_url reel=item.url|instagram_reel_url %}
+                        {% if player or reel %}
+                        <div class="shorts-external-player" data-short-player="{{ player }}"
+                            {% if reel %}data-instagram-endpoint="{% url 'commandments:instagram_embed' item.url|instagram_shortcode %}"{% endif %}
+                            data-title="{{ item.title }}" data-fallback="{{ item.url }}"
+                            data-error="{% trans 'The video player could not be loaded.' %}"
+                            data-open="{% trans 'Open video' %}">
+                            <span class="shorts-player-placeholder">{{ item.title }}</span>
+                        </div>
+                        {% else %}
                         <a class="shorts-link-card" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
                             <span>{{ item.title }}</span>
                             <span>{% trans 'Open video' %} &#8599;</span>
                         </a>
-                        {% with player=item.url|tiktok_player_url %}
-                        {% if player %}
-                        <p>{% trans 'Loading the player connects to TikTok and shares your IP address.' %}</p>
-                        <button type="button" class="shorts-load-player" data-player="{{ player }}"
-                            data-title="{{ item.title }}">{% trans 'Load TikTok player' %}</button>
                         {% endif %}
                         {% endwith %}
                         {% endif %}
@@ -34,5 +39,4 @@
         </div>
     </div>
 </div>
-<script src="{% static 'js/shorts-players.js' %}" defer></script>
 {% endif %}

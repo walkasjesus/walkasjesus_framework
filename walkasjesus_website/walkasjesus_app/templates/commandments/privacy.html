@@ -3,7 +3,7 @@
 {% load i18n %}
 {% load cache %}
 {% block content %}
-{% cache cache_timeout privacy_v2 cache_on_language request.LANGUAGE_CODE %}
+{% cache cache_timeout privacy_v4 cache_on_language request.LANGUAGE_CODE %}
 <section class="ftco-daily-verse img" style="background-image:url({% static 'images/bg_1.jpg' %});">
     <section class="ftco-section bg-light">
         <div class="container">
@@ -38,6 +38,10 @@
                     <p>{% trans 'Loading Spotify connects this device to Spotify and may share your IP address and use Spotify cookies. No website account or group information is sent. Your permission and preferred service are remembered on this device.' %}</p>
                     <p>{% trans 'Spotify loads only after your first-use permission. You can withdraw that permission in the songs or podcasts section; this removes the Spotify players. Existing Spotify cookies are managed through Spotify or your browser.' %}</p>
                     <p><a href="https://www.spotify.com/legal/privacy-policy/" target="_blank" rel="noopener noreferrer">{% trans 'Spotify Privacy Policy' %}</a></p>
+                    <h3>{% trans 'External video settings' %}</h3>
+                    <p>{% trans 'Accepting optional cookies also allows automatic TikTok and Instagram players. These services receive your IP address and video identifier and may use cookies under their own privacy policies. No website account or group information is sent. Instagram uses tokenless Meta oEmbed; only validated player HTML is cached on the server for up to one hour. Change or withdraw video permission in Site Settings; existing provider cookies are managed through the provider or your browser.' %}</p>
+                    <p><a href="https://www.tiktok.com/legal/page/eea/privacy-policy/en" target="_blank" rel="noopener noreferrer">TikTok</a>
+                        <a href="https://privacycenter.instagram.com/policy/" target="_blank" rel="noopener noreferrer">Instagram</a></p>
                 </div>
 
             </div>

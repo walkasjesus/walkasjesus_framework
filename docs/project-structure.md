@@ -129,7 +129,7 @@ Spotify account integration in the app backend.
 
 - Website service: `walkasjesus_app/lib/spotify.py` and `lib/song_services.py`;
   storage: `models/spotify.py`, migrations `0048_spotify_music` and
-  `0049_spotify_language_profiles`.
+  `0049_spotify_language_profiles` and `0051_spotify_playlist_content_hash`.
 - Public read-only data: `/api/mobile/v1/steps/<step_id>/songs/?language=en`. No application
   credentials or private group data are accepted or returned; no Spotify API
   requests happen on page reads. The mobile `api/v1/steps/<step_id>/songs/`
@@ -137,7 +137,13 @@ Spotify account integration in the app backend.
 - Run `venv/bin/python manage.py sync_spotify [--step 1] [--language en]` from the website
   directory only. This command makes external Spotify searches and playlist
   writes. Its full run matches public website songs and podcasts, including Law-specific
-  resources, and creates step playlists; it never includes private submissions.
+  resources; it never includes private submissions. Existing playlists are
+  updated incrementally. Missing playlists require `--create-missing`.
+  `--limit 10` bounds work items across profiles (a step or standalone match,
+  not an API-call count), oldest first within each profile.
+  `--changed-only` skips periodic checks; `--recheck` forces selected checks.
+  Unchanged playlists make no calls until their 30-day verification is due;
+  successful cached matches remain usable while awaiting rechecks.
 - Match exact normalized titles and every named source artist; comma, semicolon,
   ampersand and `and` can separate artists. Additional Spotify artist credits are
   allowed; an exact full artist name still supports bands containing separators.
@@ -161,8 +167,10 @@ Spotify account integration in the app backend.
   Unknown/neutral language labels are excluded unless explicitly configured.
   Market controls Spotify availability, not playlist language.
   Connections, refresh tokens, leases, quota state and playlist markers are
-  isolated by profile. A quota failure in one profile does not block the other.
-  Omitting `--language` syncs all profiles and reports failures collectively.
+  isolated by profile. A sync command stops on quota or Retry-After and refuses
+  a new multi-profile run while a selected profile is blocked, so a shared owner
+  is not repeatedly contacted through the other profile. Other profile failures
+  are reported collectively. Omitting `--language` selects all profiles.
 - Migration `0049` retains original mixed playlists under reserved `legacy`
   rows, never exposed as EN/NL playlists or touched at Spotify. It retains
   original tokens, but requires fresh authorization to bind their developer

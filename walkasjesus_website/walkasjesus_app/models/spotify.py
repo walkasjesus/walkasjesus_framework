@@ -26,6 +26,7 @@ class SpotifyStepPlaylist(models.Model):
     creation_pending = models.BooleanField(default=False)
     synced_at = models.DateTimeField(null=True, blank=True)
     catalog_revision = models.CharField(max_length=128, blank=True)
+    content_hash = models.CharField(max_length=64, blank=True)
 
     class Meta:
         constraints = [

@@ -15,7 +15,9 @@ from django.utils.translation import get_language, override
 from django.template.loader import render_to_string
 from walkasjesus_app.models import Commandment, LawOfMessiah, LawOfMessiahDrawing
 from walkasjesus_app.models.spotify import SpotifyConnection, SpotifySongMatch, SpotifyStepPlaylist
-from walkasjesus_app.lib.spotify import SpotifyClient, SpotifyError, http_json, match_podcast, match_song, source_key, sync_playlist
+from walkasjesus_app.lib.spotify import (
+    SpotifyClient, SpotifyError, http_json, match_podcast, match_song, playlist_content, source_key, sync_playlist,
+)
 from walkasjesus_app.lib.song_services import playlist_revision, song_section, song_source, step_audio
 
 
@@ -390,9 +392,14 @@ class SpotifyTests(TestCase):
         self.assertNotIn('Private song', response.content.decode())
         self.assertEqual(len(response.json()['songs']), 1)
         self.assertEqual(len(response.json()['podcasts']), 1)
-        SpotifySongMatch.objects.update(checked_at=timezone.now() - timedelta(days=2))
-        self.assertIsNone(self.client.get(url).json()['songs'][0]['spotify_url'])
-        self.assertIsNone(self.client.get(url).json()['playlist_url'])
+        SpotifySongMatch.objects.update(checked_at=timezone.now() - timedelta(days=40))
+        SpotifyStepPlaylist.objects.update(synced_at=timezone.now() - timedelta(days=40))
+        with patch('walkasjesus_app.lib.spotify.http_json') as request:
+            aged = self.client.get(url).json()
+        request.assert_not_called()
+        self.assertEqual(aged['songs'][0]['spotify_url'], f'https://open.spotify.com/track/{TRACK}')
+        self.assertEqual(aged['playlist_url'], f'https://open.spotify.com/playlist/{PLAYLIST}')
+        self.assertFalse(aged['pending'])
         self.assertEqual(self.client.get('/api/mobile/v1/steps/78/songs/').status_code, 404)
 
     @patch('walkasjesus_app.management.commands.sync_spotify.sync_playlist')
@@ -404,7 +411,7 @@ class SpotifyTests(TestCase):
             commandment=self.step, media_type='podcast', title='Example episode', author='Example show',
             url='https://youtu.be/jNQXAC9IVRw', is_public=True, language='en',
         )
-        call_command('sync_spotify', step=1, stdout=io.StringIO())
+        call_command('sync_spotify', step=1, create_missing=True, stdout=io.StringIO())
         songs.assert_called_once()
         podcasts.assert_called_once()
         self.assertEqual(playlist.call_args.args[2], [f'spotify:track:{TRACK}', f'spotify:episode:{OTHER}'])
@@ -448,7 +455,7 @@ class SpotifyTests(TestCase):
         self.assertNotIn('fictional-refresh', response.content.decode())
         self.assertEqual(self.client.get('/admin_portal/spotify/callback/', {'state': state, 'code': 'example'}).status_code, 400)
 
-    def test_shared_previews_offer_only_available_services_and_expire_cached_markup(self):
+    def test_shared_previews_offer_only_available_services_and_preserve_aged_matches(self):
         youtube_only = song_section([self.resource])
         html = render_to_string('shared/_song_previews.html', {'music': youtube_only})
         self.assertNotIn('role="tablist"', html)
@@ -467,10 +474,10 @@ class SpotifyTests(TestCase):
         self.assertEqual(html.count('data-music-card>'), 3)
         self.assertLess(html.index('class="music-playlist"'), html.index('data-music-consent'))
         self.assertLess(html.index('data-music-consent'), html.index('data-music-players'))
-        SpotifySongMatch.objects.filter(pk=match.pk).update(checked_at=timezone.now() - timedelta(days=2))
+        SpotifySongMatch.objects.filter(pk=match.pk).update(checked_at=timezone.now() - timedelta(days=40))
         expired = song_section([self.resource])
-        self.assertNotEqual(expired['version'], paired['version'])
-        self.assertIsNone(expired['items'][0]['spotify'])
+        self.assertEqual(expired['version'], paired['version'])
+        self.assertEqual(expired['items'][0]['spotify'], f'https://open.spotify.com/track/{TRACK}')
         with self.assertNumQueries(2):
             song_section([self.resource] * 20)
 
@@ -595,8 +602,8 @@ class SpotifyTests(TestCase):
             url='https://youtu.be/jNQXAC9IVRw', is_public=True, language='nl',
         )
         selections = []
-        playlist.side_effect = lambda client, step, uris, revision: selections.append((get_language(), uris))
-        call_command('sync_spotify', step=1, stdout=io.StringIO())
+        playlist.side_effect = lambda client, step, uris, revision, **kwargs: selections.append((get_language(), uris))
+        call_command('sync_spotify', step=1, create_missing=True, stdout=io.StringIO())
         self.assertEqual(selections, [
             ('en', [f'spotify:track:{TRACK}']),
             ('nl', [f'spotify:track:{TRACK}', f'spotify:episode:{OTHER}']),
@@ -614,3 +621,180 @@ class SpotifyTests(TestCase):
             call_command('sync_spotify', step=1, stdout=io.StringIO())
         self.connection.refresh_from_db()
         self.assertEqual(self.connection.last_error, '')
+
+    def test_unchanged_playlist_has_zero_calls_and_periodic_checks_do_not_write_metadata(self):
+        step = self.document['steps'][0]
+        uris = [f'spotify:track:{TRACK}']
+        metadata, _, fingerprint = playlist_content(step, uris)
+        stored = SpotifyStepPlaylist.objects.create(
+            step_id=1, playlist_id=PLAYLIST, synced_at=timezone.now(), catalog_revision='test-1',
+            content_hash=fingerprint,
+        )
+        client = Mock()
+        self.assertFalse(sync_playlist(client, step, uris, 'test-1'))
+        client.request.assert_not_called()
+        SpotifyStepPlaylist.objects.filter(pk=stored.pk).update(synced_at=timezone.now() - timedelta(days=31))
+        client.request.side_effect = [
+            {**metadata, 'owner': {'id': 'fictional-owner'}},
+            {'items': [{'item': {'uri': uris[0]}}], 'next': None},
+        ]
+        self.assertTrue(sync_playlist(client, step, uris, 'test-1'))
+        self.assertEqual(client.request.call_count, 2)
+        self.assertTrue(all(call.kwargs.get('method', 'GET') == 'GET' for call in client.request.call_args_list))
+        client.reset_mock()
+        self.assertFalse(sync_playlist(client, step, uris, 'test-1'))
+        client.request.assert_not_called()
+
+    def test_playlist_order_and_metadata_changes_are_not_skipped(self):
+        step = self.document['steps'][0]
+        uris = [f'spotify:track:{TRACK}', f'spotify:track:{OTHER}']
+        metadata, _, fingerprint = playlist_content(step, uris)
+        stored = SpotifyStepPlaylist.objects.create(
+            step_id=1, playlist_id=PLAYLIST, synced_at=timezone.now(), catalog_revision='test-1',
+            content_hash=fingerprint,
+        )
+        client = Mock()
+        client.request.side_effect = [
+            {**metadata, 'owner': {'id': 'fictional-owner'}},
+            {'items': [{'item': {'uri': uri}} for uri in uris], 'next': None},
+            {},
+        ]
+        self.assertTrue(sync_playlist(client, step, list(reversed(uris)), 'test-1'))
+        self.assertEqual(client.request.call_count, 3)
+        self.assertEqual(client.request.call_args.kwargs['data'], {'uris': list(reversed(uris))})
+        stored.refresh_from_db()
+        self.assertNotEqual(stored.content_hash, fingerprint)
+        changed_step = {'id': 1, 'translations': {'en': {'title': 'Changed title'}}}
+        client.reset_mock()
+        client.request.side_effect = [
+            {**metadata, 'owner': {'id': 'fictional-owner'}}, {},
+            {'items': [{'item': {'uri': uri}} for uri in reversed(uris)], 'next': None},
+        ]
+        self.assertTrue(sync_playlist(client, changed_step, list(reversed(uris)), 'test-1'))
+        self.assertEqual(client.request.call_args_list[1].kwargs['method'], 'PUT')
+        self.assertIn('Changed title', client.request.call_args_list[1].kwargs['data']['name'])
+        self.assertEqual(client.request.call_count, 3)
+
+    @patch('walkasjesus_app.management.commands.sync_spotify.sync_playlist')
+    @patch('walkasjesus_app.management.commands.sync_spotify.match_song', return_value=('matched', TRACK))
+    @patch('walkasjesus_app.management.commands.sync_spotify.SpotifyClient')
+    def test_creation_requires_opt_in_and_rechecks_are_explicit(self, factory, songs, playlist):
+        call_command('sync_spotify', step=1, stdout=io.StringIO())
+        songs.assert_called_once()
+        playlist.assert_not_called()
+        call_command('sync_spotify', step=1, create_missing=True, stdout=io.StringIO())
+        playlist.assert_called_once()
+        self.assertEqual(songs.call_count, 1)
+        call_command('sync_spotify', step=1, recheck=True, stdout=io.StringIO())
+        self.assertEqual(songs.call_count, 2)
+        SpotifySongMatch.objects.update(checked_at=timezone.now() - timedelta(days=31))
+        call_command('sync_spotify', step=1, changed_only=True, stdout=io.StringIO())
+        self.assertEqual(songs.call_count, 2)
+        call_command('sync_spotify', step=1, stdout=io.StringIO())
+        self.assertEqual(songs.call_count, 3)
+
+    @override_settings(SPOTIFY_PROFILES=PROFILES)
+    @patch('walkasjesus_app.management.commands.sync_spotify.sync_playlist', return_value=True)
+    @patch('walkasjesus_app.management.commands.sync_spotify.SpotifyClient')
+    def test_daily_limit_is_shared_and_oldest_work_gets_priority_in_both_languages(self, factory, playlist):
+        SpotifyConnection.objects.create(
+            language='nl', client_id=PROFILES['nl']['client_id'], owner_id='fictional-owner',
+            encrypted_tokens=self.connection.encrypted_tokens,
+        )
+        for step_id in range(1, 8):
+            step = self.step if step_id == 1 else Commandment.objects.create(pk=step_id, title=f'Step {step_id}')
+            for language in PROFILES:
+                with override(language):
+                    SpotifySongMatch.objects.get_or_create(source_key=source_key(self.source), defaults={
+                        'status': 'matched', 'track_id': TRACK,
+                    })
+                    SpotifyStepPlaylist.objects.create(
+                        step_id=step.pk, language=language, playlist_id=PLAYLIST,
+                        synced_at=timezone.now() - timedelta(days=step_id),
+                    )
+        calls = []
+        playlist.side_effect = lambda client, step, uris, revision, **kwargs: calls.append((get_language(), step['id']))
+        call_command('sync_spotify', limit=2, stdout=io.StringIO())
+        self.assertEqual(calls, [('en', 7), ('nl', 7)])
+        self.assertEqual(playlist.call_count, 2)
+        calls.clear()
+        call_command('sync_spotify', limit=10, stdout=io.StringIO())
+        self.assertEqual(calls, [(language, step_id) for language in PROFILES for step_id in (7, 6, 5, 4, 3)])
+        factory.return_value.request.assert_not_called()
+        with self.assertRaises(CommandError):
+            call_command('sync_spotify', limit=-1, stdout=io.StringIO())
+
+    @override_settings(SPOTIFY_PROFILES=PROFILES)
+    @patch('walkasjesus_app.management.commands.sync_spotify.match_song')
+    @patch('walkasjesus_app.management.commands.sync_spotify.SpotifyClient')
+    def test_rate_limit_stops_other_languages_and_preserves_previous_matches(self, factory, songs):
+        SpotifyConnection.objects.create(
+            language='nl', client_id=PROFILES['nl']['client_id'], owner_id='fictional-owner',
+            encrypted_tokens=self.connection.encrypted_tokens,
+        )
+        match = SpotifySongMatch.objects.create(
+            source_key=source_key(self.source), status='matched', track_id=TRACK,
+        )
+        SpotifySongMatch.objects.update(checked_at=timezone.now() - timedelta(days=31))
+        retry = timezone.now() + timedelta(minutes=2)
+        songs.side_effect = SpotifyError('Rate limited', retry_at=retry)
+        with self.assertRaises(CommandError):
+            call_command('sync_spotify', stdout=io.StringIO())
+        songs.assert_called_once()
+        self.assertEqual(factory.call_count, 1)
+        match.refresh_from_db()
+        self.assertEqual(match.track_id, TRACK)
+        self.connection.refresh_from_db()
+        self.assertIsNone(self.connection.sync_owner)
+        self.assertEqual(self.connection.retry_at, retry)
+        factory.reset_mock()
+        with self.assertRaises(CommandError):
+            call_command('sync_spotify', stdout=io.StringIO())
+        factory.assert_not_called()
+        self.connection.retry_at = None
+        self.connection.last_error = ''
+        self.connection.save(update_fields=['retry_at', 'last_error'])
+        SpotifyConnection.objects.filter(language='nl').update(last_error='quota_exceeded')
+        with self.assertRaises(CommandError):
+            call_command('sync_spotify', stdout=io.StringIO())
+        factory.assert_not_called()
+
+    @override_settings(SPOTIFY_PROFILES=PROFILES)
+    @patch('walkasjesus_app.management.commands.sync_spotify.Command.sync_language')
+    def test_failed_language_cannot_exceed_shared_budget_and_unused_work_is_reassigned(self, synchronize):
+        synchronize.side_effect = [CommandError('Failed after partial work'), 2]
+        with self.assertRaises(CommandError):
+            call_command('sync_spotify', limit=4, stdout=io.StringIO())
+        self.assertEqual([call.args[1]['limit'] for call in synchronize.call_args_list], [2, 2])
+        synchronize.reset_mock()
+        synchronize.side_effect = [1, 3]
+        call_command('sync_spotify', limit=4, stdout=io.StringIO())
+        self.assertEqual([call.args[1]['limit'] for call in synchronize.call_args_list], [2, 3])
+
+    @patch('walkasjesus_app.management.commands.sync_spotify.match_song')
+    @patch('walkasjesus_app.management.commands.sync_spotify.SpotifyClient')
+    def test_unchanged_command_skips_searches_and_playlist_requests(self, factory, songs):
+        SpotifySongMatch.objects.create(source_key=source_key(self.source), status='matched', track_id=TRACK)
+        _, _, fingerprint = playlist_content(self.document['steps'][0], [f'spotify:track:{TRACK}'])
+        SpotifyStepPlaylist.objects.create(
+            step_id=1, playlist_id=PLAYLIST, synced_at=timezone.now(), content_hash=fingerprint,
+            catalog_revision=playlist_revision(self.step, step_audio(self.step)),
+        )
+        output = io.StringIO()
+        call_command('sync_spotify', limit=10, stdout=output)
+        songs.assert_not_called()
+        factory.return_value.request.assert_not_called()
+        self.assertIn('Work items processed: 0', output.getvalue())
+
+    @patch('walkasjesus_app.management.commands.sync_spotify.match_song', return_value=('matched', TRACK))
+    @patch('walkasjesus_app.management.commands.sync_spotify.SpotifyClient')
+    def test_recheck_searches_a_song_shared_by_steps_only_once(self, factory, songs):
+        second = Commandment.objects.create(pk=2, title='Step 2')
+        LawOfMessiahDrawing.objects.create(
+            commandment=second, media_type='song', title=SONG['title'], author=SONG['author'],
+            url=SONG['url'], is_public=True, language='en',
+        )
+        output = io.StringIO()
+        call_command('sync_spotify', recheck=True, limit=2, stdout=output)
+        songs.assert_called_once()
+        self.assertIn('Work items processed: 2', output.getvalue())

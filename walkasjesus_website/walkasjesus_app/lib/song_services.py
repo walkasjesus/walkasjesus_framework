@@ -2,9 +2,7 @@ import hashlib
 import json
 from urllib.parse import urlsplit
 
-from django.utils import timezone
-
-from walkasjesus_app.lib.spotify import FRESHNESS, SPOTIFY_ID, playlist_language, source_key, spotify_profile, spotify_track_id
+from walkasjesus_app.lib.spotify import SPOTIFY_ID, playlist_language, source_key, spotify_profile, spotify_track_id
 from walkasjesus_app.models.law_of_messiah import _raw_model_text
 from walkasjesus_app.models.spotify import SpotifyConnection, SpotifySongMatch, SpotifyStepPlaylist
 from walkasjesus_app.templatetags.media_extras import is_youtube_url_filter, youtube_captions_url
@@ -36,12 +34,10 @@ def playlist_revision(step, sources):
 def song_collection(sources, *, step=None):
     keys = [source_key(item) for item in sources]
     matches = {item.source_key: item for item in SpotifySongMatch.objects.filter(source_key__in=keys)}
-    since = timezone.now() - FRESHNESS
     result = []
     for source, key in zip(sources, keys):
         match = matches.get(key)
-        fresh = bool(match and match.checked_at >= since)
-        status = match.status if fresh else 'pending'
+        status = match.status if match else 'pending'
         result.append({
             **source, 'status': status,
             'spotify_url': f'https://open.spotify.com/{"episode" if source.get("type") == "podcast" else "track"}/{match.track_id}'
@@ -51,7 +47,7 @@ def song_collection(sources, *, step=None):
     if step is not None:
         playlist = SpotifyStepPlaylist.objects.filter(step_id=step.pk, language=playlist_language()).first()
         if (playlist and SPOTIFY_ID.fullmatch(playlist.playlist_id) and playlist.synced_at
-                and playlist.synced_at >= since and playlist.catalog_revision == playlist_revision(step, step_audio(step))
+                and playlist.catalog_revision == playlist_revision(step, step_audio(step))
                 and any(item['status'] == 'matched' for item in result)):
             playlist_url = f'https://open.spotify.com/playlist/{playlist.playlist_id}'
     connection = SpotifyConnection.objects.filter(language=playlist_language()).values('last_error').first()

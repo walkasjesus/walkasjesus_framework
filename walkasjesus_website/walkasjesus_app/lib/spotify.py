@@ -22,7 +22,7 @@ from walkasjesus_app.models.spotify import SpotifyConnection, SpotifySongMatch, 
 
 logger = logging.getLogger(__name__)
 SPOTIFY_ID = re.compile(r'^[A-Za-z0-9]{22}$')
-FRESHNESS = timedelta(hours=24)
+FRESHNESS = timedelta(days=30)
 MATCH_POLICY_VERSION = 3
 SCOPES = 'playlist-modify-public playlist-read-private'
 
@@ -435,22 +435,44 @@ def paged(client, path):
     raise SpotifyError(_('Spotify pagination exceeded the supported bound; no new playlist was assumed safe.'))
 
 
-def sync_playlist(client, step, item_uris, revision):
+def playlist_content(step, item_uris):
+    language = playlist_language()
+    profile = spotify_profile(language)
+    marker = f'[walkasjesus-step-{step["id"]}-{language}]'
+    metadata = {
+        'name': (_('%(brand)s - Step %(step)s: %(title)s') % {
+            'brand': profile['name'], 'step': step['id'], 'title': _(step['translations']['en']['title']),
+        })[:100],
+        'description': _('Songs and podcasts for step %(step)s. Media languages: %(languages)s. %(marker)s') % {
+            'step': step['id'], 'languages': ', '.join(profile['languages']), 'marker': marker,
+        },
+        'public': True,
+    }
+    wanted = list(dict.fromkeys(item_uris))
+    fingerprint = hashlib.sha256(json.dumps([metadata, wanted], sort_keys=True).encode()).hexdigest()
+    return metadata, wanted, fingerprint
+
+
+def playlist_is_current(playlist, fingerprint, revision, *, changed_only=False):
+    return bool(
+        playlist and SPOTIFY_ID.fullmatch(playlist.playlist_id) and not playlist.creation_pending and playlist.synced_at
+        and playlist.catalog_revision == revision and playlist.content_hash == fingerprint
+        and (changed_only or playlist.synced_at >= timezone.now() - FRESHNESS)
+    )
+
+
+def sync_playlist(client, step, item_uris, revision, *, recheck=False, changed_only=False):
     if not all(isinstance(uri, str) and re.fullmatch(r'spotify:(?:track|episode):[A-Za-z0-9]{22}', uri)
                for uri in item_uris):
         raise SpotifyError(_('Invalid Spotify playlist item.'))
     language = playlist_language()
-    profile = spotify_profile(language)
     playlist, _created = SpotifyStepPlaylist.objects.get_or_create(step_id=step['id'], language=language)
     if playlist.playlist_id and not SPOTIFY_ID.fullmatch(playlist.playlist_id):
         raise SpotifyError(_('The stored playlist ID is invalid; stopped without contacting it.'))
     marker = f'[walkasjesus-step-{step["id"]}-{language}]'
-    name = (_('%(brand)s - Step %(step)s: %(title)s') % {
-        'brand': profile['name'], 'step': step['id'], 'title': _(step['translations']['en']['title']),
-    })[:100]
-    description = _('Songs and podcasts for step %(step)s. Media languages: %(languages)s. %(marker)s') % {
-        'step': step['id'], 'languages': ', '.join(profile['languages']), 'marker': marker,
-    }
+    metadata, wanted, fingerprint = playlist_content(step, item_uris)
+    if not recheck and playlist_is_current(playlist, fingerprint, revision, changed_only=changed_only):
+        return False
     if not playlist.playlist_id:
         owner_id = SpotifyConnection.objects.get(language=language).owner_id
         candidates = []
@@ -475,7 +497,7 @@ def sync_playlist(client, step, item_uris, revision):
             playlist.creation_pending = True
             playlist.save(update_fields=['creation_pending'])
             created = client.request('me/playlists', method='POST', data={
-                'name': name, 'description': description, 'public': True, 'collaborative': False,
+                **metadata, 'collaborative': False,
             })
             playlist.playlist_id = created.get('id')
         if not isinstance(playlist.playlist_id, str) or not SPOTIFY_ID.fullmatch(playlist.playlist_id):
@@ -488,21 +510,20 @@ def sync_playlist(client, step, item_uris, revision):
         raise SpotifyError(_('The central account no longer owns this playlist.'))
     if not isinstance(existing.get('description'), str) or marker not in existing['description']:
         raise SpotifyError(_('The playlist language marker does not match. Stopped without changing it.'))
-    client.request(f'playlists/{playlist.playlist_id}', method='PUT', data={
-        'name': name, 'description': description, 'public': True,
-    })
+    if any(existing.get(key) != value for key, value in metadata.items()):
+        client.request(f'playlists/{playlist.playlist_id}', method='PUT', data=metadata)
     current = []
     for item in paged(client, f'playlists/{playlist.playlist_id}/items?additional_types=track,episode'):
         track = item.get('item') or item.get('track')
         if not isinstance(track, dict) or not isinstance(track.get('uri'), str):
             raise SpotifyError(_('A playlist item could not be identified; stopped without adding possible duplicates.'))
         current.append(track['uri'])
-    wanted = list(dict.fromkeys(item_uris))
     if current != wanted:
         client.request(f'playlists/{playlist.playlist_id}/items', method='PUT', data={'uris': wanted[:100]})
         for offset in range(100, len(wanted), 100):
             client.request(f'playlists/{playlist.playlist_id}/items', method='POST', data={'uris': wanted[offset:offset + 100]})
-    playlist.synced_at, playlist.catalog_revision = timezone.now(), revision
-    playlist.save(update_fields=['synced_at', 'catalog_revision'])
+    playlist.synced_at, playlist.catalog_revision, playlist.content_hash = timezone.now(), revision, fingerprint
+    playlist.save(update_fields=['synced_at', 'catalog_revision', 'content_hash'])
+    return True
 
 

@@ -42,3 +42,14 @@
     border-color: #806525;
     color: #806525;
 }
+.shorts-load-player {
+    display: block;
+    margin: 0.5rem 0;
+}
+
+.shorts-load-player + iframe,
+.shorts-link-card ~ iframe[src^="https://www.tiktok.com/player/"] {
+    width: 100%;
+    min-height: 355px;
+    border: 0;
+}

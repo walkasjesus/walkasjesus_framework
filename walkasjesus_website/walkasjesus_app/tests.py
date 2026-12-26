@@ -2996,6 +2996,8 @@ class PairedMediaPresentationTestCase(TestCase):
                 self.assertIn('Instagram reel', strip.get_text())
                 self.assertIn('TikTok video', strip.get_text())
                 self.assertEqual(len(strip.select('iframe')), 1)
+                player_button = strip.select_one('button.shorts-load-player')
+                self.assertEqual(player_button['data-player'], 'https://www.tiktok.com/player/v1/7662173655295659277')
                 self.assertNotContains(response, 'Private short')
                 if name != 'commandments:lessondetail':
                     self.assertNotContains(response, 'Kids short')
@@ -3006,6 +3008,17 @@ class PairedMediaPresentationTestCase(TestCase):
                 self.assertNotContains(response, 'javascript://youtube.com')
         self.assertIn('shorts', [badge['media_type'] for badge in self.step.media_type_badges()])
         self.assertIn('shorts', [badge['media_type'] for badge in self.law.media_type_badges()])
+
+    def test_tiktok_player_only_accepts_canonical_urls(self):
+        from .templatetags.media_extras import tiktok_player_url
+
+        self.assertEqual(
+            tiktok_player_url('https://www.tiktok.com/@person/video/7662173655295659277?track=1'),
+            'https://www.tiktok.com/player/v1/7662173655295659277',
+        )
+        for value in ('https://tiktok.com.evil.example/@person/video/7662173655295659277',
+                      'https://vm.tiktok.com/short', 'https://user@tiktok.com/@person/video/7662173655295659277'):
+            self.assertEqual(tiktok_player_url(value), '')
 
 
 class KidsOnlyMediaServerRenderingTestCase(TestCase):

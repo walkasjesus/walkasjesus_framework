@@ -1,4 +1,5 @@
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+import re
 
 from django import template
 from django.utils.translation import get_language
@@ -6,6 +7,19 @@ from walkasjesus_app.lib.youtube_embed_validation import is_youtube_url as _is_y
 from walkasjesus_app.lib.youtube_embed_validation import normalize_youtube_embed_url
 
 register = template.Library()
+
+
+@register.filter
+def tiktok_player_url(value):
+    try:
+        parsed = urlparse(str(value or '').strip())
+        if (parsed.scheme != 'https' or parsed.hostname not in {'tiktok.com', 'www.tiktok.com', 'm.tiktok.com'}
+                or parsed.username or parsed.password or parsed.port is not None):
+            return ''
+        match = re.fullmatch(r'/@[A-Za-z0-9._]{1,24}/video/([0-9]{16,22})/?', parsed.path)
+        return f'https://www.tiktok.com/player/v1/{match.group(1)}' if match else ''
+    except ValueError:
+        return ''
 
 
 @register.filter(name="is_youtube_url")

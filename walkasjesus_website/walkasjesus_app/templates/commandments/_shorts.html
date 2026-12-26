@@ -19,6 +19,13 @@
                             <span>{{ item.title }}</span>
                             <span>{% trans 'Open video' %} &#8599;</span>
                         </a>
+                        {% with player=item.url|tiktok_player_url %}
+                        {% if player %}
+                        <p>{% trans 'Loading the player connects to TikTok and shares your IP address.' %}</p>
+                        <button type="button" class="shorts-load-player" data-player="{{ player }}"
+                            data-title="{{ item.title }}">{% trans 'Load TikTok player' %}</button>
+                        {% endif %}
+                        {% endwith %}
                         {% endif %}
                     </article>
                     {% endfor %}
@@ -27,4 +34,5 @@
         </div>
     </div>
 </div>
+<script src="{% static 'js/shorts-players.js' %}" defer></script>
 {% endif %}

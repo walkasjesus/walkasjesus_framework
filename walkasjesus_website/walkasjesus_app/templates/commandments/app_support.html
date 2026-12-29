@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load i18n static %}
+{% block title_content %}{% trans 'App support' %} | Walk as Jesus{% endblock %}
+{% block meta_description %}{% trans 'Contact the Walk as Jesus team for app support and feedback.' %}{% endblock %}
+{% block content %}
+<section class="ftco-daily-verse img bible-study-top-banner" style="background-image:url('{% static 'images/bg_2.jpg' %}');">
+  <div class="overlay"></div>
+</section>
+<section class="ftco-section bg-light">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-md-9 heading-section">
+        <h1>{% trans 'App support' %}</h1>
+        <p>{% trans 'For questions, technical problems or feedback about the Walk as Jesus app, please email us.' %}</p>
+        <p><a href="mailto:info@walkasjesus.org">info@walkasjesus.org</a></p>
+        <p>{% trans 'When reporting a problem, include your device, operating system and a description of what happened. Please do not send passwords or private messages.' %}</p>
+        <p><a href="{% url 'commandments:app' %}">{% trans 'About the app' %}</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

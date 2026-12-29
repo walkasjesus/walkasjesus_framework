@@ -2,6 +2,7 @@ from django.conf import settings
 from django.urls import path
 from django.utils import translation
 from django.utils.translation import gettext_lazy as _
+from django.views.generic import TemplateView
 
 # Import all your views and other necessary modules
 from walkasjesus_app.views.admin.admin_enable_bible import AdminEnableBible
@@ -68,6 +69,8 @@ urlpatterns = [
     path(_('law_of_messiah/<str:law_id>/verses/'), LawOfMessiahBibleVersesView.as_view(), name='law_of_messiah_verses'),
     path(_('law_of_messiah/<str:law_id>/jewish-sources/'), DetailJewishSourcesView.as_view(), name='law_of_messiah_jewish_sources'),
     path(_('vision/'), VisionView.as_view(), name='vision'),
+    path(_('app/'), TemplateView.as_view(template_name='commandments/app.html'), name='app'),
+    path(_('app/support/'), TemplateView.as_view(template_name='commandments/app_support.html'), name='app_support'),
     path(_('legalism/'), LegalismView.as_view(), name='legalism'),
     path(_('termsandconditions/'), TermsView.as_view(), name='termsandconditions'),
     path(_('privacy/'), PrivacyView.as_view(), name='privacy'),

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load i18n static %}
+{% block title_content %}{% trans 'Walk as Jesus app' %} | Walk as Jesus{% endblock %}
+{% block meta_description %}{% trans 'Discover the Walk as Jesus app for growing together through the 77 steps.' %}{% endblock %}
+{% block extra_page_styles %}<link rel="stylesheet" href="{% static 'css/app-promotion.css' %}">{% endblock %}
+{% block content %}
+<section class="ftco-daily-verse img bible-study-top-banner" style="background-image:url('{% static 'images/bg_2.jpg' %}');">
+  <div class="overlay"></div>
+</section>
+<section class="ftco-section bg-light">
+  <div class="container">
+    <div class="row justify-content-center">
+      <div class="col-md-9 heading-section">
+        <div class="text-center">
+          <img src="{% static 'images/jc_icon.png' %}" width="80" height="80" alt="">
+          <h1 class="mt-3">{% trans 'Walk as Jesus app' %}</h1>
+          <p><strong>{% trans 'Learn it - Live it - Give it' %}</strong></p>
+          <p>{% trans 'Our app for walking together is in preparation.' %}</p>
+        </div>
+        <h2>{% trans '77 steps. One journey. Growing together into the image of Christ.' %}</h2>
+        <p>{% trans 'Walk as Jesus is a Christian discipleship app for groups who want to follow Jesus together.' %}</p>
+        <p>{% trans 'Explore practical steps based on the teachings of Jesus in the four Gospels, and discover how to put His words into practice.' %}</p>
+        <p>{% trans 'Each step brings together carefully selected Bible passages, videos, movies, worship songs and illustrations for your group to explore. Add your own resources, ask questions, share insights and respond to one another.' %}</p>
+        <p>{% trans 'Discover His teachings, live them out in everyday life, and pass them on to others.' %}</p>
+        <p>{% trans 'Organize group meetings, keep notes and stay in touch through group and private messages.' %}</p>
+        <h2>{% trans 'A look at the app' %}</h2>
+        <div class="app-screenshots">
+          <figure>
+            <img src="{% static 'images/app-screen-steps.png' %}" width="1179" height="2556" loading="lazy" alt="{% trans 'Screenshot: steps overview' %}">
+            <figcaption>{% trans 'The 77 steps' %}</figcaption>
+          </figure>
+          <figure>
+            <img src="{% static 'images/app-screen-study.png' %}" width="1179" height="2556" loading="lazy" alt="{% trans 'Screenshot: step details' %}">
+            <figcaption>{% trans 'Explore a step' %}</figcaption>
+          </figure>
+          <figure>
+            <img src="{% static 'images/app-screen-group.png' %}" width="1179" height="2556" loading="lazy" alt="{% trans 'Screenshot: group messages' %}">
+            <figcaption>{% trans 'Grow together' %}</figcaption>
+          </figure>
+        </div>
+        <p><a href="{% url 'commandments:app_support' %}" class="btn btn-primary btn-outline-primary py-2 px-4">{% trans 'App support' %}</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

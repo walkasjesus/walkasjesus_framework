@@ -11,9 +11,11 @@
 {% block og_description %}{% trans 'Start your discipleship journey with Jesus (Yeshua): learn practical next steps, explore Bible-centered guidance, and grow from first obedience to lasting spiritual fruit.' %}{% endblock %}
 {% block twitter_title %}{% trans 'Walk as Jesus | Follow Jesus in Daily Life Through 77 Steps' %}{% endblock %}
 {% block twitter_description %}{% trans 'Start your discipleship journey with Jesus (Yeshua): learn practical next steps, explore Bible-centered guidance, and grow from first obedience to lasting spiritual fruit.' %}{% endblock %}
+{% block extra_page_styles %}<link rel="stylesheet" href="{% static 'css/app-promotion.css' %}?v=3">{% endblock %}
 
 {% block homebanner %}
-{% cache cache_timeout commandments_index_banner cache_on_language %}
+{% cache cache_timeout commandments_index_banner_app_v4 cache_on_language %}
+<div class="home-app-hero">
 <section class="home-slider js-fullheight owl-carousel">
   <div class="slider-item js-fullheight" style="background-image:url({% static 'images/bg_4.jpg' %});">
     <div class="overlay"></div>
@@ -89,7 +91,11 @@
   </div>
 
 </section>
-
+<a class="home-app-splash" href="{% url 'commandments:app' %}">
+  <img class="home-app-splash-art" src="{% static 'images/splash.png' %}" alt="">
+  <span>{% trans 'Discover the Walk as Jesus app!' %}</span>
+</a>
+</div>
 {% endcache %}
 {% endblock %}
 

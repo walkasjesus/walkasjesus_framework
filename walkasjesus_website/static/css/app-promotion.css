@@ -1,0 +1,96 @@
+.home-app-hero {
+    position: relative;
+}
+
+.home-app-splash {
+    align-items: center;
+    aspect-ratio: 1484 / 1500;
+    color: #281f0b;
+    display: flex;
+    font-family: var(--site-title-font, "Kalam", cursive);
+    font-size: 1.3125rem;
+    font-weight: 400;
+    justify-content: center;
+    position: absolute;
+    right: max(1rem, calc((100% - 1140px) / 2));
+    text-align: center;
+    top: clamp(90px, 12vh, 120px);
+    width: min(230px, calc(100% - 2rem));
+    z-index: 2;
+}
+
+.home-app-splash-art {
+    height: 100%;
+    inset: 0;
+    position: absolute;
+    width: 100%;
+}
+
+.home-app-splash span {
+    line-height: 1.25;
+    max-width: 65%;
+    position: relative;
+    transform: rotate(-7deg);
+}
+
+.home-app-splash:hover,
+.home-app-splash:focus {
+    color: #281f0b;
+    text-decoration: underline;
+}
+
+.home-app-splash:focus-visible {
+    outline: 3px solid white;
+    outline-offset: 3px;
+}
+
+@media (max-width: 991.98px) {
+    .home-app-splash {
+        font-size: 1rem;
+        right: 0.5rem;
+        top: -30px;
+        width: min(150px, calc(100% - 1rem));
+        z-index: 1031;
+    }
+    #ftco-navbar.scrolled ~ .home-app-hero .home-app-splash,
+    #ftco-navbar:has(.navbar-collapse.show, .navbar-collapse.collapsing) ~ .home-app-hero .home-app-splash {
+        z-index: 2;
+    }
+}
+
+@media (max-width: 360px) and (max-height: 720px) {
+    .home-app-splash {
+        font-size: 0.9rem;
+        top: -40px;
+        width: 130px;
+    }
+
+    .home-app-hero .home-slider .slider-item .slider-text h1 {
+        font-size: 26px;
+        letter-spacing: 3px;
+    }
+}
+
+.app-screenshots {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    margin: 1.5rem 0 2rem;
+}
+
+.app-screenshots figure {
+    margin: 0;
+    text-align: center;
+}
+
+.app-screenshots img {
+    border: 1px solid #e0d5b8;
+    border-radius: 0.75rem;
+    height: auto;
+    max-width: 210px;
+    width: 100%;
+}
+
+.app-screenshots figcaption {
+    margin-top: 0.5rem;
+}

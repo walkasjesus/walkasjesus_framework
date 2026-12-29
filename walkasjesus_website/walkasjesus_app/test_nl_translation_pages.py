@@ -72,6 +72,32 @@ class DutchTranslationPagesTest(TestCase):
     def setUp(self):
         cache.clear()
 
+    def test_app_information_and_support_in_both_languages(self):
+        for language, home_title, home_cta, app_intro, support_title, slug in (
+            ('en', 'Walk as Jesus app', 'Discover the Walk as Jesus app!', 'Our app for walking together is in preparation.', 'App support', '/app/support/'),
+            ('nl', 'Walk as Jesus-app', 'Ontdek nu de Wandel als Jezus App!', 'Onze app om samen op weg te gaan is in voorbereiding.', 'App-ondersteuning', '/app/ondersteuning/'),
+        ):
+            with self.subTest(language=language), override(language):
+                self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = language
+                home = self.client.get(reverse('commandments:index'))
+                soup = BeautifulSoup(home.content, 'html.parser')
+                splash = soup.select_one('.home-app-hero > a.home-app-splash')
+                self.assertIsNotNone(splash)
+                self.assertEqual(splash.get_text(strip=True), home_cta)
+                self.assertEqual(splash['href'], reverse('commandments:app'))
+                self.assertTrue(splash.select_one('img.home-app-splash-art')['src'].endswith('/images/splash.png'))
+                app = self.client.get(reverse('commandments:app'))
+                self.assertContains(app, home_title)
+                self.assertContains(app, app_intro)
+                app_soup = BeautifulSoup(app.content, 'html.parser')
+                self.assertEqual(app_soup.select_one('.heading-section').get_text().count('77'), 2)
+                self.assertEqual(len(app_soup.select('.app-screenshots img')), 3)
+                self.assertContains(app, reverse('commandments:app_support'))
+                self.assertEqual(reverse('commandments:app_support'), slug)
+                support = self.client.get(slug)
+                self.assertContains(support, support_title)
+                self.assertContains(support, 'mailto:info@walkasjesus.org')
+
     def test_detail_study_invitations_can_be_dismissed(self):
         for language in ('nl', 'en'):
             for page_name, pk, kind in [
